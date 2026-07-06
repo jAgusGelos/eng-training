@@ -1,0 +1,1060 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fase 3 — Modelado de dominio y DDD (senior→staff)</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --card: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --green: #3fb950;
+      --yellow: #d29922;
+      --red: #f85149;
+      --purple: #bc8cff;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+      padding: 2rem;
+      max-width: 960px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      font-size: 2rem;
+      margin-bottom: 0.5rem;
+      color: var(--accent);
+    }
+
+    h2 {
+      font-size: 1.5rem;
+      margin-top: 3rem;
+      margin-bottom: 1rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 2px solid var(--accent);
+      color: var(--accent);
+    }
+
+    h3 {
+      font-size: 1.2rem;
+      margin-top: 1.5rem;
+      margin-bottom: 0.5rem;
+      color: var(--purple);
+    }
+
+    h4 {
+      font-size: 1rem;
+      margin-top: 1.2rem;
+      margin-bottom: 0.4rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    p { margin-bottom: 1rem; }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 1rem;
+      margin-bottom: 2rem;
+    }
+
+    .score-badge {
+      display: inline-block;
+      padding: 0.2rem 0.6rem;
+      border-radius: 12px;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+
+    .score-pass { background: rgba(63, 185, 80, 0.2); color: var(--green); }
+    .score-retry { background: rgba(210, 153, 34, 0.2); color: var(--yellow); }
+    .score-fail { background: rgba(248, 81, 73, 0.2); color: var(--red); }
+
+    /* Badges de tipo/dificultad (nuevas, reusan la estetica de score-badge) */
+    .badge-coding { background: rgba(88, 166, 255, 0.2); color: var(--accent); }
+    .badge-sd { background: rgba(188, 140, 255, 0.2); color: var(--purple); }
+    .badge-diff-mid { background: rgba(210, 153, 34, 0.2); color: var(--yellow); }
+    .badge-diff-hard { background: rgba(248, 81, 73, 0.2); color: var(--red); }
+    .badge-diff-core { background: rgba(63, 185, 80, 0.2); color: var(--green); }
+
+    .lesson-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .lesson-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1rem;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .key-concept {
+      background: rgba(88, 166, 255, 0.1);
+      border-left: 3px solid var(--accent);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    .warning {
+      background: rgba(248, 81, 73, 0.1);
+      border-left: 3px solid var(--red);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    .tip {
+      background: rgba(63, 185, 80, 0.1);
+      border-left: 3px solid var(--green);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1rem 0;
+      font-size: 0.9rem;
+    }
+
+    th, td {
+      padding: 0.6rem 0.8rem;
+      text-align: left;
+      border: 1px solid var(--border);
+    }
+
+    th {
+      background: rgba(88, 166, 255, 0.1);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    td { background: var(--card); }
+
+    code {
+      background: rgba(110, 118, 129, 0.2);
+      padding: 0.15rem 0.4rem;
+      border-radius: 4px;
+      font-size: 0.9em;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+    }
+
+    pre {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 1rem;
+      overflow-x: auto;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+      font-size: 0.85rem;
+      line-height: 1.5;
+      margin: 1rem 0;
+    }
+
+    pre code { background: none; padding: 0; }
+
+    ul, ol {
+      margin-left: 1.5rem;
+      margin-bottom: 1rem;
+    }
+
+    li { margin-bottom: 0.4rem; }
+
+    .toc {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 2rem;
+    }
+
+    .toc a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    .toc a:hover { text-decoration: underline; }
+
+    .interview-answer {
+      background: rgba(63, 185, 80, 0.05);
+      border: 1px solid rgba(63, 185, 80, 0.3);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin: 1rem 0;
+    }
+
+    .interview-answer h4 {
+      color: var(--green);
+      margin-bottom: 0.8rem;
+    }
+
+    .q { color: var(--yellow); font-weight: 600; }
+
+    hr {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 2rem 0;
+    }
+
+    .source-ref {
+      color: var(--muted);
+      font-size: 0.85rem;
+      font-style: italic;
+    }
+
+    .bad { color: var(--red); font-weight: 600; }
+    .good { color: var(--green); font-weight: 600; }
+  </style>
+</head>
+<body>
+
+  <h1>Fase 3 — Modelado de dominio y DDD</h1>
+  <p class="subtitle">Curso de preparación de entrevistas senior&rarr;staff &mdash; Destilado de <em>Learning Domain-Driven Design</em> (Vlad Khononov), <em>Clean Code</em> (Robert C. Martin) y <em>Clean Architecture</em> (Robert C. Martin)</p>
+
+  <div class="toc">
+    <h3>Tabla de Contenidos</h3>
+    <ol>
+      <li><a href="#l21">Business domains y subdomains (core / generic / supporting)</a></li>
+      <li><a href="#l22">Ubiquitous language y descubrimiento de conocimiento</a></li>
+      <li><a href="#l23">Bounded contexts y context mapping</a></li>
+      <li><a href="#l24">Patrones de integración de contextos</a></li>
+      <li><a href="#l25">Transaction script, active record y seguridad transaccional</a></li>
+      <li><a href="#l26">Domain model: value objects, entities y aggregates</a></li>
+      <li><a href="#l27">Domain events y domain services</a></li>
+      <li><a href="#l28">Event sourcing y modelado del tiempo</a></li>
+      <li><a href="#l29">Business rules: entities vs use cases (anillos de Clean Architecture)</a></li>
+    </ol>
+    <p style="margin:0.8rem 0 0; font-size:0.85rem; color:var(--muted);">Cada lección: resumen conceptual denso &bull; ejemplos malo&rarr;bueno &bull; trampas de entrevista &bull; qué busca el entrevistador (senior vs staff) &bull; preguntas reales con respuesta modelo 10/10.</p>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 21 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l21">Lección 21: Business domains y subdomains (core / generic / supporting)</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Clasificar los subdominios del negocio para justificar dónde invertir complejidad (build in-house), dónde comprar y dónde recortar. Es la decisión estratégica de la que cuelga todo el resto del diseño: qué patrón de lógica usar, qué equipo asignar y hasta dónde vale la pena distilar el problema.</p>
+  </div>
+
+  <h3>Business domain vs subdomain</h3>
+  <div class="key-concept">
+    <strong>Business domain</strong> = el área principal de actividad de la empresa, el servicio que le da a sus clientes (FedEx: mensajería; Starbucks: café). Una empresa puede operar en varios (Amazon: retail + cloud). <strong>Subdomain</strong> = un área de actividad de grano más fino; el business domain se alcanza combinando <em>múltiples</em> subdominios. Ningún subdominio por sí solo hace rentable a la empresa; son bloques de construcción interdependientes.
+  </div>
+
+  <h3>Los tres tipos de subdominio</h3>
+  <table>
+    <tr><th>Tipo</th><th>Qué es</th><th>Complejidad</th><th>Volatilidad</th><th>Estrategia</th></tr>
+    <tr><td><strong>Core</strong></td><td>Lo que la empresa hace <em>distinto</em> de la competencia: su ventaja competitiva (invención, optimización, know-how, IP)</td><td>Alta &mdash; barreras de entrada altas a propósito</td><td>Muy alta &mdash; se evoluciona constantemente</td><td><span class="good">Build in-house</span> con el mejor talento y las técnicas más avanzadas</td></tr>
+    <tr><td><strong>Generic</strong></td><td>Actividades que todas las empresas hacen igual (auth, encriptación, contabilidad)</td><td>Alta pero ya resuelta &mdash; "known unknowns"</td><td>Media (patches, nuevas soluciones)</td><td><span class="good">Comprar / open source</span>: más barato y más probado</td></tr>
+    <tr><td><strong>Supporting</strong></td><td>Apoyan al negocio pero no dan ventaja (catálogos, ETL, CRUD)</td><td>Baja &mdash; validar inputs, mover datos</td><td>Baja</td><td>Implementar in-house pero simple; buen candidato a <span class="good">outsourcing</span> y para entrenar juniors</td></tr>
+  </table>
+
+  <p>Solo el <strong>core</strong> da ventaja competitiva. Un core simple de copiar da una ventaja efímera &mdash; por eso los cores son inherentemente complejos. Clave staff: el core <em>no es necesariamente software</em>. En una joyería online, el core es el <em>diseño de las joyas</em>, no el e-commerce (que es generic). En una empresa de detección manual de fraude, el core es el trabajo de los analistas, no el sistema que muestra los documentos.</p>
+
+  <h3>Heurísticas de clasificación</h3>
+  <div class="key-concept">
+    <strong>¿Es core o supporting?</strong> Preguntá: <em>"¿Podría convertirse en un negocio aparte? ¿Alguien pagaría por esto por sí solo?"</em> Si sí, es core. Otro ángulo técnico: ¿la lógica parece un CRUD de data entry (supporting) o hay algoritmos/invariantes/procesos complejos (core)?<br><br>
+    <strong>¿Es supporting o generic?</strong> Preguntá: <em>"¿Es más simple y barato hackear mi propia implementación que integrar una externa?"</em> Si sí, es supporting. La intersección supporting/generic es zona gris: depende del costo de integrar la solución lista vs construirla.
+  </div>
+
+  <h3>Distilar subdominios en use cases coherentes</h3>
+  <p>Los departamentos (warehouse, customer service, shipping) son un buen punto de partida pero son grano grueso. Hay que <strong>distilar</strong>: dentro de "customer service" puede haber un help desk (generic), un sistema de turnos (supporting) y un <em>algoritmo de routing de incidentes</em> a los agentes con más éxito en casos similares (core). Técnicamente, <strong>un subdominio se parece a un set de use cases interrelacionados y coherentes</strong>: mismo actor, mismas entidades, manipulan un conjunto de datos estrechamente relacionado. Esa es la frontera más precisa.</p>
+  <p>¿Cuándo parar de distilar? No indefinidamente. Para el <strong>core</strong> hay que distilar al máximo (extraer todo lo generic/supporting para concentrar el esfuerzo). Para supporting/generic se puede relajar: si drillear más no revela ningún insight nuevo para decisiones de diseño (p.ej. todos los sub-componentes son del mismo tipo), es buen lugar para frenar. Y foco en lo esencial: identificá qué funciones de negocio no tienen que ver con software, reconocelas como tales y concentrate en lo relevante al sistema.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Confundir "complejo técnicamente" con "core". Un subdominio complejo pero ya resuelto por la industria (encriptación) es <em>generic</em>, no core.</li>
+      <li>Asumir que el sistema que construís <em>es</em> el core. Si solo muestra documentos y trackea comentarios de analistas, el core es el trabajo humano, no tu software.</li>
+      <li>Querer aplicar patrones tácticos avanzados (domain model, event sourcing) a un supporting subdomain: introducís <em>complejidad accidental</em>. Un RAD framework alcanza.</li>
+      <li>Tratar todos los subdominios por igual a la hora de asignar talento. El mejor talento va al core; los supporting sirven para entrenar juniors.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> distingue los tres tipos, usa la heurística "¿pagarían por esto?" / "¿más barato comprar?", y conecta el tipo de subdominio con la decisión build/buy/outsource.</li>
+      <li><strong>Señal staff:</strong> entiende que la volatilidad del core justifica invertir en <em>mantenibilidad</em> (el trabajo nunca termina); reconoce que el core puede no ser software; sabe que los subdominios se <em>descubren</em> (no se inventan) analizando la estrategia del negocio, y que distilar el core al máximo es lo que permite concentrar el esfuerzo de ingeniería donde importa.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Estamos por arrancar un producto. ¿Cómo decidís qué construir vos y qué comprar?"</p>
+    <p>Primero clasifico los subdominios. Lo que nos diferencia de la competencia &mdash; donde está nuestra ventaja competitiva &mdash; es <strong>core</strong> y va in-house, con el mejor talento y las técnicas más avanzadas, porque va a cambiar seguido y necesito que sea mantenible. Lo que todas las empresas hacen igual (auth, pagos, encriptación) es <strong>generic</strong>: compro o uso open source, porque una solución probada por muchos va a ser más confiable y segura que la mía. Lo que apoya al negocio pero no da ventaja y es simple (CRUDs, ETL) es <strong>supporting</strong>: lo hago in-house pero barato, o lo terceriso. La heurística que uso para dudar entre core y supporting es "¿alguien pagaría por esto como negocio aparte?"; para dudar entre supporting y generic, "¿es más barato hackearlo yo que integrar algo externo?".</p>
+
+    <p class="q">2. "Nuestro algoritmo de recomendación es carísimo de mantener. ¿No conviene tercerizarlo?"</p>
+    <p>Si ese algoritmo es nuestra ventaja competitiva, es un core subdomain y tercerizarlo sería un error estratégico grave: la competencia podría contratar al mismo proveedor y replicar exactamente lo que nos diferencia. Además, mantenerlo in-house es lo que nos permite iterarlo y evolucionarlo rápido &mdash; y en un core el trabajo nunca termina. El costo alto de mantenimiento no es señal de tercerizar; es señal de que necesitamos <em>mejores prácticas de ingeniería</em> ahí (justamente porque es lo más volátil y valioso). Lo que sí tercerizaría o compraría son los subdominios generic/supporting que lo rodean, para liberar a nuestros mejores ingenieros y que se concentren en el core.</p>
+
+    <p class="q">3. "¿Cuál es la diferencia entre un subdomain y un bounded context?"</p>
+    <p>Los subdominios se <strong>descubren</strong>: los define la estrategia del negocio, ya están ahí, y yo como ingeniero los analizo y categorizo (core/generic/supporting). Los bounded contexts se <strong>diseñan</strong>: son una decisión estratégica mía sobre cómo dividir el dominio en modelos manejables. Puede haber una relación 1:1 entre subdominio y bounded context, pero no es obligatorio &mdash; un bounded context puede contener varios subdominios, o un mismo subdominio puede modelarse con varios modelos según el problema. Lo veo en detalle en la Lección 23.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: learning-domain-driven-design/chapters/05-1-analyzing-business-domains.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 22 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l22">Lección 22: Ubiquitous language y descubrimiento de conocimiento</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-core">Fundamento</span>
+      </span>
+    </div>
+    <p>Construir y evolucionar un lenguaje ubicuo consistente que aparezca en el código, los tests y la documentación, resolviendo conflictos de términos. Es la práctica <em>cornerstone</em> de DDD: sin lenguaje compartido, el conocimiento del dominio se distorsiona antes de llegar al código.</p>
+  </div>
+
+  <h3>El problema: el juego del teléfono</h3>
+  <p>Como dice Alberto Brandolini: <em>"lo que se libera a producción es el (mal)entendimiento de los desarrolladores, no el conocimiento de los expertos de dominio."</em> El SDLC tradicional encadena traducciones: conocimiento del dominio &rarr; modelo de análisis &rarr; requerimientos &rarr; diseño de sistema &rarr; código. Cada traducción pierde información, como el juego del teléfono: el mensaje llega distorsionado y los ingenieros terminan implementando la solución equivocada, o la correcta al problema equivocado. El desarrollo de software es un <strong>proceso de aprendizaje</strong>; el código que funciona es un efecto secundario.</p>
+
+  <div class="key-concept">
+    <strong>Ubiquitous language.</strong> En vez de traducir continuamente, DDD cultiva <em>un único lenguaje</em> para describir el dominio, usado por TODOS los stakeholders (ingenieros, product owners, expertos de dominio, UX) en TODAS las comunicaciones. Es el <strong>lenguaje del negocio</strong>: solo términos del dominio, <em>sin jerga técnica</em>. El objetivo no es enseñarle singletons y abstract factories a los expertos, sino enmarcar sus modelos mentales en términos que ambos lados entiendan.
+  </div>
+
+  <h3>El lenguaje del negocio, no el técnico</h3>
+  <table>
+    <tr><th><span class="good">Lenguaje del negocio (ubicuo)</span></th><th><span class="bad">Lenguaje técnico (NO es ubicuo)</span></th></tr>
+    <tr><td>"Una campaña se puede publicar solo si al menos uno de sus placements está activo"</td><td>"Una campaña se publica solo si tiene al menos un registro en la tabla active-placements"</td></tr>
+    <tr><td>"Las comisiones se contabilizan después de que las transacciones se aprueban"</td><td>"Las comisiones se basan en registros correlacionados de las tablas transactions y approved-sales"</td></tr>
+  </table>
+  <p>Si los ingenieros solo conocen la vista técnica orientada a la solución, no van a entender <em>por qué</em> la lógica de negocio opera como opera, y su capacidad de modelar una solución efectiva queda limitada.</p>
+
+  <h3>Consistencia: sin ambigüedad, sin sinónimos</h3>
+  <ul>
+    <li><strong>Términos ambiguos (homónimos):</strong> si <code>policy</code> puede significar "regla regulatoria" o "contrato de seguro", modelalos explícitamente como dos términos distintos: <code>regulatory rule</code> y <code>insurance contract</code>. El software no tolera la ambigüedad que los humanos resuelven por contexto.</li>
+    <li><strong>Términos sinónimos:</strong> <code>user</code>, <code>visitor</code>, <code>account</code>, <code>administrator</code> suelen usarse como intercambiables pero denotan conceptos distintos (un visitor no registrado se usa para análisis; un account usa el sistema). Usá cada término explícitamente en su contexto: modelos más simples y claros.</li>
+  </ul>
+
+  <h3>Modelos: "all models are wrong, but some are useful"</h3>
+  <div class="key-concept">
+    Un <strong>modelo</strong> es una representación simplificada que enfatiza ciertos aspectos e ignora otros: una abstracción <em>con un propósito específico en mente</em> (Wirfs-Brock). Un mapa es un modelo: un mapa de subte no sirve para navegación náutica ni para estimar distancias, pero es perfecto para su propósito. Un modelo efectivo contiene <em>solo</em> los detalles necesarios para resolver su problema. Como dijo Dijkstra, el propósito de abstraer no es ser vago sino crear un nuevo nivel semántico en el que se pueda ser absolutamente <em>preciso</em>.
+  </div>
+
+  <h3>El lenguaje vive en el código</h3>
+  <p>El lenguaje ubicuo se refuerza continuamente: en requerimientos, tests, documentación y <strong>el código fuente mismo</strong>. Herramientas: un glosario en wiki (mantenido como esfuerzo compartido, no centralizado) funciona bien para "sustantivos" (entidades, roles); pero el <em>comportamiento</em> &mdash; las reglas, invariantes y asunciones &mdash; se captura mejor con use cases o <strong>tests en Gherkin</strong>, que además tienden un puente porque el experto puede leerlos y verificar el comportamiento esperado. Ojo: las herramientas son secundarias al uso real del lenguaje en el día a día ("individuals and interactions over processes and tools").</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Creer que el lenguaje ubicuo es un artefacto que se define una vez y se congela. Es un proceso <em>continuo</em>: cada breakthrough en el entendimiento del dominio debe reflejarse en el lenguaje.</li>
+      <li>Pensar que solo hay que "descubrir" conocimiento existente. Con frecuencia se <em>co-crea</em> el modelo junto al experto, haciendo explícitos conflictos y zonas grises de su propio entendimiento (especialmente en cores).</li>
+      <li>Meter nombres de tablas de base de datos o términos técnicos en el lenguaje del negocio (típico en proyectos brownfield). La herramienta ahí es la <em>paciencia</em> y usar el lenguaje correcto donde es fácil controlarlo: docs y código.</li>
+      <li>Esperar que los expertos de dominio escriban los tests Gherkin. Los leen y validan; no los escriben.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> usa términos del negocio en el código, elimina sinónimos/homónimos, refuerza el lenguaje en tests y docs.</li>
+      <li><strong>Señal staff:</strong> articula que el lenguaje ubicuo es la herramienta contra el "juego del teléfono" y que su ausencia es una causa raíz de proyectos fallidos; entiende que modelar es <em>co-crear</em> con el experto y que "all models are wrong, but some are useful" implica diseñar el modelo para un propósito, no copiar la realidad; sabe que el lenguaje es la palanca que después habilita bounded contexts (donde el mismo término puede significar cosas distintas).</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Qué es el ubiquitous language y por qué importa?"</p>
+    <p>Es un único lenguaje del negocio &mdash; sin jerga técnica &mdash; que usan todos los stakeholders en todas las comunicaciones, y que aparece en el código, los tests y la documentación. Importa porque el desarrollo de software es fundamentalmente un proceso de aprendizaje del dominio, y el SDLC tradicional encadena traducciones (dominio &rarr; análisis &rarr; requerimientos &rarr; diseño &rarr; código) que distorsionan el conocimiento como en el juego del teléfono. Un lenguaje compartido elimina esas traducciones: si el código habla el mismo idioma que el experto, hay muchas menos chances de implementar la solución equivocada. Es la práctica cornerstone de DDD.</p>
+
+    <p class="q">2. "En un proyecto notás que 'lead' significa una cosa en marketing y otra en ventas. ¿Cómo lo resolvés en el lenguaje ubicuo?"</p>
+    <p>El lenguaje ubicuo exige que cada término tenga un único significado, pero también debe reflejar los modelos mentales de los expertos &mdash; y acá los modelos son genuinamente inconsistentes entre departamentos. No lo resuelvo forzando un solo modelo "jack of all trades" (queda sobre-ingenierizado para marketing y sub-ingenierizado para ventas), ni prefijando ("marketing lead"/"sales lead"), porque nadie usa esos prefijos al hablar y el código se desalinea del lenguaje. La solución correcta es dividir el lenguaje en <strong>bounded contexts</strong>: marketing y ventas. Dentro de cada uno, "lead" tiene un único significado y el lenguaje es consistente. Ese es exactamente el disparador del patrón bounded context (Lección 23).</p>
+
+    <p class="q">3. "¿Cómo mantenés vivo el lenguaje ubicuo en un equipo grande?"</p>
+    <p>Es un esfuerzo continuo y compartido. Un glosario en wiki que cualquiera puede actualizar sirve para los sustantivos (entidades, roles, procesos), pero el comportamiento &mdash; reglas e invariantes &mdash; lo capturo mejor con tests en Gherkin que el experto puede leer y validar, y sobre todo con el código mismo hablando el lenguaje. La regla de oro es que las herramientas son secundarias: lo que mantiene vivo el lenguaje es usarlo consistentemente en cada conversación, y evolucionarlo cada vez que descubrimos un matiz nuevo del dominio.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: learning-domain-driven-design/chapters/06-2-discovering-domain-knowledge.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 23 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l23">Lección 23: Bounded contexts y context mapping</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Justificar límites de servicio por <em>consistencia de modelo</em> (no por tamaño), y mapear las relaciones entre contextos con un context map. Es la herramienta de DDD para definir fronteras físicas, de ciclo de vida y de ownership.</p>
+  </div>
+
+  <h3>Qué es un bounded context</h3>
+  <div class="key-concept">
+    Un <strong>bounded context</strong> es la <em>frontera de consistencia</em> de un modelo y su lenguaje ubicuo. La solución de DDD al problema del término "lead" es trivial: dividir el lenguaje ubicuo en varios lenguajes más chicos y asignar cada uno al contexto explícito donde aplica. Dentro de su bounded context, cada término tiene un único significado; <em>a través de</em> contextos, el mismo término puede significar cosas distintas.
+  </div>
+  <p>Un lenguaje ubicuo no es "ubicuo" en el sentido de usarse en toda la organización. Es ubicuo <em>solo dentro de su bounded context</em>. Un modelo no puede existir sin una frontera: sin ella, se expandiría hasta volverse una copia de la realidad. Definir la frontera del modelo es parte intrínseca del modelado.</p>
+
+  <h3>Subdomains (descubiertos) vs bounded contexts (diseñados)</h3>
+  <table>
+    <tr><th>Subdomain</th><th>Bounded context</th></tr>
+    <tr><td>Se <strong>descubre</strong> analizando la estrategia del negocio</td><td>Se <strong>diseña</strong> como parte de la solución</td></tr>
+    <tr><td>Set de use cases coherentes definidos por el negocio</td><td>Frontera de consistencia de un modelo/lenguaje elegida por el ingeniero</td></tr>
+    <tr><td>No lo controlo yo</td><td>Es una decisión estratégica de diseño mía</td></tr>
+  </table>
+  <p>La relación puede ser 1:1 (un bounded context por subdominio), pero no es obligatorio. Un bounded context puede englobar varios subdominios; o un mismo subdominio puede modelarse con varios modelos para resolver problemas distintos (como distintos mapas de la Tierra). Forzar 1:1 inhibiría esa flexibilidad.</p>
+
+  <h3>El tamaño lo guía el negocio, no la moda de "chico"</h3>
+  <p>El tamaño <em>por sí solo</em> no es factor decisivo. Los modelos no tienen que ser grandes ni chicos: tienen que ser <strong>útiles</strong>. Cuanto más ancho es el lenguaje, más difícil mantenerlo consistente; pero contextos muy chicos disparan overhead de integración. Como dice Nick Tune (ver Lección 25 de heurísticas): <em>"el tamaño es una de las heurísticas menos útiles"</em>. En vez de optimizar por chico, tratá el tamaño como <em>función del modelo</em> que encapsula. Regla clave: <strong>no partas una funcionalidad coherente en múltiples bounded contexts</strong> &mdash; eso obliga a cambiarlos y desplegarlos en simultáneo, matando la independencia. Usá la regla de subdominios: identificá sets de use cases coherentes sobre los mismos datos y evitá descomponerlos.</p>
+
+  <h3>Fronteras: modelo, física y ownership</h3>
+  <p>Como dice Ruth Malan, el diseño arquitectónico es inherentemente sobre <em>boundaries</em> (qué entra, qué sale, qué cruza) y trade-offs. El bounded context define tres fronteras:</p>
+  <ul>
+    <li><strong>Frontera de modelo:</strong> consistencia del lenguaje ubicuo.</li>
+    <li><strong>Frontera física / ciclo de vida:</strong> cada bounded context se implementa como un servicio/proyecto individual, versionado y evolucionado de forma independiente, con el stack tecnológico que mejor le sirva. Si un bounded context contiene varios subdominios, cada subdominio es una frontera <em>lógica</em> (namespace, módulo, package).</li>
+    <li><strong>Frontera de ownership:</strong> un bounded context lo implementa <strong>un solo equipo</strong>. Dos equipos no comparten un bounded context (elimina asunciones implícitas y fuerza protocolos de integración explícitos). Pero un equipo <em>sí</em> puede tener varios bounded contexts. "Good fences make good neighbors."</li>
+  </ul>
+
+  <h3>El context map como artefacto vivo</h3>
+  <div class="key-concept">
+    El <strong>context map</strong> es la representación visual de los bounded contexts y las integraciones entre ellos. Debe introducirse desde el arranque del proyecto y mantenerse actualizado &mdash; como esfuerzo compartido (cada equipo actualiza sus propias integraciones), gestionable como código (Context Mapper). Da insight estratégico de alto nivel: patrones de comunicación y, sobre todo, <strong>revela problemas organizacionales</strong>. Limitación: cuando un bounded context abarca varios subdominios, puede haber varios patrones de integración a la vez, complicando el mapa.
+  </div>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Equiparar bounded context con microservicio y asumir "más chico siempre mejor". El tamaño es la peor heurística; refactorizar fronteras físicas mal puestas es carísimo.</li>
+      <li>Partir una funcionalidad coherente en dos contextos: los cambios te obligan a tocar y deployar ambos en simultáneo.</li>
+      <li>Confundir subdomains con bounded contexts: los primeros se descubren, los segundos se diseñan.</li>
+      <li>Diseñar fronteras físicas prematuramente en un core volátil. Conviene arrancar con fronteras <em>lógicas</em> anchas (baratas de refactorizar) y extraerlas a físicas cuando se gana conocimiento del dominio (Lección 25 de heurísticas).</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> justifica un límite de servicio por consistencia de modelo/lenguaje, no por líneas de código; asigna un equipo por contexto.</li>
+      <li><strong>Señal staff:</strong> trata el tamaño del contexto como función del modelo y del contexto organizacional; distingue frontera lógica vs física (arranca lógico, extrae físico cuando se justifica); usa el context map para <em>diagnosticar</em> problemas de la organización, entendiendo que la arquitectura de contextos y la estructura de equipos se co-determinan (Conway, ver Lección 24).</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Cómo decidís dónde poner el límite entre dos servicios?"</p>
+    <p>No por tamaño ni por "esto parece grande, partámoslo". Lo pongo donde cambia la <strong>consistencia del modelo</strong>: si el mismo término tiene significados distintos o si dos partes tienen modelos mentales inconsistentes del negocio, esa es la frontera natural de un bounded context. La frontera más ancha posible es hasta donde el lenguaje se mantiene consistente. Dentro, uso la regla de subdominios: sets de use cases coherentes sobre los mismos datos no se separan. Y considero la dimensión organizacional: un bounded context lo debe poder ownear un solo equipo.</p>
+
+    <p class="q">2. "¿Bounded context es lo mismo que microservicio?"</p>
+    <p>No necesariamente. Un bounded context es una frontera de <em>modelo</em>; un microservicio es una decisión de granularidad física/deployment. Un bounded context puede implementarse como un microservicio, como varios, o como un módulo dentro de un monolito modular. El error clásico es equiparar los dos y optimizar por servicios lo más chicos posible &mdash; el tamaño es la heurística menos útil. Prefiero tratar el tamaño como función del modelo: arranco con fronteras lógicas anchas (baratas de mover) y las extraigo a servicios físicos cuando gano conocimiento del dominio o aparecen necesidades no funcionales (escalar algo aparte, separar ciclos de vida).</p>
+
+    <p class="q">3. "¿Para qué sirve un context map más allá de dibujar cajas?"</p>
+    <p>Es un artefacto vivo que muestra los contextos y sus integraciones, y su mayor valor es estratégico: revela los patrones de comunicación del sistema y, sobre todo, <strong>problemas organizacionales</strong>. Si veo muchos anticorruption layers o separate ways por política interna, el mapa me está diciendo algo sobre cómo colaboran (o no) los equipos. Lo mantengo desde el día uno, como esfuerzo compartido &mdash; cada equipo actualiza sus integraciones &mdash; y lo puedo versionar como código con herramientas tipo Context Mapper.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: learning-domain-driven-design/chapters/07-3-managing-domain-complexity.md &bull; learning-domain-driven-design/chapters/08-4-integrating-bounded-contexts.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 24 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l24">Lección 24: Patrones de integración de contextos</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Seleccionar el patrón de integración correcto (ACL / OHS / shared kernel / conformist / partnership / separate ways) según la <em>confianza y comunicación entre equipos</em> y la divergencia de modelos. Los bounded contexts no son independientes: siempre hay <em>contracts</em> (touchpoints) que hay que coordinar.</p>
+  </div>
+
+  <h3>Tres grupos según el tipo de colaboración</h3>
+  <table>
+    <tr><th>Grupo</th><th>Patrón</th><th>Cuándo</th></tr>
+    <tr><td rowspan="2"><strong>Cooperation</strong> (comunicación establecida, metas dependientes)</td><td>Partnership</td><td>Integración coordinada ad hoc, bidireccional; ningún equipo dicta el lenguaje. Necesita alta sincronización y CI; mal fit para equipos geográficamente distribuidos</td></tr>
+    <tr><td>Shared kernel</td><td>Un modelo compartido (idealmente solo contratos y estructuras de integración), consistente en todos los contextos; cada cambio dispara tests de integración de todos</td></tr>
+    <tr><td rowspan="3"><strong>Customer&ndash;Supplier</strong> (upstream provee, downstream consume; hay desbalance de poder)</td><td>Conformist</td><td>El poder favorece al upstream; el downstream <em>acepta</em> el modelo del upstream tal cual (industry-standard o "good enough")</td></tr>
+    <tr><td>Anticorruption Layer (ACL)</td><td>El downstream <em>no</em> se conforma: traduce el modelo del upstream a uno propio, aislándose de conceptos foráneos</td></tr>
+    <tr><td>Open-Host Service (OHS)</td><td>El poder favorece al consumer; el upstream protege a sus consumidores exponiendo un <em>published language</em> desacoplado de su modelo interno</td></tr>
+    <tr><td><strong>Separate Ways</strong></td><td>Separate ways</td><td>No colaborar: duplicar la funcionalidad. Por problemas de comunicación, por ser generic y fácil de integrar local, o por modelos demasiado distintos</td></tr>
+  </table>
+
+  <h3>Shared kernel: la excepción pragmática</h3>
+  <p>Contradice el principio de "un equipo por bounded context" (el kernel lo desarrollan varios equipos), por eso debe justificarse. El criterio: <strong>costo de duplicación vs costo de coordinación</strong>. Solo se usa cuando duplicar sale más caro que coordinar &mdash; y eso pasa cuando el modelo cambia mucho, o sea en los <strong>core subdomains</strong>. Casos de uso: cuando problemas de comunicación impiden un partnership (geografía, política), o como paso intermedio temporal para modernizar un legacy. Hay que minimizar el scope del kernel (solo contratos e integración) para acotar los cambios en cascada.</p>
+
+  <h3>ACL vs OHS: ¿quién traduce?</h3>
+  <div class="key-concept">
+    ACL y OHS son <strong>reversos</strong> el uno del otro. En el <strong>ACL</strong>, el <em>consumer</em> (downstream) implementa la traducción para protegerse del modelo del supplier. En el <strong>OHS</strong>, el <em>supplier</em> (upstream) implementa la traducción, exponiendo un published language convenient para sus consumidores, desacoplado de su modelo de implementación. El OHS puede exponer varias versiones del published language a la vez, permitiendo migración gradual. La lógica de traducción es casi la misma en ambos; cambia solo de qué lado vive.
+  </div>
+
+  <h3>Separate ways: nunca para el core</h3>
+  <div class="warning">
+    <strong>Regla dura:</strong> separate ways (duplicación deliberada) <strong>nunca</strong> debe usarse para integrar core subdomains &mdash; duplicar el core desafía la estrategia de implementarlo de la forma más efectiva y optimizada. Sí es válido para generic (p.ej. una librería de logging: integrarla local en cada contexto es más barato que exponerla como servicio).
+  </div>
+
+  <h3>Evolución por cambios organizacionales (Conway)</h3>
+  <p>Los patrones de integración se derivan de la <em>naturaleza de la colaboración entre los equipos</em>, no solo de la técnica. Un cambio organizacional (reorganizar equipos, distribuir geográficamente, política interna) puede forzar migrar de un patrón a otro: un partnership que se vuelve difícil de sincronizar puede pasar a shared kernel o a customer&ndash;supplier. Por eso el context map revela problemas organizacionales: la topología de integraciones espeja la topología de la organización (ley de Conway).</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Proponer shared kernel a la ligera. Acopla ciclos de vida y contradice el ownership de un equipo por contexto; solo se justifica cuando duplicar sale más caro que coordinar (típicamente en cores volátiles), y minimizando su scope.</li>
+      <li>Usar conformist con un upstream cuyo modelo te contamina. Si no querés adoptar su modelo, la respuesta es ACL, no conformarte a regañadientes.</li>
+      <li>Duplicar (separate ways) un core subdomain "para ir rápido". Está explícitamente prohibido.</li>
+      <li>Elegir el patrón solo por la técnica, ignorando la dimensión de <em>poder</em> y <em>confianza</em> entre equipos, que es lo que realmente lo determina.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> conoce ACL, OHS, conformist, shared kernel y separate ways y sabe cuándo aplicar cada uno.</li>
+      <li><strong>Señal staff:</strong> deriva la elección del patrón de la <em>relación entre equipos</em> (cooperación vs customer-supplier vs separate) y del balance de poder; entiende que ACL/OHS son reversos y elige de qué lado poner la traducción; razona el shared kernel como excepción por costo de duplicación vs coordinación; conecta la evolución de patrones con cambios organizacionales (Conway) y usa el context map como diagnóstico.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Consumimos una API de un equipo externo cuyo modelo es un desastre y nos contamina el código. ¿Qué hacés?"</p>
+    <p>Meto un <strong>anticorruption layer</strong>. El balance de poder está del lado del upstream (es externo, no va a adaptarse a nosotros) y no quiero conformarme a su modelo, así que traduzco su modelo al nuestro en una capa de frontera. Eso aísla a mi bounded context de conceptos foráneos irrelevantes y mantiene mi lenguaje ubicuo limpio. Si además varios de nuestros contextos consumen esa misma API, puedo elevar el ACL a un contexto de intercambio compartido (interchange context) implementado como un API gateway o un proxy de mensajes.</p>
+
+    <p class="q">2. "Somos el upstream y muchos equipos dependen de nuestro servicio. ¿Cómo evitamos romperlos cada vez que cambiamos?"</p>
+    <p>Implemento un <strong>open-host service</strong>: desacoplo mi modelo de implementación de la interfaz pública exponiendo un <em>published language</em> pensado para los consumidores, no para mi modelo interno. Así puedo evolucionar mi implementación a mi ritmo mientras siga pudiendo traducirla al published language. Y expongo varias versiones del published language a la vez para que los consumidores migren gradualmente. Es el reverso del ACL: en vez de que cada consumidor se proteja de mí, yo asumo la traducción para protegerlos a todos.</p>
+
+    <p class="q">3. "¿Cuándo un shared kernel es una buena idea y cuándo un anti-patrón?"</p>
+    <p>Es la excepción pragmática. Contradice el principio de un equipo por bounded context, así que solo lo justifico cuando el <strong>costo de duplicación supera al de coordinación</strong> &mdash; y eso ocurre cuando el modelo compartido cambia mucho, o sea en cores. Casos legítimos: cuando la comunicación entre equipos impide un partnership (geografía o política), o como paso intermedio para descomponer un legacy. Lo mantengo mínimo (solo contratos de integración y estructuras que cruzan la frontera) y disparo tests de integración de todos los contextos ante cada cambio. Se vuelve anti-patrón cuando lo agrando sin control o lo uso para acoplar contextos que en realidad deberían negociar contratos explícitos.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: learning-domain-driven-design/chapters/08-4-integrating-bounded-contexts.md &bull; learning-domain-driven-design/chapters/14-9-communication-patterns.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 25 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l25">Lección 25: Transaction script, active record y seguridad transaccional</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Implementar lógica de negocio <em>simple</em> con garantías transaccionales sólidas, idempotencia y concurrencia optimista. El transaction script es el patrón más fácil de subestimar &mdash; y el más fácil de romper: muchísimos bugs de producción son transacciones mal implementadas.</p>
+  </div>
+
+  <h3>Transaction script</h3>
+  <div class="key-concept">
+    <strong>Transaction script</strong> (Fowler): organiza la lógica de negocio en procedimientos, uno por cada operación de la interfaz pública. Cada procedimiento es un script procedural directo. El único requisito no negociable es el <strong>comportamiento transaccional</strong>: cada operación tiene que <em>o bien</em> tener éxito completo <em>o bien</em> fallar, pero nunca dejar el sistema en un estado inválido &mdash; con rollback o acciones compensatorias. De ahí el nombre.
+  </div>
+  <p>Se adapta a los dominios más simples (ETL, supporting subdomains, adapters para integrar generic subdomains, parte de un ACL). Ventaja: simplicidad, mínimas abstracciones, mínimo overhead. Desventaja: a medida que la lógica se complica, tiende a duplicar reglas entre scripts y a desincronizarse. <strong>Nunca para un core subdomain.</strong> Aun así, todos los patrones de lógica más avanzados se basan, en el fondo, en el transaction script (la application layer que orquesta un domain model <em>es</em> un transaction script).</p>
+
+  <h3>Los tres bugs típicos de seguridad transaccional</h3>
+  <h4>1. Falta de transacción (multi-update sin transacción)</h4>
+  <pre><code>// MALO: dos updates sin transacción que los abarque
+UPDATE Users ...        // línea 7: si falla algo acá...
+INSERT INTO VisitsLog   // línea 9: ...esto nunca corre → estado inconsistente
+
+// BUENO: una transacción que abarca ambos cambios
+BEGIN TRAN
+  UPDATE Users ...
+  INSERT INTO VisitsLog ...
+COMMIT</code></pre>
+  <p>Trivial de arreglar en una relacional con transacciones multi-registro. Se complica con DBs sin transacciones multi-registro o con múltiples storages.</p>
+
+  <h4>2. Distributed transaction (dual-write DB + message bus)</h4>
+  <p>Actualizar la DB y luego publicar a un message bus es una transacción contra dos storages: si la DB commitea pero el publish falla, los demás componentes nunca se enteran. No hay fix simple: las distributed transactions son complejas, difíciles de escalar y propensas a errores, por eso se evitan. La solución correcta es el <strong>outbox pattern</strong> (Lección 27): commitear el evento en la misma transacción que el estado y publicarlo con un relay.</p>
+
+  <h4>3. Implicit distributed transaction (el contador engañoso)</h4>
+  <pre><code>// MALO: parece 1 update a 1 tabla, pero es una transacción distribuida
+public void LogVisit(userId) {
+  UPDATE Users SET visits = visits + 1 WHERE id = @userId;
+}
+// Si el método tiene éxito pero la respuesta al caller se pierde
+// (network outage en REST, o crash del proceso), el caller asume
+// fallo y reintenta → el contador sube 2 en vez de 1.</code></pre>
+
+  <h3>Idempotencia y optimistic concurrency</h3>
+  <p>Dos técnicas para arreglar el bug #3:</p>
+  <pre><code>// (a) IDEMPOTENCIA: el caller pasa el valor esperado.
+//     Repetir la operación no cambia el resultado.
+UPDATE Users SET visits = @newValue WHERE id = @userId;
+//     El caller lee el valor actual, lo incrementa localmente
+//     y pasa el resultado. Ejecutarlo N veces da lo mismo.
+
+// (b) OPTIMISTIC CONCURRENCY: update condicional por WHERE.
+UPDATE Users SET visits = @newValue
+WHERE id = @userId AND visits = @expectedOldValue;
+//     Ejecuciones repetidas con los mismos parámetros no cambian
+//     nada: la condición WHERE...visits = @expectedOldValue ya no se cumple.</code></pre>
+  <div class="key-concept">
+    <strong>Optimistic concurrency con version field.</strong> El patrón general (que reaparece en aggregates y event stores): la entidad lleva un campo <code>version</code>. Al commitear, se verifica que la versión que se está sobrescribiendo coincide con la leída, y se incrementa:<br>
+    <code>UPDATE ... SET ..., version = version + 1 WHERE id = @id AND version = @readVersion</code><br>
+    Si otro proceso escribió primero, el <code>WHERE</code> no matchea, no se afecta ninguna fila, y el segundo proceso es notificado de que su estado está stale y debe reintentar. (La idempotencia se consolida como técnica de primer orden más adelante en el curso, L64.)
+  </div>
+
+  <h3>Active record / anemic model: herramienta válida</h3>
+  <p><strong>Active record</strong> (Fowler): un objeto que envuelve una fila de una tabla, encapsula el acceso a datos (CRUD) y agrega algo de lógica de dominio sobre esos datos. Sirve cuando la lógica es simple pero las <em>estructuras de datos</em> son complejas (árboles de objetos, relaciones 1:N y N:N). El transaction script manipula active records en vez de acceder directo a la DB. Se lo conoce peyorativamente como <em>anemic domain model antipattern</em>, pero es una <strong>herramienta</strong>: no hay nada malo en usarlo cuando la lógica es simple &mdash; y usar un patrón más elaborado para lógica simple <em>también</em> hace daño (complejidad accidental).</p>
+
+  <h3>Objects vs data structures (Clean Code, cap. 6)</h3>
+  <div class="key-concept">
+    <strong>Data/Object anti-symmetry.</strong> Los <strong>objetos</strong> esconden sus datos detrás de abstracciones y exponen funciones que operan sobre ellos. Las <strong>data structures</strong> exponen sus datos y no tienen comportamiento significativo. Son opuestos complementarios:
+    <ul>
+      <li>Código procedural (data structures + funciones): fácil <em>agregar funciones</em> sin tocar las estructuras; difícil agregar nuevos tipos de datos (hay que tocar todas las funciones).</li>
+      <li>Código OO (objetos polimórficos): fácil <em>agregar tipos</em> sin tocar las funciones; difícil agregar funciones (hay que tocar todas las clases).</li>
+    </ul>
+    "La idea de que todo es un objeto es un mito." A veces querés simple data structures con procedimientos operando sobre ellas.
+  </div>
+  <p>Un active record es exactamente una forma especial de DTO (data structure con métodos navegacionales tipo <code>save</code>/<code>find</code>). Martin advierte: es un error meterle métodos de business rules a un active record &mdash; crea un <strong>híbrido</strong> mitad objeto mitad data structure, "lo peor de ambos mundos". La solución: tratar el active record como data structure y crear objetos aparte que contengan las business rules y escondan sus datos. Esto conecta directo con la Lección 26 (domain model) y la Lección 29 (entities de Clean Architecture).</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Presentar un multi-write a dos storages como "atómico" sin outbox ni compensación. Es una distributed transaction disfrazada.</li>
+      <li>Un endpoint void que incrementa un contador implícito y suponer que reintentar es seguro. No lo es sin idempotencia u optimistic concurrency.</li>
+      <li>Llamar "anti-patrón" al active record en abstracto. Es válido para lógica simple; el anti-patrón real es usarlo para un core con lógica compleja.</li>
+      <li>Meter business rules dentro de un active record (híbrido). Separá data structure de las reglas.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> reconoce los tres bugs transaccionales, envuelve multi-updates en una transacción, y aplica idempotencia u optimistic concurrency donde no hay transacción atómica posible.</li>
+      <li><strong>Señal staff:</strong> ve que un simple contador void es una <em>implicit distributed transaction</em>; elige transaction script/active record deliberadamente para supporting/generic y sabe que meter domain model ahí es complejidad accidental; conecta el version-field de optimistic concurrency con aggregates y event stores; y aplica la data/object anti-symmetry para decidir active record (data structure) vs domain model (objeto) según si el eje de cambio es "agregar funciones" o "agregar tipos".</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Este método hace <code>UPDATE Users</code> y después publica un mensaje al bus. ¿Qué puede salir mal?"</p>
+    <p>Es una transacción distribuida contra dos storages: la base y el bus. Si la base commitea pero el publish falla (bus caído, crash del proceso justo después del commit), el estado queda inconsistente: los datos cambiaron pero nadie se enteró. Y al revés, si publicás antes de commitear, un subscriber puede reaccionar a algo que después se rollbackea. No hay fix simple &mdash; las distributed transactions son caras y frágiles, se evitan. La solución correcta es el <strong>outbox pattern</strong>: escribo el evento en una tabla de outbox <em>en la misma transacción</em> que el cambio de estado, y un relay aparte lee esa tabla y publica al bus con garantía at-least-once. Eso me obliga a hacer los consumidores idempotentes.</p>
+
+    <p class="q">2. "Tengo un endpoint que incrementa un contador de visitas. ¿Es seguro reintentarlo?"</p>
+    <p>No, tal cual está, aunque parezca un solo update a una sola tabla. Es una <em>implicit distributed transaction</em>: además de la base, comunica éxito/fallo al caller. Si el update tiene éxito pero la respuesta se pierde (network outage o crash antes de que el caller registre el éxito), el caller asume fallo y reintenta, y el contador sube de más. Para hacerlo seguro lo vuelvo <strong>idempotente</strong>: que el caller lea el valor actual, lo incremente localmente y pase el valor esperado (<code>SET visits = @newValue</code>), o uso <strong>optimistic concurrency</strong> con un <code>WHERE visits = @expected</code>, de modo que un reintento con los mismos parámetros no cambie nada porque la condición ya no matchea.</p>
+
+    <p class="q">3. "¿Cuándo está bien usar un active record o un anemic model?"</p>
+    <p>Cuando la lógica de negocio es <em>simple</em> &mdash; validar inputs, CRUD &mdash; y las estructuras de datos son las que traen complejidad (árboles, relaciones N:N). Ahí el active record encapsula bien el mapeo objeto-tabla. Es una herramienta perfectamente válida para supporting subdomains o para integrar generics; usar un domain model completo ahí sería complejidad accidental. El "anti-patrón anemic" solo aparece si lo uso para un <strong>core con lógica compleja</strong>, donde la lógica se duplica y desincroniza. Y siguiendo Clean Code, si necesito reglas de negocio ricas, no se las cuelgo al active record (quedaría un híbrido, lo peor de ambos mundos): trato el active record como data structure y pongo las reglas en objetos aparte que escondan sus datos.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: learning-domain-driven-design/chapters/10-5-implementing-simple-business-logic.md &bull; learning-domain-driven-design/chapters/16-10-design-heuristics.md &bull; clean-code/chapters/07-chapter-6-objects-and-data-structures.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 26 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l26">Lección 26: Domain model: value objects, entities y aggregates</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Modelar lógica de negocio <em>compleja</em> con los building blocks tácticos de DDD &mdash; value objects, entities y aggregates &mdash; respetando la regla dura de <strong>un aggregate por transacción</strong>. El domain model pone la lógica de negocio primero, libre de concerns de infraestructura.</p>
+  </div>
+
+  <h3>Cuándo: lógica compleja, core subdomain</h3>
+  <p>El <strong>domain model pattern</strong> (Fowler; los building blocks tácticos son de Evans) es para casos con transiciones de estado complicadas, business rules e <strong>invariantes</strong> (reglas que hay que proteger en todo momento). No es un CRUD. Los objetos del modelo deben ser <em>plain old objects</em> (POJO/POCO): sin dependencias de DB, frameworks ni infraestructura, para no introducir complejidad accidental y poder "hablar" el lenguaje ubicuo.</p>
+
+  <h3>Value object</h3>
+  <div class="key-concept">
+    <strong>Value object:</strong> se identifica por la <em>composición de sus valores</em>; no necesita un ID. Es <strong>inmutable</strong> (cambiar un campo crea conceptualmente un valor nuevo &rarr; nueva instancia). Su igualdad se basa en los valores (hay que overridear equality). Arregla el code smell de <strong>primitive obsession</strong>: en vez de <code>String phone</code>, <code>String countryCode</code> con validación dispersa y duplicada, un <code>PhoneNumber</code> valida en su construcción y centraliza la lógica que manipula el valor.
+  </div>
+  <ul>
+    <li><strong>Claridad y expresividad:</strong> el tipo comunica intención sin nombres largos (<code>country</code> en vez de <code>countryCode</code>).</li>
+    <li><strong>Sin validación externa:</strong> la validación vive en el value object; imposible usar un valor inválido.</li>
+    <li><strong>Comportamiento, no solo datos:</strong> centralizan la lógica que manipula los valores y devuelven nuevas instancias (<code>Height</code> convierte métrico/imperial; <code>Color.MixWith(...)</code> retorna un color nuevo sin mutar el original).</li>
+    <li><strong>Seguros:</strong> al ser inmutables, son thread-safe y libres de side effects.</li>
+    <li><strong>Cuándo:</strong> "siempre que puedas", sobre todo para propiedades de entities, statuses, passwords y &mdash; crítico &mdash; <strong>money</strong> (los primitivos traen bugs de redondeo/precisión). El propio <code>String</code> de .NET/Java es un value object: inmutable, con comportamiento rico.</li>
+  </ul>
+
+  <h3>Entity</h3>
+  <p>Una <strong>entity</strong> es lo opuesto a un value object: requiere un <em>campo de identificación explícito</em> (<code>PersonId</code>, que a su vez es un value object &mdash; GUID, número, SSN) para distinguir instancias, porque dos personas pueden tener exactamente los mismos datos. El ID es único e inmutable durante todo el ciclo de vida. La entity <em>sí</em> es mutable, se espera que cambie. Los value objects describen las propiedades de una entity. Detalle clave: <strong>las entities no se implementan de forma independiente, solo dentro de un aggregate.</strong></p>
+
+  <h3>Aggregate: frontera de consistencia</h3>
+  <div class="key-concept">
+    Un <strong>aggregate</strong> es una entity, pero su objetivo es <em>proteger la consistencia de sus datos</em>. Es una <strong>frontera de enforcement de consistencia</strong> y una <strong>frontera transaccional</strong>. Solo la lógica del aggregate puede modificar su estado (todo lo externo es read-only); se muta ejecutando <em>commands</em> de su interfaz pública, que validan input e imponen todas las business rules e invariantes en un solo lugar.
+  </div>
+  <p>La <strong>application layer</strong> que orquesta queda simple (es un transaction script): carga el estado del aggregate, ejecuta la acción, persiste y devuelve el resultado. Debe incluir el <strong>concurrency check</strong> con version field (ver Lección 25): dos procesos concurrentes no deben pisarse; el segundo es notificado de que su estado está stale y reintenta.</p>
+
+  <h4>Las reglas duras del aggregate</h4>
+  <table>
+    <tr><th>Regla</th><th>Por qué</th></tr>
+    <tr><td><strong>Transaction boundary</strong>: todos los cambios del aggregate se commitean como una operación atómica</td><td>O se commitea todo, o nada</td></tr>
+    <tr><td><strong>Una instancia por transacción</strong>: ninguna operación puede asumir una transacción multi-aggregate</td><td>Necesitar cambiar varios aggregates en una transacción es señal de <em>fronteras mal diseñadas</em></td></tr>
+    <tr><td><strong>Referenciar otros aggregates por ID</strong>, no por referencia directa</td><td>Reifica que no pertenecen a esta frontera y que cada uno tiene su propia frontera transaccional</td></tr>
+    <tr><td><strong>Tan chico como sea posible</strong>: solo lo que debe ser strongly consistent entra al aggregate</td><td>Aggregates grandes traen problemas de performance/escalabilidad</td></tr>
+  </table>
+  <p><strong>Aggregate root:</strong> como el aggregate es una jerarquía de entities, solo una es la interfaz pública (el root). Modificar una <code>Message</code> interna se hace solo a través del root <code>Ticket</code>. La guía para decidir si algo entra al aggregate: ¿hay lógica de negocio que llevaría a un estado inválido si operara sobre datos <em>eventually consistent</em>? Si sí, entra; si puede ser eventually consistent, va afuera (otro aggregate, referenciado por ID). Solo los datos <em>dentro</em> de la frontera del aggregate son strongly consistent; todo lo de afuera es eventually consistent.</p>
+
+  <pre><code>// Application layer orquestando un aggregate (esquemático):
+public Result Execute(command) {
+  var ticket = _repository.Load(command.Id);   // cargar estado
+  ticket.Execute(command);                      // lógica de negocio
+  _repository.Commit(ticket, expectedVersion);  // persistir con concurrency check
+  return ...;                                    // devolver resultado
+}
+// El aggregate referencia otros aggregates por ID, no por objeto:
+class Ticket {                 // aggregate root
+  TicketId Id;
+  List&lt;Message&gt; Messages;      // entities INTERNAS (misma frontera)
+  CustomerId Customer;         // otro aggregate → por ID
+  AgentId AssignedAgent;       // otro aggregate → por ID
+}</code></pre>
+
+  <h3>Por qué reduce complejidad: grados de libertad</h3>
+  <p>Goldratt: la complejidad de un sistema es la dificultad de <em>controlar y predecir</em> su comportamiento, reflejada en sus <strong>grados de libertad</strong> (los data points necesarios para describir su estado). Una clase con 5 variables independientes tiene 5 grados de libertad; si 3 son función de las otras 2 (por invariantes), tiene solo 2 &mdash; es <em>menos</em> compleja aunque tenga más código. Eso hacen aggregates y value objects: encapsulan invariantes y así <strong>reducen los grados de libertad</strong>. Toda la lógica ligada al estado vive dentro de sus fronteras, no se puede modificar desde afuera, y por eso no se duplica en la application layer.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Diseñar aggregates gigantes "para tener todo consistente". Cuanto más grande, peor la performance; la regla es tan chico como se pueda.</li>
+      <li>Referenciar otros aggregates por objeto en vez de por ID: borra la frontera transaccional.</li>
+      <li>Modificar dos aggregates en una transacción. Eso grita fronteras mal puestas; usá domain events + saga (Lección 27).</li>
+      <li>Ponerle ID a un value object (p.ej. <code>ColorId</code>): abre la puerta a dos filas "iguales" con IDs distintos.</li>
+      <li>Olvidar el concurrency check al persistir un aggregate: dos updates concurrentes se pisan silenciosamente.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> distingue value object (igualdad por valor, inmutable) de entity (ID, mutable); mete la lógica en la interfaz del aggregate; respeta un aggregate por transacción.</li>
+      <li><strong>Señal staff:</strong> justifica la frontera del aggregate por <em>consistencia fuerte requerida por la lógica</em> (no por conveniencia); diseña aggregates chicos con referencias por ID y usa la pregunta "¿esta lógica se rompe con datos eventually consistent?" como criterio; explica la reducción de complejidad vía grados de libertad; reconoce que la application layer es un transaction script y que ahí va el concurrency check.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Cuál es la diferencia entre un value object y una entity, y por qué me importa?"</p>
+    <p>Un value object se identifica por la composición de sus valores, no necesita ID y es inmutable &mdash; cambiar un campo crea un valor nuevo. Una entity necesita un ID explícito porque dos instancias pueden tener todos los datos iguales y aun así ser distintas (dos personas homónimas), y es mutable. Me importa por dos razones prácticas: los value objects arreglan el primitive obsession &mdash; en vez de strings sueltos con validación dispersa, encapsulo validación y comportamiento en un tipo (<code>Money</code>, <code>PhoneNumber</code>) y de paso lo hago inmutable, thread-safe y libre de side effects. Y las entities nunca las modelo sueltas: viven dentro de un aggregate, que es quien protege sus invariantes.</p>
+
+    <p class="q">2. "¿Por qué la regla de un solo aggregate por transacción? ¿No es una limitación arbitraria?"</p>
+    <p>No es arbitraria: es lo que fuerza a diseñar bien las fronteras. El aggregate es a la vez frontera de consistencia y frontera transaccional, y solo los datos <em>dentro</em> de él son strongly consistent. Si necesito modificar dos aggregates en la misma transacción, eso es una señal de que la frontera está mal puesta &mdash; o esos datos deberían estar en el mismo aggregate porque una invariante los liga, o el proceso es realmente cross-aggregate y debe ser eventualmente consistente vía domain events y una saga. La regla me obliga a preguntarme, para cada dato: "¿la lógica se rompe si esto es eventually consistent?". Si sí, entra al aggregate; si no, va afuera y lo referencio por ID. Además habilita DBs sin transacciones multi-registro (key-value, document).</p>
+
+    <p class="q">3. "¿Cómo decidís qué entra en un aggregate y qué no?"</p>
+    <p>El criterio es la <strong>consistencia fuerte requerida por la lógica de negocio</strong>, y la meta es hacerlo tan chico como se pueda. Solo entra la información que la lógica del aggregate necesita que sea strongly consistent para no llegar a un estado inválido. Ejemplo: si la regla "reasignar el ticket si el agente no leyó los mensajes en el 50% del tiempo" corriera sobre un flag de leído/no-leído eventually consistent, reasignaría tickets de más y corrompería el estado &mdash; así que los mensajes entran al aggregate. En cambio el customer, los products y el agente asignado no participan de esa invariante, así que quedan afuera y los referencio por ID. Todo lo que puede ser eventually consistent vive en otro aggregate.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: learning-domain-driven-design/chapters/11-6-tackling-complex-business-logic.md &bull; learning-domain-driven-design/chapters/16-10-design-heuristics.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 27 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l27">Lección 27: Domain events y domain services</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Emitir <em>domain events</em> desde los aggregates como parte de su interfaz pública, y ubicar la lógica cross-aggregate en <em>domain services</em> sin romper la regla de un aggregate por transacción. Son la base para sagas, process managers, CQRS y event-driven architecture.</p>
+  </div>
+
+  <h3>Domain event</h3>
+  <div class="key-concept">
+    Un <strong>domain event</strong> es un mensaje que describe algo <em>significativo que ya ocurrió</em> en el dominio. Como describe algo que ya pasó, su nombre va en <strong>tiempo pasado</strong>: <code>TicketAssigned</code>, <code>TicketEscalated</code>, <code>MessageReceived</code>. Provee todos los datos relacionados al evento (p.ej. <code>TicketEscalated</code>: qué ticket, a qué hora, por qué razón).
+  </div>
+  <p>Los domain events son parte de la interfaz pública del aggregate: el aggregate los <strong>publica</strong>. Otros procesos, aggregates o sistemas externos se suscriben y ejecutan su propia lógica en respuesta. El naming importa: debe reflejar exactamente qué pasó en el dominio, en el lenguaje ubicuo.</p>
+  <pre><code>class Ticket {                    // aggregate root
+  private List&lt;DomainEvent&gt; _events;
+  void RequestEscalation(reason) {
+    // ... valida invariantes ...
+    var evt = new TicketEscalated(this.Id, DateTime.Now, reason);
+    _events.Add(evt);            // se acumula; se publica al commitear
+  }
+}</code></pre>
+
+  <h3>Publicar sin romper la consistencia</h3>
+  <p>Publicar el evento <em>directo desde el aggregate</em>, en el momento de crearlo, está <strong>mal</strong> por dos razones: (1) el evento se despacha antes de que el nuevo estado se commitee &mdash; un subscriber podría recibir "campaña desactivada" contradiciendo el estado real; (2) si la transacción de DB falla y hace rollback, el evento ya se publicó y no hay forma de retractarlo. Mover el publish a la application layer <em>después</em> del commit tampoco alcanza: si el proceso muere entre el commit y el publish, o el bus está caído, el estado queda inconsistente. La solución correcta es el <strong>outbox pattern</strong> (se detalla en la Lección 24 / cap. 9): commitear el evento en la misma transacción atómica que el estado, y que un relay lo publique con garantía at-least-once.</p>
+
+  <h3>Domain service</h3>
+  <div class="key-concept">
+    Un <strong>domain service</strong> es un objeto <em>stateless</em> que implementa lógica de negocio que no encaja naturalmente en ningún aggregate o value object, o que parece relevante para varios aggregates. Típicamente orquesta llamadas a varios componentes para hacer un cálculo o análisis que requiere datos de <em>múltiples fuentes</em>.
+  </div>
+  <p>Ejemplo: calcular el tiempo de respuesta de un ticket requiere datos del ticket (prioridad, escalación), la política de SLA del departamento del agente y el horario de turnos del agente. Como necesita leer de varias fuentes, es candidato ideal a domain service.</p>
+  <div class="warning">
+    <strong>El domain service NO es un loophole para el multi-write.</strong> Facilita coordinar el trabajo de varios aggregates <em>leyendo</em> sus datos, pero la regla de una instancia de aggregate por transacción <strong>sigue vigente</strong>. No lo uses para modificar dos aggregates en una transacción. Y ojo: "domain service" no tiene nada que ver con microservicios, SOA ni ningún otro uso de la palabra "service" &mdash; es solo un objeto stateless que hospeda lógica de negocio.
+  </div>
+
+  <h3>Base para patrones de mayor escala</h3>
+  <ul>
+    <li><strong>Saga</strong> (Lección 24 / cap. 9): un proceso de negocio long-running que abarca <em>múltiples transacciones</em>. Escucha los domain events de los componentes relevantes y emite los commands subsiguientes; si un paso falla, emite acciones compensatorias. Los estados involucrados son <em>eventually consistent</em> &mdash; no es un loophole para fronteras de aggregate mal puestas.</li>
+    <li><strong>Process manager:</strong> como una saga pero para procesos con lógica de decisión (if-else). Regla de oro: si tu "saga" tiene if-else para elegir el curso de acción, probablemente es un process manager. Se instancia explícitamente (la saga se dispara implícitamente ante un evento).</li>
+    <li><strong>CQRS y EDA:</strong> los domain events son la base para proyectar read models (Lección 28) y para arquitecturas orientadas a eventos, distinguiendo eventos privados (internos) de públicos (integración vía published language).</li>
+  </ul>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Nombrar domain events en presente/imperativo (<code>EscalateTicket</code>). Un evento ya ocurrió: va en pasado (<code>TicketEscalated</code>). El imperativo es un <em>command</em>, no un evento.</li>
+      <li>Publicar el evento directo desde el aggregate o antes del commit. Usá outbox.</li>
+      <li>Usar un domain service para modificar varios aggregates en una transacción "porque es cross-aggregate". Sigue prohibido; solo lee de varios, escribe en uno.</li>
+      <li>Confundir domain service con microservicio. Es un objeto stateless, nada más.</li>
+      <li>Llamar saga a algo con ramas de decisión. Eso es un process manager.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> nombra eventos en pasado, los publica desde el aggregate como parte de su interfaz, ubica lógica stateless cross-aggregate en un domain service.</li>
+      <li><strong>Señal staff:</strong> sabe que publicar el evento requiere el outbox para no romper consistencia; entiende que el domain service coordina lecturas pero no es un loophole al multi-write; deriva sagas/process managers/CQRS de los domain events; y distingue evento (pasado, hecho) de command (imperativo, intención) con precisión.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Qué es un domain event y cómo lo nombrás?"</p>
+    <p>Es un mensaje que describe algo significativo que <em>ya ocurrió</em> en el dominio, con todos los datos relevantes. Por eso lo nombro en tiempo pasado: <code>TicketEscalated</code>, <code>PaymentReceived</code>, no <code>EscalateTicket</code> (eso sería un command, una intención). Lo publica el aggregate como parte de su interfaz pública, y otros aggregates, procesos o sistemas externos se suscriben para reaccionar. El naming va en el lenguaje ubicuo y tiene que reflejar exactamente qué pasó. Estos eventos son la base de sagas, process managers, CQRS y arquitecturas event-driven.</p>
+
+    <p class="q">2. "Tengo lógica que necesita datos del ticket, del departamento del agente y de su horario. ¿Dónde va?"</p>
+    <p>En un <strong>domain service</strong>: un objeto stateless que hospeda lógica de negocio que no pertenece a un solo aggregate porque necesita leer de varias fuentes. El cálculo del SLA de respuesta es el caso típico &mdash; combina prioridad/escalación del ticket, la política del departamento y los turnos del agente. Ahora, importante: el domain service coordina <em>lecturas</em> de varios aggregates, pero no es un loophole para la regla de un aggregate por transacción. Si esa lógica terminara necesitando <em>modificar</em> dos aggregates atómicamente, no lo hago en el service: reviso las fronteras o lo resuelvo con domain events y una saga, asumiendo consistencia eventual.</p>
+
+    <p class="q">3. "¿Puedo publicar el domain event apenas lo creo dentro del aggregate?"</p>
+    <p>No. Publicarlo directo desde el aggregate está mal por dos motivos: se despacharía antes de que el nuevo estado se commitee (un subscriber vería un estado que contradice la DB), y si la transacción hace rollback el evento ya salió y no se puede retractar. Moverlo a la application layer después del commit tampoco es confiable: si el proceso muere entre commit y publish, o el bus está caído, se pierde. La solución correcta es el <strong>outbox pattern</strong>: acumulo los eventos en el aggregate, los commiteo en la <em>misma transacción atómica</em> que el estado (a una tabla outbox), y un relay los lee y publica al bus con garantía at-least-once, lo que a su vez me obliga a hacer idempotentes a los consumidores.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: learning-domain-driven-design/chapters/11-6-tackling-complex-business-logic.md &bull; learning-domain-driven-design/chapters/14-9-communication-patterns.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 28 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l28">Lección 28: Event sourcing y modelado del tiempo</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Justificar los trade-offs de event sourcing (auditoría, replay, time-travel, múltiples proyecciones vs performance y complejidad) y su relación casi obligatoria con CQRS. Introduce la <em>dimensión del tiempo</em> en el modelo: el estado deja de ser la fuente de verdad.</p>
+  </div>
+
+  <h3>La intuición: qué le falta a una tabla de estado</h3>
+  <p>Brooks: <em>"Mostrame tu flowchart y ocultame tus tablas y seguiré mistificado; mostrame tus tablas y no necesitaré tu flowchart."</em> Una tabla de leads con su <code>status</code> actual documenta <em>dónde está</em> cada lead, pero pierde <em>la historia de cómo llegó ahí</em>: cuántas llamadas hubo, si compró de una o tras un largo journey, si conviene seguir insistiendo. Esa información histórica es un concern de negocio esencial para optimizar procesos &mdash; y se pierde con el modelo state-based.</p>
+
+  <div class="key-concept">
+    <strong>Event sourcing:</strong> en vez de persistir el <em>estado actual</em> del aggregate, se persisten <strong>eventos append-only</strong> que documentan cada cambio en su ciclo de vida. Los eventos son la <strong>fuente de verdad</strong> (source of truth). El estado se obtiene <em>proyectando</em> (aplicando secuencialmente) los eventos. Es lo mismo que un ledger contable: un log append-only de transacciones del que siempre se puede deducir el balance actual.
+  </div>
+
+  <h3>Proyección, versión y time-travel</h3>
+  <pre><code>// Reconstituir estado aplicando eventos en orden:
+state = new LeadState();
+foreach (event in events)
+  state.Apply(event);   // cada Apply muta los campos e incrementa Version
+// Aplicando solo los primeros N eventos → estado en la versión N
+// (= "viajar en el tiempo" a cualquier punto del ciclo de vida)</code></pre>
+  <p>El <code>Version</code> se incrementa tras cada evento: representa el total de modificaciones. Aplicando un subconjunto de eventos se proyecta el estado en <em>cualquier</em> punto del pasado. Y no estás limitado a una sola proyección: los mismos eventos pueden proyectarse en <strong>múltiples representaciones</strong> optimizadas para distintas tareas (una para search con valores históricos de contacto, otra para análisis contando follow-ups). Esto es lo que hace casi obligatorio a CQRS.</p>
+
+  <h3>Event store con optimistic append</h3>
+  <p>El <strong>event store</strong> es la única storage strongly consistent (la source of truth). Es <strong>append-only</strong>: no permite modificar ni borrar eventos. Mínimo debe soportar: traer todos los eventos de una entidad y appendear eventos. El <code>Append</code> lleva un <code>expectedVersion</code> para <strong>optimistic concurrency</strong>: si se agregaron eventos después de esa versión (estado stale), lanza una excepción de concurrencia. Ventaja sobre el optimistic clásico: podés inspeccionar <em>exactamente qué eventos</em> se appendearon concurrentemente y decidir, según el dominio, si colisionan con tu operación o son irrelevantes y es seguro proceder.</p>
+
+  <h3>Relación con CQRS (casi obligatoria)</h3>
+  <div class="key-concept">
+    Un modelo event-sourced solo permite queryear los eventos de <em>una instancia de aggregate a la vez</em> (por su ID). Para queries flexibles se necesita <strong>CQRS</strong>: un <em>command execution model</em> strongly consistent (el event store, source of truth) y uno o más <strong>read models</strong> (proyecciones precacheadas, read-only, regenerables desde cero). CQRS materializa las proyecciones en bases queryables. Por eso el event-sourced domain model <em>requiere</em> CQRS (heurística: "si event-sourced, entonces CQRS").
+  </div>
+  <p>Proyecciones: <strong>síncronas</strong> (catch-up subscription con checkpoint &mdash; trivial de agregar/regenerar reseteando el checkpoint a 0) o <strong>asíncronas</strong> (publica cambios a un bus; escala mejor pero sufre out-of-order/duplicados). Recomendación: implementar siempre la síncrona y, opcionalmente, una asíncrona encima. Detalle staff: un command <em>puede y a menudo debe</em> devolver datos, siempre que provengan del modelo strongly consistent &mdash; el mito de "los commands nunca devuelven nada" produce mala UX y complejidad accidental.</p>
+
+  <h3>Trade-offs: ventajas vs desventajas</h3>
+  <table>
+    <tr><th><span class="good">Ventajas</span></th><th><span class="bad">Desventajas / retos</span></th></tr>
+    <tr><td>Time-travel: reconstituir cualquier estado pasado (análisis, optimización, <em>retroactive debugging</em>)</td><td>Curva de aprendizaje y complejidad de modelado</td></tr>
+    <tr><td>Audit log fuerte "out of the box" (obligatorio por ley en algunos dominios; ideal para dinero)</td><td>Performance de proyección crece con la cantidad de eventos</td></tr>
+    <tr><td>Múltiples proyecciones, incluso no previstas originalmente</td><td>Borrar datos (GDPR) es no-trivial en append-only</td></tr>
+    <tr><td>Concurrency más rico: se ve exactamente qué pasó entre lectura y escritura</td><td>Migración de sistemas legacy state-based</td></tr>
+  </table>
+
+  <h4>Snapshot pattern (optimización que hay que justificar)</h4>
+  <p>Si proyectar se vuelve caro, un proceso itera los eventos, genera proyecciones y las cachea; para una acción se trae el snapshot cacheado + los eventos posteriores. Pero en la mayoría de los sistemas el hit de performance recién se nota con <strong>10.000+ eventos por aggregate</strong>, y el ciclo de vida promedio de un aggregate rara vez supera los 100 eventos. Si no vas a persistir 10k+ eventos, el snapshot es complejidad accidental &mdash; y antes de implementarlo, revisá las fronteras del aggregate. El event store se puede shardear por aggregate ID (todos los eventos de una instancia en un shard).</p>
+
+  <h4>GDPR / crypto-shredding (forgettable payload)</h4>
+  <p>Para borrar datos sensibles en un store append-only: <strong>forgettable payload pattern</strong>. Los datos sensibles van encriptados dentro de los eventos; la clave de encriptación vive en un key-value externo (key = aggregate ID). Para "borrar", se elimina la clave &rarr; la información sensible queda permanentemente inaccesible (crypto-shredding).</p>
+
+  <h4>Por qué no "solo loguear a un archivo/tabla"</h4>
+  <p>Escribir a la DB operacional <em>y</em> a un logfile es una transacción contra dos storages, error-prone y eventualmente inconsistente (si la transacción de DB falla, nadie borra los logs previos). Un log-table separado degenera en caos de schema y solo captura los <em>hechos secos</em> (qué campos cambiaron), no el <em>porqué</em> del negocio &mdash; lo que limita drásticamente proyectar modelos nuevos. El event source captura la intención del negocio.</p>
+
+  <h3>Fundamento en Clean Architecture: inmutabilidad y transacciones</h3>
+  <div class="key-concept">
+    Martin (Clean Architecture, cap. 6): la programación funcional es <em>disciplina impuesta sobre la asignación de variables</em> &mdash; "las variables en lenguajes funcionales no varían". Todas las race conditions, deadlocks y problemas de update concurrente <strong>se deben a variables mutables</strong>: sin variables mutables, no puede haber esos problemas. El event sourcing es la aplicación arquitectónica directa: <em>almacenamos las transacciones, no el estado</em>. Como nada se borra ni actualiza (las apps son "CR" en vez de "CRUD"), <strong>no puede haber problemas de update concurrente</strong>. Es, dice Martin, exactamente cómo funciona tu sistema de control de versiones.
+  </div>
+  <p>Complemento de Clean Architecture: cuando la inmutabilidad total no es practicable (storage/CPU finitos), se <strong>segrega la mutabilidad</strong> &mdash; empujar todo el procesamiento posible a componentes inmutables/funcionales y aislar la mutación en componentes protegidos por transactional memory (compare-and-swap, tipo el <code>atom</code>/<code>swap!</code> de Clojure). El atajo clásico de event sourcing (calcular y guardar el estado cada medianoche y solo reproyectar los eventos posteriores) es la versión pragmática del snapshot.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Proponer event sourcing "porque es lo más avanzado". Contradice dejar que el dominio guíe: solo para cores que necesitan auditoría, análisis profundo o manejan dinero (heurística de la Lección 25).</li>
+      <li>Implementar snapshot preventivamente. Es optimización que hay que justificar (10k+ eventos); antes, revisá las fronteras del aggregate.</li>
+      <li>Olvidar CQRS: un event store solo queryea por aggregate ID; sin proyecciones no hay queries flexibles.</li>
+      <li>Afirmar que "un command nunca devuelve datos". Puede y suele devolverlos, mientras vengan del modelo strongly consistent.</li>
+      <li>Resolver GDPR borrando eventos de un store append-only. Usá forgettable payload / crypto-shredding.</li>
+      <li>Sustituir event sourcing por un log-table paralelo: eventualmente inconsistente y sin el "porqué".</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> explica que los eventos son la source of truth y el estado una proyección; conoce el event store append-only con expectedVersion y la relación con CQRS.</li>
+      <li><strong>Señal staff:</strong> justifica event sourcing por necesidad de negocio (auditoría/análisis/dinero), no por moda; cuantifica el trade-off de performance (10k+ eventos) y trata el snapshot como optimización condicional; resuelve GDPR con crypto-shredding; conecta la inmutabilidad funcional de Clean Architecture (variables que no varían &rarr; sin race conditions) con el modelo CR del event sourcing; y sabe que un command puede devolver datos strongly consistent.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Qué gano con event sourcing que no tengo con un modelo state-based, y qué me cuesta?"</p>
+    <p>Gano la <strong>dimensión del tiempo</strong>: en vez de guardar solo el estado actual, guardo los eventos append-only como source of truth y proyecto el estado aplicándolos. Eso me da un audit log fuerte gratis (clave si la ley lo exige o si manejo dinero), time-travel para reconstituir cualquier estado pasado &mdash; ideal para análisis, optimización y retroactive debugging &mdash; y la posibilidad de proyectar múltiples read models, incluso algunos no previstos originalmente. Lo que cuesta: mayor complejidad de modelado, performance de proyección que crece con los eventos, borrado de datos no trivial (GDPR) y migración de legacy. Por eso no lo uso siempre: solo cuando el dominio lo justifica &mdash; core con auditoría, análisis profundo o dinero.</p>
+
+    <p class="q">2. "¿Por qué event sourcing casi siempre viene con CQRS?"</p>
+    <p>Porque un event store solo permite queryear los eventos de una instancia de aggregate por su ID &mdash; no podés hacer queries flexibles sobre el estado. CQRS resuelve eso: el command execution model (el event store) es la fuente strongly consistent, y proyecto los eventos en uno o más read models materializados en bases queryables, read-only y regenerables desde cero. Así puedo tener una proyección en un search index, otra en una relacional para reportes, etc., todas reconstruibles reproyectando los eventos. Por eso la heurística es "si event-sourced, entonces CQRS obligatorio". Y un detalle: un command sí puede devolver datos, siempre que vengan del modelo strongly consistent, no de una proyección eventualmente consistente.</p>
+
+    <p class="q">3. "Me preocupa la performance de reproyectar miles de eventos, y cómo cumplir GDPR en un store que no borra nada."</p>
+    <p>Para performance: primero, en la mayoría de los sistemas el impacto recién se nota con 10.000+ eventos por aggregate, y el ciclo de vida promedio rara vez pasa de 100, así que muchas veces es un no-problema. Si de verdad lo es, aplico el <strong>snapshot pattern</strong> &mdash; cacheo el estado proyectado y solo aplico los eventos posteriores &mdash; pero es una optimización que hay que justificar, y antes reviso si las fronteras del aggregate están bien (un aggregate con 10k eventos suele ser señal de frontera mal puesta). Para GDPR uso el <strong>forgettable payload</strong>: guardo los datos sensibles encriptados dentro de los eventos y la clave en un key-value externo indexado por aggregate ID; para "borrar" elimino la clave y la información queda permanentemente inaccesible (crypto-shredding), sin violar el append-only del store.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: learning-domain-driven-design/chapters/12-7-modeling-the-dimension-of-time.md &bull; learning-domain-driven-design/chapters/13-8-architectural-patterns.md &bull; clean-architecture-a-craftsman-s-guide-to-software-structure/chapters/17-chapter-6-functional-programming.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 29 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l29">Lección 29: Business rules: entities vs use cases (anillos de Clean Architecture)</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Separar las <em>reglas de empresa</em> (Entities, puras) de las <em>reglas de aplicación</em> (Use Cases) y del mecanismo de entrega (web, DB, framework). Las business rules son la razón por la que existe el software: "the family jewels", y deben permanecer pristine.</p>
+  </div>
+
+  <h3>Critical Business Rules + Critical Business Data &rarr; Entities</h3>
+  <div class="key-concept">
+    <strong>Critical Business Rules:</strong> reglas que hacen o ahorran dinero <em>independientemente de si hay una computadora</em>. Que un banco cobre N% de interés es una regla crítica: se cumple igual la calcule un programa o un empleado con un ábaco. Necesitan datos para operar (balance, tasa, schedule): los <strong>Critical Business Data</strong>. Reglas y datos críticos están inextricablemente ligados, así que son un buen candidato a un objeto: la <strong>Entity</strong>.
+  </div>
+  <p>Una <strong>Entity</strong> (en el sentido de Clean Architecture) encarna un pequeño conjunto de critical business rules operando sobre critical business data. Es <em>pura</em>: no sabe nada de bases de datos, UIs ni frameworks de terceros. "The Entity is pure business and nothing else." Puede servir al negocio en <em>cualquier</em> sistema, sin importar cómo se presente ni cómo se almacenen los datos. No hace falta OO: basta con ligar los datos críticos y las reglas críticas en un módulo único y separado.</p>
+
+  <h3>Use Cases = reglas de aplicación</h3>
+  <p>No todas las business rules son tan puras. Algunas hacen/ahorran dinero <em>definiendo y restringiendo cómo opera el sistema automatizado</em> &mdash; no existirían en un entorno manual. Ejemplo: "el sistema no muestra la pantalla de estimación de pago hasta haber recogido y validado la info de contacto y confirmado que el credit score &ge; 500". Eso es un <strong>use case</strong>: describe cómo se usa el sistema automatizado &mdash; el input del usuario, el output y los pasos de procesamiento &mdash; y contiene reglas <em>application-specific</em>, en oposición a las critical business rules de las Entities.</p>
+  <div class="key-concept">
+    Los use cases <strong>controlan la danza de las Entities</strong>: especifican cómo y cuándo se invocan las critical business rules. Crucialmente, <em>no describen la UI</em>: desde un use case es imposible saber si la app se entrega por web, thick client, consola o servicio. Cómo entran y salen los datos es irrelevante para el use case.
+  </div>
+
+  <h3>La dirección de las dependencias (DIP)</h3>
+  <table>
+    <tr><th></th><th>Entities</th><th>Use Cases</th></tr>
+    <tr><td>Nivel</td><td><strong>Alto</strong> (generalizaciones reusables en muchas apps)</td><td><strong>Bajo</strong> (específicas de una app, cerca de I/O)</td></tr>
+    <tr><td>Conocimiento</td><td>No saben nada de los use cases que las controlan</td><td>Conocen a las Entities</td></tr>
+    <tr><td>Dependencia</td><td>No dependen de nada</td><td>Dependen de las Entities</td></tr>
+  </table>
+  <p>Las Entities son de más alto nivel porque son generalizaciones usables en muchas apps &mdash; están <em>más lejos</em> del I/O. Los use cases son específicos de una sola app &mdash; están <em>más cerca</em> del I/O. Por el Dependency Inversion Principle, lo de bajo nivel (use cases) conoce lo de alto nivel (Entities), nunca al revés.</p>
+
+  <h3>Request / Response models: structs planos, no Entities</h3>
+  <div class="warning">
+    <strong>No reutilices Entities como request/response models.</strong> Un use case bien formado no debe saber nada de <em>cómo</em> se comunican sus datos: acepta <em>request data structures</em> simples y devuelve <em>response data structures</em> simples. Estas estructuras no derivan de <code>HttpRequest</code>/<code>HttpResponse</code> ni saben de HTML/SQL. Y aunque Entities y request/response compartan muchos datos, <strong>no</strong> pongas referencias a Entities dentro de los request/response: cambian por razones muy distintas, así que atarlos viola Common Closure y Single Responsibility, y produce tramp data y condicionales por todos lados.
+  </div>
+
+  <h3>Screaming Architecture</h3>
+  <div class="key-concept">
+    <strong>Screaming architecture:</strong> cuando mirás el top-level directory y los archivos del package más alto, la estructura debería <em>gritar</em> el dominio &mdash; "Health Care System", "Accounting System" &mdash; no el framework ("Rails", "Spring/Hibernate", "ASP"). La arquitectura es sobre los <em>use cases</em> del sistema (Jacobson: "A Use Case Driven Approach"), no sobre frameworks. Los frameworks son herramientas para usar, no arquitecturas a las que conformarse.
+  </div>
+  <ul>
+    <li><strong>La web es un detalle:</strong> un delivery mechanism, un dispositivo de I/O. La decisión de entregar por web debería poder diferirse; el sistema debería poder entregarse como consola, web, thick client o web service sin cambiar la arquitectura fundamental.</li>
+    <li><strong>Los frameworks son herramientas, no formas de vida:</strong> miralos con ojo escéptico ("¿me ayuda, pero a qué costo? ¿cómo me protejo de él?"). Desarrollá una estrategia que impida que el framework tome control de la arquitectura.</li>
+    <li><strong>Testabilidad como prueba:</strong> si la arquitectura gira alrededor de los use cases y mantenés los frameworks a distancia, deberías poder unit-testear todos los use cases <em>sin</em> web server ni DB corriendo. Las Entities son plain old objects sin dependencias; los use cases coordinan Entities.</li>
+  </ul>
+  <p>Conexión con DDD: las Entities de Clean Architecture = el domain model puro (aggregates/value objects) de la Lección 26; los use cases = la application layer (transaction script orquestando aggregates) de la Lección 26; el "detalle de entrega" = la infrastructure layer del patrón ports &amp; adapters. La regla "las request/response no son Entities" espeja "referenciá otros aggregates por ID, no por objeto".</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Meter lógica de negocio en controllers/UI o en la DB. Las business rules son the family jewels: van en el centro, puras.</li>
+      <li>Devolver Entities directo por la API como response model. Cambian por razones distintas; usá structs planos.</li>
+      <li>Que las Entities importen o conozcan use cases/frameworks. La dependencia va al revés (DIP).</li>
+      <li>Estructurar el repo por capas de framework (<code>controllers/</code>, <code>models/</code>, <code>views/</code>) en vez de por el dominio. Debería gritar el negocio, no el framework.</li>
+      <li>Tratar "es una app web" como decisión arquitectónica. La web es un detalle diferible.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> separa reglas de empresa (Entities) de reglas de aplicación (use cases) y del delivery; mantiene las Entities libres de frameworks; usa request/response models planos.</li>
+      <li><strong>Señal staff:</strong> ubica Entities como alto nivel y use cases como bajo nivel vía DIP; explica por qué atar request/response a Entities viola Common Closure/SRP; argumenta screaming architecture y "la web es un detalle" con testabilidad como criterio operativo; y mapea estos anillos al domain model + application layer + ports &amp; adapters de DDD.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Cuál es la diferencia entre una Entity y un Use Case en Clean Architecture?"</p>
+    <p>Una <strong>Entity</strong> encapsula las <em>Critical Business Rules</em> y los <em>Critical Business Data</em>: reglas que hacen o ahorran dinero exista o no una computadora (que el banco cobre N% de interés se cumple igual con un ábaco). Es pura, no sabe de DB, UI ni frameworks, y es reusable en cualquier app. Un <strong>Use Case</strong> contiene reglas <em>application-specific</em>: definen cómo opera el sistema automatizado (validar contacto y credit score antes de estimar el pago) y no existirían en un proceso manual. Los use cases controlan la danza de las Entities &mdash; especifican cómo y cuándo se invocan sus reglas &mdash; pero no describen la UI. Por DIP, los use cases (bajo nivel, cerca del I/O) conocen a las Entities (alto nivel, lejos del I/O), nunca al revés.</p>
+
+    <p class="q">2. "¿Está bien devolver mis Entities directamente desde la API?"</p>
+    <p>No. El use case debe aceptar request data structures planas y devolver response data structures planas, que no saben de HTML ni SQL ni derivan de <code>HttpRequest</code>/<code>HttpResponse</code>. Aunque las Entities y los request/response compartan datos, atar unos a otros es un error: cambian por razones muy distintas &mdash; las Entities por reglas de negocio, los DTOs por necesidades de la interfaz &mdash; así que acoplarlos viola Common Closure y Single Responsibility, y termina metiendo tramp data y condicionales. Mantengo las Entities en el centro, puras, y mapeo a structs de request/response en el borde.</p>
+
+    <p class="q">3. "¿Qué querés decir con que la arquitectura debería 'gritar' el dominio?"</p>
+    <p>Que cuando alguien nuevo mira el directorio top-level, su primera impresión debería ser "esto es un sistema de salud" o "de contabilidad", no "esto es Rails" o "esto es Spring". La arquitectura se organiza alrededor de los <em>use cases</em> del sistema, no de los frameworks &mdash; que son herramientas, no formas de vida a las que conformarse. Corolario: la web es un detalle de entrega, un dispositivo de I/O, y debería poder diferirse; el sistema tendría que poder correr como consola, web o servicio sin tocar la arquitectura fundamental. La prueba operativa es la testabilidad: si mantengo los frameworks a distancia, puedo unit-testear todos los use cases sin levantar web server ni DB, porque las Entities son plain old objects y los use cases solo las coordinan.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: clean-architecture-a-craftsman-s-guide-to-software-structure/chapters/34-chapter-20-business-rules.md &bull; clean-architecture-a-craftsman-s-guide-to-software-structure/chapters/35-chapter-21-screaming-architecture.md</p>
+
+  <hr>
+  <p class="source-ref" style="text-align:center;">Fase 3 &mdash; Modelado de dominio y DDD &bull; Destilado de <em>Learning Domain-Driven Design</em> (Vlad Khononov, caps. 1&ndash;10), <em>Clean Code</em> (Robert C. Martin, cap. 6) y <em>Clean Architecture</em> (Robert C. Martin, caps. 6, 20, 21). Del análisis estratégico de subdominios al modelado táctico con aggregates y event sourcing, cerrando con la separación de reglas de empresa y de aplicación.</p>
+
+</body>
+</html>

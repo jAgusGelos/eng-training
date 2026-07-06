@@ -1,0 +1,1148 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fase 9 — Testing, seguridad y craft/liderazgo (senior→staff)</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --card: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --green: #3fb950;
+      --yellow: #d29922;
+      --red: #f85149;
+      --purple: #bc8cff;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+      padding: 2rem;
+      max-width: 960px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      font-size: 2rem;
+      margin-bottom: 0.5rem;
+      color: var(--accent);
+    }
+
+    h2 {
+      font-size: 1.5rem;
+      margin-top: 3rem;
+      margin-bottom: 1rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 2px solid var(--accent);
+      color: var(--accent);
+    }
+
+    h3 {
+      font-size: 1.2rem;
+      margin-top: 1.5rem;
+      margin-bottom: 0.5rem;
+      color: var(--purple);
+    }
+
+    h4 {
+      font-size: 1rem;
+      margin-top: 1.2rem;
+      margin-bottom: 0.4rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    p { margin-bottom: 1rem; }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 1rem;
+      margin-bottom: 2rem;
+    }
+
+    .score-badge {
+      display: inline-block;
+      padding: 0.2rem 0.6rem;
+      border-radius: 12px;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+
+    .score-pass { background: rgba(63, 185, 80, 0.2); color: var(--green); }
+    .score-retry { background: rgba(210, 153, 34, 0.2); color: var(--yellow); }
+    .score-fail { background: rgba(248, 81, 73, 0.2); color: var(--red); }
+
+    /* Badges de tipo/dificultad (nuevas, reusan la estetica de score-badge) */
+    .badge-coding { background: rgba(88, 166, 255, 0.2); color: var(--accent); }
+    .badge-sd { background: rgba(188, 140, 255, 0.2); color: var(--purple); }
+    .badge-diff-mid { background: rgba(210, 153, 34, 0.2); color: var(--yellow); }
+    .badge-diff-hard { background: rgba(248, 81, 73, 0.2); color: var(--red); }
+    .badge-diff-core { background: rgba(63, 185, 80, 0.2); color: var(--green); }
+
+    .lesson-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .lesson-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1rem;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .key-concept {
+      background: rgba(88, 166, 255, 0.1);
+      border-left: 3px solid var(--accent);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    .warning {
+      background: rgba(248, 81, 73, 0.1);
+      border-left: 3px solid var(--red);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    .tip {
+      background: rgba(63, 185, 80, 0.1);
+      border-left: 3px solid var(--green);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1rem 0;
+      font-size: 0.9rem;
+    }
+
+    th, td {
+      padding: 0.6rem 0.8rem;
+      text-align: left;
+      border: 1px solid var(--border);
+    }
+
+    th {
+      background: rgba(88, 166, 255, 0.1);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    td { background: var(--card); }
+
+    code {
+      background: rgba(110, 118, 129, 0.2);
+      padding: 0.15rem 0.4rem;
+      border-radius: 4px;
+      font-size: 0.9em;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+    }
+
+    pre {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 1rem;
+      overflow-x: auto;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+      font-size: 0.85rem;
+      line-height: 1.5;
+      margin: 1rem 0;
+    }
+
+    pre code { background: none; padding: 0; }
+
+    ul, ol {
+      margin-left: 1.5rem;
+      margin-bottom: 1rem;
+    }
+
+    li { margin-bottom: 0.4rem; }
+
+    .toc {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 2rem;
+    }
+
+    .toc a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    .toc a:hover { text-decoration: underline; }
+
+    .interview-answer {
+      background: rgba(63, 185, 80, 0.05);
+      border: 1px solid rgba(63, 185, 80, 0.3);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin: 1rem 0;
+    }
+
+    .interview-answer h4 {
+      color: var(--green);
+      margin-bottom: 0.8rem;
+    }
+
+    .q { color: var(--yellow); font-weight: 600; }
+
+    hr {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 2rem 0;
+    }
+
+    .source-ref {
+      color: var(--muted);
+      font-size: 0.85rem;
+      font-style: italic;
+    }
+
+    .bad { color: var(--red); font-weight: 600; }
+    .good { color: var(--green); font-weight: 600; }
+  </style>
+</head>
+<body>
+
+  <h1>Fase 9 — Testing, seguridad y craft/liderazgo</h1>
+  <p class="subtitle">Curso de preparación de entrevistas senior&rarr;staff &mdash; Destilado de <em>Clean Code</em> (Martin), <em>The Pragmatic Programmer, 1&ordf; ed.</em> (Hunt &amp; Thomas), <em>Clean Architecture</em> (Martin), <em>Distributed Systems</em> (Tanenbaum &amp; van Steen), <em>Fundamentals of Software Architecture</em> (Richards &amp; Ford), <em>The Hard Parts</em> (Ford et al.) y <em>Designing Data-Intensive Applications</em> (Kleppmann).</p>
+
+  <div class="toc">
+    <h3>Tabla de Contenidos</h3>
+    <ol start="78">
+      <li><a href="#l78">Estrategia de testing y TDD</a></li>
+      <li><a href="#l79">Diseño para testabilidad y test boundary</a></li>
+      <li><a href="#l80">Taxonomía de test doubles: mockist vs classicist</a></li>
+      <li><a href="#l81">Metodología de debugging</a></li>
+      <li><a href="#l82">Seguridad distribuida: cripto, autenticación, PKI y control de acceso</a></li>
+      <li><a href="#l83">Requirements engineering y manejo de expectativas</a></li>
+      <li><a href="#l84">Estimación de esfuerzo y capacity estimation (back-of-the-envelope)</a></li>
+      <li><a href="#l85">Negociación, liderazgo y equipos efectivos</a></li>
+      <li><a href="#l86">Automatización, CI/CD y reuse vía code generation</a></li>
+    </ol>
+    <p style="margin:0.8rem 0 0; font-size:0.85rem; color:var(--muted);">Cada lección: resumen conceptual denso &bull; ejemplos malo&rarr;bueno &bull; trampas de entrevista &bull; qué busca el entrevistador (senior vs staff) &bull; preguntas reales con respuesta modelo 10/10.</p>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 78 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l78">Lección 78: Estrategia de testing y TDD</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Diseñar una estrategia de testing <em>ruthless</em> con TDD, regresión y la distinción entre <strong>state coverage</strong> y <strong>code coverage</strong>. Entender por qué un test no prueba corrección sino que <em>falsa</em> (Popper), qué tipos de test existen y cómo un test sucio es peor que ningún test.</p>
+  </div>
+
+  <h3>Las 3 Leyes de TDD (Clean Code, cap. 9)</h3>
+  <div class="key-concept">
+    <ol>
+      <li><strong>Primera ley:</strong> no escribís código de producción hasta tener un unit test que <em>falle</em>.</li>
+      <li><strong>Segunda ley:</strong> no escribís más test del que sea suficiente para fallar &mdash; <em>y no compilar es fallar</em>.</li>
+      <li><strong>Tercera ley:</strong> no escribís más código de producción del suficiente para pasar el test que hoy falla.</li>
+    </ol>
+    <p style="margin:0.5rem 0 0;">Estas tres leyes te encierran en un ciclo de ~30 segundos: test y producción se escriben juntos, con el test unos segundos por delante. Producís docenas de tests por día, miles por año, que cubren virtualmente todo el código.</p>
+  </div>
+
+  <h3>Tests limpios habilitan las <em>-ilities</em></h3>
+  <p>La tesis central de Clean Code cap. 9: <strong>son los unit tests los que mantienen el código flexible, mantenible y reutilizable.</strong> Con tests, el miedo a cambiar desaparece; sin tests, cada cambio es un bug potencial y dejás de limpiar el código &mdash; que empieza a pudrirse. Por eso "test code is just as important as production code": no es ciudadano de segunda, requiere diseño y cuidado. Un equipo que decide tener tests "quick and dirty" descubre que <strong>tests sucios equivalen a, o son peores que, no tener tests</strong>: como la producción evoluciona, los tests sucios son cada vez más caros de cambiar hasta que se descartan &mdash; y con ellos se pierde la capacidad de cambiar.</p>
+
+  <h3>Qué hace limpio a un test: BUILD-OPERATE-CHECK y F.I.R.S.T.</h3>
+  <div class="key-concept">
+    <strong>Readability, readability, readability.</strong> Un test limpio dice mucho con pocas expresiones. El patrón <strong>BUILD-OPERATE-CHECK</strong> divide cada test en tres partes visibles: construir los datos, operar sobre ellos, verificar el resultado. Se construye un <em>Domain-Specific Testing Language</em> (funciones como <code>makePages</code>, <code>submitRequest</code>, <code>assertResponseContains</code>) que <em>no se diseña up-front</em> sino que emerge del refactoring del test code.
+  </div>
+
+  <table>
+    <tr><th>F.I.R.S.T.</th><th>Qué exige</th></tr>
+    <tr><td><strong>Fast</strong></td><td>Corren rápido. Si son lentos no los corrés seguido, y no encontrás bugs temprano.</td></tr>
+    <tr><td><strong>Independent</strong></td><td>No dependen unos de otros; corren en cualquier orden. Si dependen, el primero que falla causa una cascada que oculta defectos.</td></tr>
+    <tr><td><strong>Repeatable</strong></td><td>Corren en cualquier entorno (prod, QA, tu laptop sin red). Si no, siempre hay excusa para el rojo.</td></tr>
+    <tr><td><strong>Self-Validating</strong></td><td>Salida booleana: pasa o falla. No leés un log ni comparás archivos a mano.</td></tr>
+    <tr><td><strong>Timely</strong></td><td>Escritos <em>justo antes</em> del código que los hace pasar. Después, el código sale difícil de testear.</td></tr>
+  </table>
+
+  <h4>One Assert / Single Concept per Test</h4>
+  <p>La escuela de "un solo assert por test" da tests con una conclusión rápida y clara, pero Martin no la toma como dogma: la regla real es <strong>minimizar asserts por concepto y testear un solo concepto por función de test</strong>. El problema del <code>testAddMonths()</code> gigante no son los múltiples asserts sino que testea tres conceptos distintos mezclados, forzando al lector a descifrar qué se prueba en cada sección.</p>
+
+  <h3>Ruthless Testing (Pragmatic, cap. 43): qué / cómo / cuándo testear</h3>
+  <table>
+    <tr><th>Tipo de test</th><th>Qué verifica</th></tr>
+    <tr><td><strong>Unit</strong></td><td>Un módulo en aislamiento. Fundamento de todo lo demás: si las partes no andan solas, no andan juntas.</td></tr>
+    <tr><td><strong>Integration</strong></td><td>Los subsistemas honran sus contratos entre sí. Fuente #1 de bugs si los contratos no están bien testeados.</td></tr>
+    <tr><td><strong>Validation &amp; Verification</strong></td><td>¿Hace lo que el usuario <em>necesita</em>, no solo lo que <em>pidió</em>? Un sistema sin bugs que responde la pregunta equivocada es inútil.</td></tr>
+    <tr><td><strong>Resource exhaustion / errors / recovery</strong></td><td>Comportamiento bajo límites reales: memoria, disco, CPU, ancho de banda. ¿Falla <em>gracefully</em>?</td></tr>
+    <tr><td><strong>Performance / stress</strong></td><td>¿Cumple bajo la carga esperada (usuarios, TPS)? ¿Escala?</td></tr>
+    <tr><td><strong>Usability</strong></td><td>Con usuarios reales. No cumplir usabilidad es un bug tan grande como dividir por cero.</td></tr>
+  </table>
+
+  <div class="key-concept">
+    <strong>Tip 65 &mdash; Test State Coverage, Not Code Coverage.</strong> Recorrer el 100% de las líneas no dice nada del número de <em>estados</em> del programa. Una función de tres líneas que suma dos enteros de 0 a 999 tiene 1.000.000 de estados lógicos; ejecutar la línea no te dice que el caso <code>a+b==0</code> falla. Además, el <strong>orden</strong> en que atravesás el código puede tener el mayor impacto de todos.
+  </div>
+
+  <div class="key-concept">
+    <strong>Tip 66 &mdash; Find Bugs Once.</strong> Cuando un bug se escapa de la red de tests, agregás un test que lo atrape la próxima vez, sin excepción. Un tester humano debe encontrar un bug <em>una sola vez</em>; de ahí en adelante lo caza el test automático. <strong>Tip 64 &mdash; Use Saboteurs to Test Your Testing:</strong> introducí bugs a propósito en una copia del árbol para verificar que los tests suenan la alarma cuando deben.
+  </div>
+
+  <h3>El puente con Clean Architecture: testing como falsación</h3>
+  <p>Clean Architecture cap. 4 (Structured Programming) le da el fundamento epistemológico: <em>"Testing shows the presence, not the absence, of bugs"</em> (Dijkstra). El software es como la ciencia, no como la matemática: no se <em>prueba</em> correcto, se <strong>falla en probarlo incorrecto</strong>. La programación estructurada obliga a descomponer recursivamente el programa en pequeñas funciones <strong>falsables (testeables)</strong>; a las que los tests no logran probar incorrectas las declaramos "correctas lo suficiente para nuestros fines". Esto es exactamente lo que hace TDD a escala de función, y lo que el arquitecto hace a escala de componente.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Confundir "escribí tests" con "escribí buenos tests". Tests sucios se vuelven pasivo y terminan descartados &mdash; peor que no tenerlos.</li>
+      <li>Presumir de "90% code coverage" como prueba de calidad. El entrevistador buscará que distingas state coverage de code coverage y que sepas que 100% de líneas no implica corrección.</li>
+      <li>Creer que un test prueba que el código es correcto. Un test solo puede probar que es <em>incorrecto</em>; la confianza viene de fallar en falsarlo.</li>
+      <li>Escribir el test después del código "porque ya sé cómo funciona". La segunda ley de TDD y la "T" de FIRST existen justamente para que el código nazca testeable.</li>
+      <li>Aplicar "one assert per test" como ley religiosa y partir tests hasta la duplicación absurda.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> practica el ciclo red-green-refactor corto, escribe tests FIRST, agrega un test de regresión por cada bug encontrado, y trata el test code con los mismos estándares de limpieza que la producción.</li>
+      <li><strong>Señal staff:</strong> articula que <em>los tests son lo que habilita las -ilities</em> (sin ellos no hay flexibilidad); distingue state vs code coverage y sabe que el orden de recorrido domina; encuadra el testing como falsación popperiana (Dijkstra/Clean Arch) y usa esa lente para exigir componentes falsables; define una estrategia de <em>test scheduling</em> (unit/integration en cada build, stress semanal/mensual pero calendarizado) en vez de "correr todo siempre".</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Por qué preferís TDD a escribir los tests después?"</p>
+    <p>Por tres razones concretas. Primero, la segunda ley de TDD (<em>no escribir producción sin un test que falle</em>) garantiza que el código nace <strong>testeable</strong> &mdash; si escribís el test después, a menudo descubrís que la producción es difícil o imposible de testear, que es la "T" de FIRST. Segundo, el ciclo de 30 segundos me da una red que me deja refactorizar sin miedo: son los tests los que mantienen el código flexible, así que TDD compra directamente la capacidad de cambiar. Tercero, escribir el test primero es <em>diseñar el contrato y probar el diseño de la interfaz antes de comprometerme a él</em> (Pragmatic, "Design to Test"). No lo tomo como dogma litúrgico: acepto que a veces exploro con un spike, pero el default es red-green-refactor.</p>
+
+    <p class="q">2. "Tengo 95% de code coverage. ¿Está bien testeado?"</p>
+    <p>Code coverage mide líneas ejecutadas, no <strong>estados</strong> del programa. Una función que toma dos enteros de 0..999 tiene un millón de estados lógicos; puedo cubrir el 100% de sus líneas con un solo input y aun así perder el único caso que rompe (por ejemplo <code>a+b==0</code>). Lo que importa es <em>state coverage</em>, y encima el <strong>orden</strong> en que recorro el código suele tener el mayor impacto (el sort que se arrastra con datos presorted). El coverage me sirve como termómetro de zonas <em>no</em> ejecutadas, pero no como certificado de calidad. Y filosóficamente: ningún test prueba corrección, solo prueba incorrectitud (Dijkstra); confío en el código porque falló en falsarlo, no porque el número sea alto.</p>
+
+    <p class="q">3. "¿Qué tipos de test pondrías en el pipeline de un servicio nuevo?"</p>
+    <p>Sigo la taxonomía de Ruthless Testing con un <em>test scheduling</em>. En cada build: unit tests (aislados, FIRST) e integration tests (que los subsistemas honren sus contratos &mdash; suele ser la mayor fuente de bugs). Antes de cada release: validation &amp; verification (¿resuelve la necesidad, no solo el requerimiento?) y pruebas de resource exhaustion / recovery (memoria, disco, red, degradación graceful). Calendarizados aparte, por costo: performance/stress (semanal o mensual, pero <em>en el schedule con recursos asignados</em>) y usabilidad con usuarios reales. Y una regla transversal: por cada bug que se escapa, un test nuevo de regresión &mdash; <em>find bugs once</em>. Los saboteurs me sirven para verificar que la red efectivamente suena.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: clean-code/chapters/10-chapter-9-unit-tests.md &bull; the-pragmatic-programmer-from-journeyman-to-master/chapters/42-34-code-that-s-easy-to-test.md &bull; the-pragmatic-programmer-from-journeyman-to-master/chapters/53-43-ruthless-testing.md &bull; clean-architecture-a-craftsman-s-guide-to-software-structure/chapters/15-chapter-4-structured-programming.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 79 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l79">Lección 79: Diseño para testabilidad y test boundary</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Hacer testeable la arquitectura desacoplando los tests de la <em>estructura de implementación</em> (Testing API) y aislando las dependencias externas en el <em>boundary</em>. Reconocer el Fragile Tests Problem y por qué el acoplamiento estructural test-a-clase vuelve rígido al código de producción.</p>
+  </div>
+
+  <h3>Los tests son un componente del sistema (Clean Arch, cap. 28)</h3>
+  <div class="key-concept">
+    <strong>Los tests siguen la Dependency Rule.</strong> Son detallados, concretos y <em>siempre dependen hacia adentro</em>, hacia el código que testean. Podés pensarlos como el <strong>círculo más externo</strong> de la arquitectura: nada en el sistema depende de ellos, y ellos dependen de todo. Son independientemente desplegables (normalmente solo en el entorno de test) y el componente más aislado &mdash; pero no por eso están fuera del diseño. Al contrario: representan el modelo que todo otro componente debería seguir.
+  </div>
+
+  <h3>El Fragile Tests Problem y el acoplamiento estructural</h3>
+  <p>La creencia de que los tests "caen fuera del diseño" es catastrófica. Tests fuertemente acoplados al sistema deben cambiar junto con él: un cambio trivial rompe cientos o miles de tests &mdash; el <strong>Fragile Tests Problem</strong>. El caso canónico: una suite que verifica reglas de negocio navegando por la <em>GUI</em>, desde el login hacia adelante; cualquier cambio en la pantalla de login o en la navegación revienta una cantidad enorme de tests.</p>
+  <p>El efecto perverso es que los tests frágiles <strong>vuelven rígido al sistema</strong>: cuando los devs ven que un cambio simple rompe 1000 tests, dejan de hacer el cambio. Imaginá la conversación con marketing pidiendo un cambio de navegación "trivial" que rompe mil tests.</p>
+
+  <div class="key-concept">
+    <strong>Structural coupling</strong> es la forma más insidiosa de acoplamiento de tests: una suite con una clase de test por cada clase de producción y un método de test por cada método de producción está <em>deeply coupled</em> a la estructura. Cuando esa estructura cambia, cambian masas de tests. La causa raíz es siempre la misma: <em>Don't depend on volatile things</em>. Las GUIs son volátiles &rarr; testear a través de la GUI es frágil por definición.
+  </div>
+
+  <h3>La solución: The Testing API</h3>
+  <p>Creá una <strong>API específica que los tests usan para verificar todas las reglas de negocio</strong>, sin pasar por la UI. Esta API tiene "superpoderes": evita restricciones de seguridad, esquiva recursos caros (bases de datos), y fuerza al sistema a estados testeables. Es un superset de los interactors/interface-adapters que usa la UI. Su propósito es <strong>desacoplar la estructura de los tests de la estructura de la aplicación</strong>: permite refactorizar la producción sin tocar los tests y viceversa. Esto es necesario porque con el tiempo los tests tienden a volverse más concretos y específicos, mientras la producción tiende a volverse más abstracta y general; el acoplamiento estructural impide esa evolución divergente.</p>
+  <p><strong>Seguridad:</strong> como esos superpoderes serían peligrosos en producción, la Testing API y sus partes riesgosas deben ir en un componente separado, independientemente desplegable.</p>
+
+  <h3>Boundaries: envolver APIs de terceros (Clean Code, cap. 8)</h3>
+  <p>La testabilidad depende de aislar lo que no controlás. Clean Code cap. 8 da el mecanismo. Existe una tensión natural entre el proveedor de una interfaz (busca amplitud) y el usuario (busca foco). <code>java.util.Map</code> es demasiado ancho: cualquiera puede llamar <code>clear()</code> o meter cualquier tipo. La regla: <strong>no pasees interfaces de boundary por todo el sistema</strong>; encapsulalas en una clase o familia de clases, y no las devuelvas ni aceptes en APIs públicas.</p>
+
+  <pre><code>// MALO: el boundary Map viaja por todo el sistema
+Map sensors = new HashMap();
+Sensor s = (Sensor) sensors.get(sensorId); // cast repetido por todos lados
+
+// BUENO: el boundary queda encapsulado; puede evolucionar sin impacto
+public class Sensors {
+  private Map sensors = new HashMap();
+  public Sensor getById(String id) {
+    return (Sensor) sensors.get(id);   // cast y tipos gestionados adentro
+  }
+}</code></pre>
+
+  <h4>Learning tests y "código que aún no existe"</h4>
+  <div class="key-concept">
+    <strong>Learning tests (Jim Newkirk).</strong> En vez de experimentar con la API de terceros en tu código de producción, escribís tests que exploran tu entendimiento de esa API (ej. <code>log4j</code>). Cuestan cero &mdash; ibas a aprender la API igual &mdash; y tienen ROI positivo: cuando sale una versión nueva de la librería, corrés los learning tests y detectás cambios de comportamiento al instante.
+  </div>
+  <p>Para <strong>código que aún no existe</strong> (el ejemplo del "Transmitter" cuya API todavía no estaba definida): definís la interfaz que <em>desearías tener</em> (bajo tu control, legible, enfocada), seguís trabajando lejos de lo desconocido, y cuando la API real aparece escribís un <strong>Adapter</strong> que tiende el puente. Ese diseño te da un <em>seam</em> conveniente para testear: con un <code>FakeTransmitter</code> podés testear el resto del sistema sin la dependencia real. Este es el enlace directo con la Lección 80 (fakes en boundaries) y con el Testing API de Clean Arch.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Proponer tests E2E por la GUI como "los que dan más confianza" sin ver que son la fuente #1 de fragilidad y de rigidez del sistema.</li>
+      <li>Espejar la estructura de producción 1:1 en los tests (una clase de test por clase, un método por método): eso <em>es</em> structural coupling.</li>
+      <li>Devolver o aceptar un <code>Map</code> / tipo de librería de terceros en una API pública, atándote a su interfaz en todo el sistema.</li>
+      <li>Meter los "superpoderes" de la Testing API en el binario de producción (riesgo de seguridad); deben ir en un componente separado.</li>
+      <li>Aprender e integrar una librería nueva directamente en producción en vez de escribir learning tests aislados.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> aísla dependencias de terceros detrás de wrappers/adapters, usa fakes en los seams, y escribe learning/boundary tests para detectar cambios de versión.</li>
+      <li><strong>Señal staff:</strong> nombra el Fragile Tests Problem y explica que los tests frágiles <em>vuelven rígida</em> la producción (no solo molestan); propone una Testing API que desacople la <em>estructura</em> de los tests de la de la aplicación para que ambas evolucionen en direcciones opuestas; ubica esa API en un componente separado por seguridad; y encuadra todo bajo "no dependas de cosas volátiles" (la GUI es volátil).</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Nuestra suite E2E de Selenium rompe con cada cambio de UI. ¿Cómo lo arreglás?"</p>
+    <p>Es el Fragile Tests Problem clásico: los tests están acoplados a algo <em>volátil</em> (la GUI y la navegación). El problema no es solo que rompen, es que vuelven <strong>rígido</strong> al sistema &mdash; el equipo empieza a evitar cambios de UI para no romper mil tests. La solución es diseñar para testabilidad: crear una <em>Testing API</em> que verifique las reglas de negocio <strong>sin pasar por la UI</strong>, un superset de los interactors que la UI ya usa, con poder para forzar estados y esquivar recursos caros. La UI la testeo con un puñado de smoke tests, no con la suite completa de reglas. Así la producción puede refactorizarse sin tocar los tests de negocio. Y esa API la pongo en un componente separado e independientemente desplegable, porque sus superpoderes serían peligrosos en producción.</p>
+
+    <p class="q">2. "¿Está mal tener una clase de test por cada clase y un método de test por cada método?"</p>
+    <p>Sí, eso es <strong>structural coupling</strong>: la suite queda profundamente atada a la estructura de la aplicación, así que cualquier refactor de producción arrastra masas de cambios en los tests, y de nuevo esa fricción vuelve rígido al código. El rol de la Testing API es exactamente <em>ocultar la estructura de la aplicación a los tests</em>. Testeo <em>comportamiento y contrato</em>, no la forma de la implementación. Eso permite que los tests se vuelvan más concretos con el tiempo mientras la producción se vuelve más abstracta &mdash; dos evoluciones que el acoplamiento estructural bloquearía.</p>
+
+    <p class="q">3. "Necesitás integrar una librería de pagos de terceros. ¿Cómo la hacés testeable?"</p>
+    <p>Primero escribo <em>learning tests</em> contra su API para codificar mi entendimiento &mdash; cuestan cero porque igual tengo que aprenderla, y me avisan al instante si una versión nueva cambia el comportamiento. Después la envuelvo: defino la interfaz que <em>desearía tener</em> (enfocada a mis necesidades, no a su amplitud) y escribo un Adapter hacia su API real. Nunca dejo que su tipo (su cliente, sus DTOs) se filtre por mi sistema ni aparezca en mis APIs públicas: si cambia, quiero un único lugar que tocar. Ese wrapper me da además un <em>seam</em>: en los tests del resto del sistema inyecto un <code>FakePaymentGateway</code> en vez de golpear el servicio real, y guardo aparte boundary tests que ejercitan la API verdadera igual que la producción.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: clean-architecture-a-craftsman-s-guide-to-software-structure/chapters/42-chapter-28-the-test-boundary.md &bull; clean-code/chapters/09-chapter-8-boundaries.md &bull; the-pragmatic-programmer-from-journeyman-to-master/chapters/42-34-code-that-s-easy-to-test.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 80 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l80">Lección 80: Taxonomía de test doubles: mockist vs classicist</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Elegir el test double correcto (dummy / stub / spy / mock / fake) y justificar cuándo un <em>fake en el boundary</em> gana a mockear todo. Entender el eje mockist vs classicist (London vs Detroit) y por qué la sobre-mockeada acopla los tests a la <em>implementación</em> en vez de al <em>comportamiento</em>.</p>
+  </div>
+
+  <h3>Los 5 test doubles</h3>
+  <table>
+    <tr><th>Double</th><th>Qué es</th><th>Cuándo usarlo</th></tr>
+    <tr><td><strong>Dummy</strong></td><td>Objeto que se pasa pero nunca se usa; solo rellena una firma.</td><td>Cuando un parámetro es obligatorio pero irrelevante para el test.</td></tr>
+    <tr><td><strong>Stub</strong></td><td>Devuelve respuestas prefijadas a las llamadas del test.</td><td>Para controlar el input indirecto (ej. "el repo devuelve este usuario").</td></tr>
+    <tr><td><strong>Spy</strong></td><td>Stub que además <em>registra</em> cómo fue llamado.</td><td>Cuando querés verificar output indirecto sin la rigidez de un mock.</td></tr>
+    <tr><td><strong>Mock</strong></td><td>Preprogramado con <em>expectativas</em>: verifica que se lo llamó como se esperaba (verificación de comportamiento).</td><td>Cuando el <em>protocolo</em> de interacción con la dependencia es lo que importa.</td></tr>
+    <tr><td><strong>Fake</strong></td><td>Implementación real y funcional pero liviana (ej. in-memory DB, <code>FakeTransmitter</code>).</td><td>En boundaries: da realismo sin el costo del recurso real.</td></tr>
+  </table>
+
+  <div class="key-concept">
+    <strong>La distinción clave</strong> no es de nomenclatura sino de <em>qué verifican</em>: stub/fake habilitan <strong>state verification</strong> (compruebo el estado final del sistema), mientras que mock/spy habilitan <strong>behavior verification</strong> (compruebo que se hicieron las llamadas correctas). Clean Code cap. 11 usa el término genérico <em>TEST DOUBLE</em> (Mezzaros) al hablar de inyectar un doble en un campo para poder testear cuando <code>MyServiceImpl</code> es pesado.
+  </div>
+
+  <h3>Mockist vs Classicist (London vs Detroit)</h3>
+  <table>
+    <tr><th>Eje</th><th>Classicist (Detroit)</th><th>Mockist (London)</th></tr>
+    <tr><td>Qué verifica</td><td>Estado final del objeto bajo prueba</td><td>Interacciones/protocolo con colaboradores</td></tr>
+    <tr><td>Doubles preferidos</td><td>Fakes y stubs; objetos reales cuando se puede</td><td>Mocks para (casi) todo colaborador</td></tr>
+    <tr><td>Qué acopla</td><td>Se acopla al <em>comportamiento observable</em></td><td>Riesgo de acoplarse a la <em>implementación</em></td></tr>
+    <tr><td>Fortaleza</td><td>Tests robustos al refactor interno</td><td>Aísla la unidad, diseña interacciones, feedback de diseño</td></tr>
+    <tr><td>Debilidad</td><td>Fallas más difíciles de localizar (varias unidades juntas)</td><td>Frágil: cambiar <em>cómo</em> se hace algo rompe tests aunque el <em>qué</em> no cambie</td></tr>
+  </table>
+
+  <h3>El peligro de sobre-mockear</h3>
+  <p>La lección staff: <strong>mockear cada colaborador acopla el test a la implementación, no al comportamiento.</strong> Un test que verifica "se llamó a <code>repo.save()</code> exactamente una vez con estos args y luego a <code>logger.info()</code>" rompe cuando refactorizás el orden o el mecanismo interno &mdash; aunque el resultado observable sea idéntico. Eso reproduce, a escala de unit test, el <em>structural coupling</em> de la Lección 79: los tests se vuelven frágiles y terminan volviendo rígida a la producción.</p>
+
+  <div class="key-concept">
+    <strong>Un fake en el boundary &gt; mockear todo lo de adentro.</strong> Preferí testear contra el <em>comportamiento</em> con un fake realista en el límite del sistema (una in-memory implementación del repositorio, el <code>FakeTransmitter</code> del cap. 8) y verificar el estado final. Reservá los mocks para cuando el <em>protocolo</em> con una dependencia externa es genuinamente lo que querés verificar (ej. "se envió exactamente un mensaje al bus"). El trade-off es deuda de mantenimiento del fake vs. realismo y robustez al refactor: casi siempre vale la pena.
+  </div>
+
+  <pre><code>// FRÁGIL (over-mock): acoplado a CÓMO se implementa
+@Test void createsUser() {
+  when(repo.findByEmail("a@b.com")).thenReturn(null);
+  service.register("a@b.com");
+  verify(repo, times(1)).save(any());   // rompe si cambio el mecanismo interno
+  verify(mailer, times(1)).send(any()); // aunque el resultado sea el mismo
+}
+
+// ROBUSTO (fake en boundary + state verification): acoplado a QUÉ hace
+@Test void createsUser() {
+  var repo = new InMemoryUserRepository();      // fake realista
+  var service = new UserService(repo, mailer);
+  service.register("a@b.com");
+  assertTrue(repo.findByEmail("a@b.com").isPresent()); // estado observable
+}</code></pre>
+
+  <p>Este ejemplo también conecta con Clean Code cap. 8: el <code>FakeTransmitter</code> en el <em>seam</em> del Adapter es precisamente un fake en el boundary que permite testear <code>CommunicationsController</code> sin la dependencia real. Los <em>learning tests</em> de la Lección 79 son el complemento: verifican que el fake sigue siendo fiel al comportamiento real de la librería.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Llamar "mock" a todo. En entrevista, distinguir dummy/stub/spy/mock/fake muestra precisión; confundirlos delata que copiás mecánicamente de una librería.</li>
+      <li>Mockear objetos de valor / colaboradores triviales que podrías usar reales. Solo mockeás lo que es caro, no determinista o externo.</li>
+      <li>Verificar orden y cantidad exacta de llamadas internas cuando el resultado observable ya lo cubre: acoplás a la implementación.</li>
+      <li>Usar un mock donde un stub alcanzaba (imponer behavior verification cuando querías state verification).</li>
+      <li>Mockear el boundary de una DB con 30 <code>when(...)</code> en vez de usar un fake in-memory que da realismo con menos frágil-idad.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> elige el double mínimo que el test necesita (stub para input, spy/mock para output indirecto), no mockea objetos de valor, y sabe cuándo un fake in-memory rinde más que veinte stubs.</li>
+      <li><strong>Señal staff:</strong> encuadra la decisión como state-vs-behavior verification y mockist-vs-classicist; explica que sobre-mockear reproduce el structural coupling y vuelve rígida la producción; justifica fakes en boundaries como decisión de diseño (deuda del fake vs. realismo/robustez) y los conecta con learning tests y el Adapter del test boundary.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Cuál es la diferencia entre un stub, un mock y un fake, y cuándo usás cada uno?"</p>
+    <p>Un <strong>stub</strong> devuelve respuestas prefijadas para controlar el input indirecto de la unidad &mdash; lo uso con <em>state verification</em>: seteo el escenario y compruebo el estado final. Un <strong>mock</strong> lleva expectativas de interacción y hace <em>behavior verification</em>: verifica que la unidad llamó a su colaborador con cierto protocolo &mdash; lo reservo para cuando el <em>protocolo</em> es lo que importa, típicamente un boundary externo ("se publicó exactamente un evento"). Un <strong>fake</strong> es una implementación real pero liviana, como un repositorio in-memory; lo prefiero en boundaries porque me da realismo y me deja verificar estado sin acoplarme a los detalles de llamadas. Completan la taxonomía el <em>dummy</em> (relleno de firma) y el <em>spy</em> (stub que además registra llamadas).</p>
+
+    <p class="q">2. "Un compañero mockea absolutamente todo colaborador. ¿Qué le decís?"</p>
+    <p>Que está en la escuela mockist llevada al extremo y que el costo es acoplar los tests a la <strong>implementación</strong> en vez de al comportamiento. Cada test verifica "se llamó a X con Y en tal orden"; el día que refactorizo el mecanismo interno sin cambiar el resultado observable, rompo una masa de tests. Eso es el mismo structural coupling que vuelve rígida la producción: la gente deja de refactorizar para no romper tests. Mi propuesta: verificá <em>comportamiento observable</em> con objetos reales o fakes donde se pueda (classicist), y reservá los mocks para los boundaries donde el protocolo de interacción es genuinamente el contrato que querés proteger.</p>
+
+    <p class="q">3. "Tenés que testear un servicio que pega a Postgres. ¿Mockeás el repositorio o usás un fake?"</p>
+    <p>Depende de qué quiero verificar, pero por default un <strong>fake</strong> in-memory del repositorio. Si mockeo, termino con veinte <code>when(...)</code> que codifican mi suposición de cómo el servicio usa el repo &mdash; frágil y acoplado a la implementación. Un fake que respeta el contrato del repositorio me deja verificar el <em>estado</em> final ("el usuario quedó persistido y es recuperable") con tests robustos al refactor. El trade-off es que el fake es código que mantengo, pero lo cubro con <em>learning/boundary tests</em> contra el Postgres real para garantizar que sigue siendo fiel. Solo bajaría a un mock si lo que quiero probar es el protocolo con un sistema externo real (por ejemplo, que emito exactamente una llamada al servicio de pagos), no el estado.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: clean-code/chapters/10-chapter-9-unit-tests.md &bull; clean-code/chapters/09-chapter-8-boundaries.md &bull; the-pragmatic-programmer-from-journeyman-to-master/chapters/42-34-code-that-s-easy-to-test.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 81 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l81">Lección 81: Metodología de debugging</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-diff-core">Fundamento</span>
+      </span>
+    </div>
+    <p>Debuggear con hipótesis y búsqueda binaria disciplinada &mdash; <em>"probalo, no lo asumas"</em> &mdash; en vez de guess-and-check. Atacar el root cause, no el síntoma, y fortalecer los tests después del fix.</p>
+  </div>
+
+  <h3>La mentalidad correcta (Pragmatic, cap. 18)</h3>
+  <div class="key-concept">
+    <strong>Tip 24 &mdash; Fix the Problem, Not the Blame.</strong> No importa de quién es el bug: sigue siendo tu problema. El debugging es <em>problem solving</em>; atacalo como tal, no con negación, dedos apuntando ni apatía. <strong>Tip 25 &mdash; Don't Panic.</strong> Da un paso atrás y pensá qué puede causar los síntomas. Si tu primera reacción es "eso es imposible", estás equivocado: no gastes una neurona en "pero eso no puede pasar", porque claramente pasó.
+  </div>
+
+  <h3>Root cause vs síntoma</h3>
+  <p>Cuidado con la <em>miopía</em>: resistí el impulso de arreglar solo el síntoma que ves. Es probable que la falla real esté varios pasos removida de lo que observás y que involucre otras cosas relacionadas. <strong>Siempre buscá el root cause, no esta aparición particular.</strong> Antes de empezar: asegurate de que el código compiló limpio, sin warnings &mdash; no pierdas tiempo buscando un problema que el compilador podía encontrarte.</p>
+
+  <h3>Reproducir determinísticamente</h3>
+  <div class="key-concept">
+    <strong>Bug Reproduction.</strong> La mejor forma de empezar a arreglar un bug es hacerlo <em>reproducible</em> &mdash; si no lo podés reproducir, ¿cómo sabrás que lo arreglaste? Y no cualquier reproducción: querés un bug que se dispare con <strong>un solo comando</strong>, no con 15 pasos. Muchas veces, forzarte a aislar las circunstancias que exhiben el bug te da la pista de cómo arreglarlo.
+  </div>
+  <p>Precisión en la observación: los bug reports no son ciencia exacta, y la precisión baja aún más cuando llegan de terceros. La historia del brush stroke: el tester pintaba de arriba-derecha a abajo-izquierda y crasheaba; el programador solo probó de abajo-izquierda a arriba-derecha y "no reproducía". Moraleja doble: puede que necesites <em>ver al usuario en acción</em>, y los tests artificiales no ejercitan lo suficiente &mdash; hay que castigar boundaries y patrones de uso reales.</p>
+
+  <h3>Estrategias de diagnóstico</h3>
+  <table>
+    <tr><th>Técnica</th><th>Cuándo brilla</th></tr>
+    <tr><td><strong>Visualize your data</strong></td><td>Ver la estructura y sus interrelaciones (una lista circular dibujada) hace saltar el bug a la vista.</td></tr>
+    <tr><td><strong>Tracing</strong></td><td>Ver el estado <em>a lo largo del tiempo</em>, no solo el "ahora" del debugger. Invaluable en concurrencia, tiempo real y sistemas event-based, donde un stack trace no alcanza.</td></tr>
+    <tr><td><strong>Rubber ducking</strong></td><td>Explicarle el problema paso a paso a alguien (o a un pato de goma) te obliga a verbalizar supuestos que dabas por sentado &mdash; y el bug se anuncia solo.</td></tr>
+    <tr><td><strong>Binary search</strong></td><td>Sin lugar obvio por dónde empezar: chequeá los síntomas en dos puntos lejanos y mirá el medio; el bug está de un lado. También aplica a la <em>historia</em> del código.</td></tr>
+  </table>
+
+  <h3>"select isn't broken": el proceso de eliminación</h3>
+  <div class="key-concept">
+    <strong>Tip 26 &mdash; "select" Isn't Broken.</strong> Si ves huellas, pensá caballos, no cebras. El OS, el compilador y la DB <em>probablemente</em> no están rotos: es mucho más probable que tu código llame mal a la librería que que la librería esté rota. La anécdota: un ingeniero senior convencido de que <code>select</code> estaba roto en Solaris pasó semanas escribiendo work-arounds; cuando por fin leyó la doc, encontró el bug y lo corrigió en minutos.
+  </div>
+  <p><strong>Corolario:</strong> si "cambiaste una sola cosa" y el sistema dejó de andar, esa cosa es la responsable, directa o indirectamente, por más rebuscado que parezca. A veces lo que cambió está fuera de tu control (versión nueva de OS/compilador/DB): retesteá bajo las nuevas condiciones.</p>
+
+  <h3>El elemento sorpresa y el cierre del ciclo</h3>
+  <div class="key-concept">
+    <strong>Tip 27 &mdash; Don't Assume It &mdash; Prove It.</strong> Cuando un bug te sorprende ("eso es imposible"), el nivel de sorpresa es proporcional a la fe que tenías en el código. Eso significa que uno o más de tus supuestos son falsos. No saltees una rutina "porque sabés que anda": probalo &mdash; <em>en este contexto, con estos datos, con estas boundary conditions</em>.
+  </div>
+  <p>Cerrá el ciclo (conexión directa con L78): tras el fix, preguntate <strong>por qué no lo atrapó un test antes</strong> y ampliá el unit test para que lo hubiera cazado &mdash; es <em>Find Bugs Once</em>. Si el bug vino de bad data propagada por varios niveles, un mejor parameter checking (crash early / assertions) lo habría aislado antes. ¿Existe el mismo bug en otros lados del sistema? Encontralo y arreglalo ahora.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Empezar a "arreglar" antes de reproducir. Sin reproducción determinística no sabés si lo arreglaste.</li>
+      <li>Parchear el síntoma (el <code>NullPointerException</code> concreto) sin rastrear de dónde vino el null &mdash; el root cause queda vivo.</li>
+      <li>Culpar al OS/compilador/DB/librería como primera hipótesis. "select isn't broken": empezá por tu código.</li>
+      <li>Guess-and-check: cambiar cosas al azar hasta que "funcione", sin hipótesis ni búsqueda binaria.</li>
+      <li>Arreglar el bug y no agregar un test de regresión &mdash; se escapará de nuevo.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> reproduce primero, usa binary search para acotar, no asume que las librerías están rotas, y agrega un test de regresión tras el fix.</li>
+      <li><strong>Señal staff:</strong> razona con hipótesis explícitas y las <em>prueba</em> ("don't assume it, prove it"); distingue sistemáticamente síntoma de root cause; usa tracing para bugs de concurrencia/tiempo (donde el debugger no alcanza); y cierra el loop preguntando por qué el test suite no lo atrapó y reforzándolo, además de barrer el resto del sistema por la misma clase de bug.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Tenés un bug intermitente en producción que no podés reproducir localmente. ¿Cómo procedés?"</p>
+    <p>Mi primer objetivo es la <strong>reproducción determinística</strong>: sin ella no sabré si lo arreglé. Empiezo recolectando datos precisos &mdash; si el report vino de un tercero, veo al usuario en acción, porque la historia del brush stroke muestra que los tests artificiales no ejercitan los patrones reales. Como es intermitente, sospecho tiempo/concurrencia, así que agrego <em>tracing</em> con formato consistente para ver el estado a lo largo del tiempo (un stack trace solo me dice cómo llegué acá, no qué venía haciendo). Busco reducirlo a un solo comando que lo dispare; muchas veces el acto de aislar las circunstancias ya me da la pista. Y trabajo con hipótesis explícitas que <em>pruebo</em>, no asumo &mdash; incluyendo el código que "sé que anda", porque el nivel de sorpresa es proporcional a la fe mal puesta.</p>
+
+    <p class="q">2. "Un dev insiste en que el bug está en la librería de la base de datos. ¿Qué le decís?"</p>
+    <p>"select isn't broken": si ves huellas, pensá caballos, no cebras. El OS, el compilador y la DB probablemente están bien &mdash; es mucho más probable que estemos llamando mal a la librería que que la librería esté rota, sobre todo si todo lo demás sobre esa DB funciona. Le pido que primero elimine nuestro código con el proceso de eliminación (binary search entre lo que anda y lo que no), y que lea la doc de la API antes de escribir work-arounds &mdash; la anécdota del ingeniero que perdió semanas hasta que leyó el man de <code>select</code>. Aun si el bug fuera de terceros, igual tenemos que eliminar nuestro código antes de mandar el bug report.</p>
+
+    <p class="q">3. "Encontraste y arreglaste el bug. ¿Terminaste?"</p>
+    <p>No. Cierro el ciclo. Primero me pregunto <em>por qué el test suite no lo atrapó</em> y amplío el unit test con este dato para que lo hubiera cazado &mdash; es <em>Find Bugs Once</em>: un humano encuentra un bug una sola vez. Segundo, verifico que arreglé el <strong>root cause</strong> y no el síntoma; si el bug vino de bad data propagada por varios niveles, agrego parameter checking / assertions aguas arriba para aislarlo antes (crash early). Tercero, barro el resto del sistema por la misma clase de bug &mdash; si esto pasó acá, probablemente exista en otros lados. Y si tardé mucho en encontrarlo, me pregunto qué herramienta (testing hook, log analyzer) haría más fácil el próximo.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: the-pragmatic-programmer-from-journeyman-to-master/chapters/23-18-debugging.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 82 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l82">Lección 82: Seguridad distribuida: cripto, autenticación, PKI y control de acceso</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Diseñar canales seguros (confidencialidad + integridad + autenticación), autenticación distribuida (KDC / Kerberos / clave pública) y autorización (ACL vs capabilities, RBAC) en sistemas distribuidos, entendiendo por qué "seguridad es técnica, confianza es emocional" y por qué diseñar protocolos correctos es más difícil de lo que parece.</p>
+  </div>
+
+  <h3>Design issues: focus of control, layering, simplicidad, TCB</h3>
+  <p>Tanenbaum &amp; van Steen distinguen tres <strong>focos de control</strong> para proteger una app: (a) proteger los <em>datos</em> (integrity constraints), (b) proteger las <em>operaciones</em> (quién puede invocar qué &rarr; access control), (c) proteger por <em>usuarios/roles</em> (RBAC). El <strong>layering</strong> decide en qué capa poner los mecanismos, y eso depende de la <em>confianza</em>: "un sistema es seguro o no lo es (técnico), pero que un cliente lo <em>considere</em> seguro es cuestión de confianza (emocional)". De ahí el <strong>TCB (Trusted Computing Base)</strong>: el conjunto de mecanismos que hay que confiar para enforcar la política &mdash; <em>cuanto más chico el TCB, mejor</em> (enfoque RISSC: aislar los servidores security-critical detrás de interfaces mínimas). Cuarto principio: <strong>simplicidad</strong> &mdash; pocos mecanismos simples y confiables ganan.</p>
+
+  <h3>Criptografía: simétrico vs asimétrico, hash, digest-then-sign</h3>
+  <table>
+    <tr><th>Concepto</th><th>Notación / idea</th><th>Ejemplo</th></tr>
+    <tr><td><strong>Simétrico (secret/shared-key)</strong></td><td>Misma clave encripta y desencripta: <code>C = E<sub>K</sub>(P)</code>, <code>P = D<sub>K</sub>(C)</code>. Rápido.</td><td>DES (bloques 64-bit, 16 rondas, master 56-bit; Triple DES), Rijndael/AES</td></tr>
+    <tr><td><strong>Asimétrico (public-key)</strong></td><td>Par (K<sub>E</sub> pública, K<sub>D</sub> privada). ~100-1000x más lento que DES.</td><td>RSA (seguridad = factorizar primos grandes es infeasible)</td></tr>
+    <tr><td><strong>Hash function</strong></td><td>One-way, weak &amp; strong collision resistance: de <code>m</code> a un digest <code>h</code> de largo fijo.</td><td>MD5 (128-bit)</td></tr>
+  </table>
+  <div class="key-concept">
+    <strong>Combinación estándar (clave en entrevista):</strong> RSA es caro, así que en la práctica NO se encripta el dato con RSA. Se usa <strong>public-key para intercambiar una session key simétrica</strong> y luego esa clave rápida encripta el tráfico. Para confidencialidad, Alice usa la <em>pública de Bob</em>; para autenticar el origen, Alice encripta con su <em>privada</em> y quien pueda desencriptar con la pública de Alice sabe que vino de ella.
+  </div>
+
+  <h4>Firmas digitales: digest-then-sign</h4>
+  <p>Firmar el mensaje entero con la privada es caro e innecesario. El esquema elegante: <strong>computar el message digest <code>h = H(m)</code> y encriptar solo el digest con la privada de Alice</strong>; el mensaje viaja en plaintext (o encriptado con la pública de Bob si se quiere confidencialidad). Bob desencripta el digest con la pública de Alice, recalcula <code>H(m)</code> y compara. Esto da integridad (cualquier cambio a <code>m</code> cambia el digest) y <strong>no-repudiación</strong> (Alice no puede negar que firmó).</p>
+
+  <h3>Autenticación: challenge-response, reflection attack, Needham-Schroeder, Kerberos</h3>
+  <p>Un canal seguro protege contra interception, modification y fabrication, y requiere <strong>autenticación mutua</strong>. Con secret key compartida se usa <strong>challenge-response</strong>: Bob manda un reto <code>R<sub>B</sub></code>, Alice devuelve <code>K<sub>A,B</sub>(R<sub>B</sub>)</code>; solo quien conoce la clave pudo encriptarlo.</p>
+  <div class="warning">
+    <strong>Reflection attack (por qué NO optimizar de 5 a 3 mensajes).</strong> Si se colapsa el protocolo para que Alice mande su reto junto con su identidad, un intruso Chuck puede abrir una <em>segunda</em> sesión y hacer que <strong>Bob encripte el reto por él</strong>, devolviéndoselo. Dos lecciones de diseño: (1) usar <em>challenges distintos</em> para iniciador y respondedor (ej. Alice impar, Bob par); (2) nunca regalar información valiosa (una respuesta encriptada) sin saber a quién. "Tweakear un protocolo para mejorar performance puede romper su correctitud."
+  </div>
+
+  <div class="key-concept">
+    <strong>KDC (Key Distribution Center).</strong> Con N hosts, claves pairwise requieren N(N-1)/2 claves; un KDC comparte una clave con cada host &rarr; solo N claves. Alice pide al KDC hablar con Bob; el KDC genera <code>K<sub>A,B</sub></code> y la entrega a ambos. Variante con <strong>ticket</strong>: el KDC pasa <code>K<sub>B,KDC</sub>(K<sub>A,B</sub>)</code> a Alice, que se lo lleva a Bob (solo Bob lo desencripta). Este es el <strong>Needham-Schroeder</strong>, protegido con <strong>nonces</strong> (números usados una vez) que atan mensaje-respuesta y previenen replays de claves viejas.
+  </div>
+  <p><strong>Kerberos</strong> (MIT, basado en Needham-Schroeder): dos componentes &mdash; el <strong>Authentication Server (AS)</strong> maneja el login y da una session key + ticket para el <strong>Ticket Granting Service (TGS)</strong>, que emite tickets para cada servidor. La password nunca viaja como plaintext (se hashea a la clave <code>K<sub>A,AS</sub></code>) ni se almacena. Usa <strong>timestamps</strong> contra replays y provee <strong>single sign-on (SSO)</strong>: autenticás una vez y accedés a todo el sistema distribuido con el ticket cacheado (típ. 8-24h).</p>
+
+  <h4>Diffie-Hellman: clave compartida sobre canal inseguro</h4>
+  <p>Alice y Bob acuerdan públicos <code>n, g</code>. Alice elige secreto <code>x</code> y manda <code>g<sup>x</sup> mod n</code>; Bob elige <code>y</code> y manda <code>g<sup>y</sup> mod n</code>. Ambos computan <code>g<sup>xy</sup> mod n</code> sin revelar sus secretos. <strong>Trampa staff:</strong> DH puro <em>no autentica</em> &rarr; es vulnerable a man-in-the-middle (Chuck se mete en el medio). Hay que combinarlo con certificados/firmas.</p>
+
+  <h3>PKI: certificados, CA, revocación (CRL vs short-lived)</h3>
+  <div class="key-concept">
+    <strong>Certificado de clave pública</strong> = (clave pública + identidad del dueño) firmado por una <strong>Certification Authority (CA)</strong> con su privada <code>K<sub>CA</sub></code>. El cliente verifica con la pública well-known de la CA (los browsers traen las públicas de las CAs raíz). Modelo de confianza <em>jerárquico</em> (ej. PEM: CA &rarr; PCA &rarr; IPRA): la raíz debe ser confiada por todos.
+  </div>
+  <table>
+    <tr><th>Revocación</th><th>Cómo</th><th>Trade-off</th></tr>
+    <tr><td><strong>CRL (Certificate Revocation List)</strong></td><td>La CA publica periódicamente la lista de certs revocados; el cliente la consulta.</td><td>Si se publica a diario, tarda hasta un día en revocar; un cert comprometido se usa hasta el próximo CRL. Overhead de consultar.</td></tr>
+    <tr><td><strong>Short-lived certs (leases)</strong></td><td>El cert expira solo tras poco tiempo (analogía con leases del cap. 6).</td><td>Reduce ventana de compromiso sin depender tanto del CRL; extremo: lifetime ~0 &rarr; consultar siempre a la CA (que debe estar online).</td></tr>
+  </table>
+  <p>Realidad práctica (Tanenbaum): las apps cliente casi nunca consultan el CRL y asumen el cert válido hasta que expira &mdash; "mucho margen de mejora en seguridad de Internet".</p>
+
+  <h3>Control de acceso: ACL vs capabilities, RBAC, threshold, delegación</h3>
+  <p>Tras autenticar, la <strong>autorización</strong> decide qué puede hacer el cliente. El modelo base es la <strong>access control matrix</strong> M[s,o] (sujeto × objeto); un <em>reference monitor</em> tamperproof la consulta en cada invocación. Como la matriz es enorme y rala, se distribuye:</p>
+  <table>
+    <tr><th></th><th>ACL (Access Control List)</th><th>Capabilities</th></tr>
+    <tr><td>Distribución de la matriz</td><td>Por columnas: cada objeto lleva su lista de qué sujetos pueden qué</td><td>Por filas: cada sujeto lleva su lista de capabilities (tickets)</td></tr>
+    <tr><td>Qué chequea el server</td><td>¿Conozco a este cliente y está autorizado? (identidad)</td><td>Solo si la capability es válida y lista la operación (no le importa quién sos)</td></tr>
+    <tr><td>Delegación</td><td>Difícil: hay que tocar la ACL</td><td>Fácil: el holder pasa su ticket a otro proceso</td></tr>
+    <tr><td>Revocación</td><td>Fácil (editar la ACL)</td><td>Difícil (los tickets circulan)</td></tr>
+  </table>
+  <div class="key-concept">
+    <strong>Protection domains y RBAC.</strong> Para no repetir entradas por usuario, se agrupan en <em>protection domains</em> (grupos, posiblemente jerárquicos: Employee &rarr; Employee.AMS/NYC/SF). En <strong>role-based access control (RBAC)</strong> el usuario loguea con un <em>rol</em> (jefe de depto, project manager, comité) y ese rol determina el protection domain; puede cambiar de rol si hace falta. Capabilities protegidas con firma (Amoeba): una capability restringida se genera aplicando una one-way function al check field XOR nuevos derechos, así agregar derechos que no tenés <em>invalida</em> la capability.
+  </div>
+  <p><strong>Threshold schemes ((m,n)) y secret sharing:</strong> para servidores replicados seguros, se reparte una firma en <code>n</code> shadows de modo que hacen falta <code>m = c+1</code> firmas para construir una válida &mdash; <code>c</code> servidores corruptos solos no alcanzan (analogía: lanzar un misil requiere dos llaves). <strong>Delegación</strong> (proxies de Neuman): pasás derechos a otro proceso con un certificado firmado + un secreto ("nasty question") que prueba que sos el holder legítimo, sin que la CA/Alice tenga que estar en el loop.</p>
+
+  <h3>Firewalls, DDoS y sandboxing</h3>
+  <table>
+    <tr><th>Defensa</th><th>Mecanismo</th></tr>
+    <tr><td><strong>Packet-filtering gateway</strong></td><td>Decide pasar/descartar por source/destination del header (opera como router).</td></tr>
+    <tr><td><strong>Application-level gateway</strong></td><td>Inspecciona el <em>contenido</em> (mail gateway que filtra spam/tamaño).</td></tr>
+    <tr><td><strong>Proxy gateway</strong></td><td>Front-end de una app específica (Web proxy que filtra applets/scripts descargables).</td></tr>
+  </table>
+  <div class="key-concept">
+    <strong>DDoS: bandwidth vs resource depletion.</strong> Bandwidth depletion = inundar de mensajes. Resource depletion = agotar recursos con mensajes inútiles; el caso clásico es <strong>TCP SYN-flooding</strong> (iniciar miles de conexiones enviando SYN y nunca completar el handshake). No hay un método único. Lo mejor: monitorear tráfico y <em>egress filtering</em> (descartar en los routers de salida los paquetes cuyo source no pertenece a la red) &mdash; cuanto más cerca del source se filtra, mejor. <em>Ingress filtering</em> detecta tarde (la red ya está saturada); ideal es que routers en ISPs droppeen cuando la tasa de paquetes hacia un nodo es desproporcionada.
+  </div>
+  <p><strong>Secure mobile code:</strong> proteger el host de código descargado malicioso. El <strong>sandbox</strong> (Java): class loaders confiables + byte-code verifier + security manager que actúa de reference monitor en runtime (deniega I/O a archivos locales, solo permite conectar al server de origen). Variantes más flexibles: <em>playground</em> (máquina dedicada), <em>code-signing</em> (solo código de servers confiables), object references como capabilities, y <em>stack introspection</em> (verifica privilegios por cada caller en la cadena de invocación).</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Encriptar datos masivos con RSA. RSA es 100-1000x más lento que DES: úsalo para intercambiar la session key simétrica, no para el payload.</li>
+      <li>Firmar el mensaje entero con la privada en vez de firmar el <em>digest</em> (digest-then-sign).</li>
+      <li>"Optimizar" un protocolo de autenticación reduciendo mensajes: abre reflection/man-in-the-middle. Correctitud &gt; performance en cripto-protocolos.</li>
+      <li>Proponer Diffie-Hellman "puro" para un canal público sin notar que no autentica (MITM). Necesita certificados/firmas encima.</li>
+      <li>Confundir authentication con authorization, o creer que un TCB grande da más seguridad (es al revés: TCB chico).</li>
+      <li>Olvidar la revocación: certs lifelong son inaceptables; hay que elegir CRL vs short-lived y asumir que los clientes rara vez consultan el CRL.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> combina public-key para key exchange + simétrico para el tráfico, usa digest-then-sign, entiende KDC/Kerberos/SSO y ACL vs capabilities, y sabe que DH necesita autenticación.</li>
+      <li><strong>Señal staff:</strong> razona con TCB mínimo y layering según confianza ("seguridad técnica vs confianza emocional"); anticipa reflection/replay/MITM y explica el rol de nonces y timestamps; elige ACL vs capabilities por eje delegación-vs-revocación y modela RBAC con protection domains; diseña revocación (CRL vs short-lived certs como leases) y defensas DDoS con egress filtering; trata la seguridad como prevención (no cura) donde el daño es irreversible.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Diseñá un canal seguro entre dos servicios. ¿Simétrico o asimétrico?"</p>
+    <p>Ambos, en roles distintos. Uso <strong>criptografía de clave pública para el establecimiento</strong> &mdash; autenticación mutua (challenge-response con la pública de cada parte, o certificados verificados contra una CA) y para intercambiar de forma segura una <strong>session key simétrica</strong>. Después encripto el <em>tráfico</em> con esa clave simétrica (AES), porque RSA es 100-1000x más lento y encriptar el payload con él sería absurdo. La session key es efímera: se descarta al cerrar el canal, lo que limita el "wear and tear" de la clave y contiene el daño de un compromiso a una sola sesión. Para integridad uso digest-then-sign: firmo <code>H(m)</code>, no el mensaje entero. Y si el canal es público y no tenemos claves previas, un Diffie-Hellman <em>autenticado</em> (con certificados encima para frenar el MITM) establece el secreto compartido.</p>
+
+    <p class="q">2. "¿ACL o capabilities para autorización en un sistema distribuido? ¿Y RBAC dónde entra?"</p>
+    <p>Es un trade-off entre delegación y revocación. Las <strong>ACL</strong> viven en el objeto: el reference monitor chequea la identidad del cliente contra la lista &mdash; fácil de revocar (editás la lista), difícil de delegar. Las <strong>capabilities</strong> son tickets infalsificables que lleva el sujeto: el server no necesita conocer al cliente, solo validar la capability &mdash; fácil de delegar (le pasás el ticket a otro proceso, ideal en sistemas distribuidos donde el trabajo se reparte), pero difícil de revocar porque los tickets circulan. En un sistema distribuido con delegación (un print server que necesita leer tu archivo a las 2am) las capabilities/proxies ganan; donde la revocación rápida es crítica, ACL. <strong>RBAC</strong> es ortogonal: en vez de listar cada usuario, el usuario loguea con un <em>rol</em> que mapea a un protection domain (grupo, posiblemente jerárquico como Employee.AMS); eso hace manejable la matriz y permite cambiar privilegios cambiando de rol.</p>
+
+    <p class="q">3. "¿Por qué no encriptar simplemente todo con RSA, y por qué los certificados necesitan revocación?"</p>
+    <p>Dos temas. Performance: RSA es ~100-1000x más lento que un cifrado simétrico como DES/AES, así que el patrón universal es <em>hybrid</em> &mdash; RSA solo para autenticar e intercambiar la session key, simétrico para el bulk. Revocación: un certificado ata una clave pública a una identidad, firmado por una CA; pero si la <em>privada</em> correspondiente se compromete, ningún cliente debería seguir usando esa pública. Un cert lifelong es inaceptable. Hay dos mecanismos: <strong>CRL</strong> (la CA publica periódicamente la lista de revocados &mdash; pero si se publica a diario, hay hasta un día de ventana en que el cert comprometido sigue válido), o <strong>certificados de vida corta</strong> tipo lease que expiran solos y reducen la ventana sin depender tanto del CRL. En la práctica los clientes casi nunca consultan el CRL, así que los short-lived certs son más robustos. Y como en seguridad el daño (datos filtrados) es irreversible, acá <em>prevention &gt; cure</em>.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: distributed-systems-principles-and-paradigms/chapters/21-paginas-401420.md &bull; distributed-systems-principles-and-paradigms/chapters/22-paginas-421440.md &bull; distributed-systems-principles-and-paradigms/chapters/23-paginas-441460.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 83 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l83">Lección 83: Requirements engineering y manejo de expectativas</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Clarificar y priorizar requerimientos distinguiendo la <em>necesidad estable</em> del <em>policy cambiable</em>, evitando sobre-especificar, encontrando las <em>constraints reales</em> (no las asumidas) y excediendo suavemente las expectativas del usuario.</p>
+  </div>
+
+  <h3>Dig for requirements, no los "recojas" (Pragmatic, cap. 36)</h3>
+  <div class="key-concept">
+    <strong>Tip 51 &mdash; Don't Gather Requirements, Dig for Them.</strong> Los requerimientos rara vez están en la superficie: están enterrados bajo capas de supuestos, malentendidos y política. Un requerimiento es "un statement de algo que necesita lograrse" &mdash; pero descubrir el genuino entre la tierra circundante es lo complejo.
+  </div>
+
+  <h3>Requirement vs Policy vs Implementation</h3>
+  <p>La distinción más cargada de consecuencias. "Solo los supervisores y RRHH pueden ver el registro de un empleado" <em>parece</em> requerimiento, pero embebe <strong>business policy</strong> en un statement absoluto &mdash; y las policies cambian seguido. Documentá la policy <em>separada</em> del requerimiento y linkéalas.</p>
+  <table>
+    <tr><th>Formulación</th><th>Qué produce en el código</th></tr>
+    <tr><td><span class="bad">"Solo RRHH puede ver un registro"</span> (policy como requerimiento)</td><td>El dev codea un test explícito en cada acceso; cada cambio de policy toca código.</td></tr>
+    <tr><td><span class="good">"Solo usuarios autorizados pueden ver un registro"</span> (requerimiento general + policy como metadata)</td><td>El dev diseña un access control system; cambiar la policy solo actualiza metadata (enlaza con L82 y con metaprogramming de L86).</td></tr>
+  </table>
+  <div class="key-concept">
+    <strong>Requirements are need.</strong> No son arquitectura, ni diseño, ni la UI. "El sistema debe dejar elegir el plazo del préstamo" es requerimiento; "necesitamos un list box para el plazo" puede o no serlo &mdash; si el list box es imprescindible, es requerimiento; si es solo un ejemplo de "poder elegir", no. Descubrí el <em>por qué</em> subyacente, no solo el <em>cómo</em> actual: tu desarrollo tiene que resolver el problema de negocio, no solo cumplir el requerimiento literal.
+  </div>
+
+  <h4>Become a user (Tip 52)</h4>
+  <p><strong>Work with a User to Think Like a User.</strong> ¿Escribís para el help desk? Pasá dos días atendiendo teléfonos. ¿Automatizás un stock manual? Trabajá una semana en el depósito. La realidad del piso difiere de la versión del management, y pedir "¿puedo sentarme una semana mientras hacés tu trabajo?" construye confianza. Documentá las <em>razones</em> detrás de cada requerimiento: son información invaluable para las decisiones diarias de implementación.</p>
+
+  <h3>Use cases (Cockburn) y glossary vivo</h3>
+  <p>Jacobson propuso los <em>use cases</em> para capturar requerimientos de forma abstracta (no en términos de UI). Cockburn los hace <em>goal-driven</em> con templates que sirven de aide-mémoire: performance, partes involucradas, prioridad, frecuencia, errores/excepciones ("nonfunctional requirements"). Son <strong>descripciones textuales</strong> con jerarquía y cross-links, no los stick-figures simplistas de UML. <strong>Tip 54 &mdash; Use a Project Glossary:</strong> un lugar único que define todos los términos del dominio (¿"client" vs "customer"?), accesible por todos &mdash; es muy difícil tener éxito cuando users y devs llaman distinto a lo mismo, o igual a cosas distintas.</p>
+
+  <h3>Over-specification y abstracciones que viven más (Y2K)</h3>
+  <div class="key-concept">
+    <strong>Tip 53 &mdash; Abstractions Live Longer than Details.</strong> El Y2K no fue culpa de programadores tacaños de bytes: fue no ver más allá de la práctica de negocio actual + violar DRY. Si hubiera existido una <em>abstracción</em> DATE que "supiera" que los dos dígitos eran una forma abreviada, el problema no existía. El requerimiento debía decir "el sistema usa activamente una abstracción de DATE con servicios de formato/almacenamiento/matemática", no fijar dos dígitos.
+  </div>
+  <p>Buenos requirements documents se mantienen <strong>abstractos</strong>: "the simplest statement que refleje con precisión la necesidad de negocio". Capturá los <em>invariantes semánticos</em> como requerimiento y las prácticas actuales como policy. La <strong>Specification Trap (cap. 39)</strong> refuerza: es naïve creer que una spec capturará cada detalle; el lenguaje natural no da abasto; y el <em>straightjacket effect</em> &mdash; una spec que no deja margen de interpretación roba el arte de programar y esconde opciones que solo aparecen al codear. "Some things are better done than described" (Tip 57): probá tú a describir por escrito cómo atarte los cordones.</p>
+
+  <h3>Find the box (cap. 37) y requirements creep</h3>
+  <div class="key-concept">
+    <strong>Tip 55 &mdash; Don't Think Outside the Box, Find the Box.</strong> El secreto de un puzzle intratable es identificar las <em>constraints reales</em> vs las <em>preconcebidas</em>. Algunas constraints son absolutas y hay que honrarlas; otras solo parecen constraints. Enumerá todas las avenidas posibles, y por cada una que descartes preguntate: ¿estás seguro? ¿podés probarlo? "Does it have to be done this way? Does it have to be done at all?" &mdash; muchas veces una reinterpretación del requerimiento disuelve el problema (como Alejandro cortando el nudo gordiano).
+  </div>
+  <p><strong>Requirements creep tracking:</strong> el feature bloat es el boiled-frog syndrome. Pocos proyectos <em>trackean requerimientos activamente</em> (quién pidió qué, quién aprobó, impacto en el schedule). La clave para manejar el crecimiento es señalar el impacto de cada feature nueva en el cronograma a los sponsors: "just one more feature" es en realidad la feature número quince del mes.</p>
+
+  <h3>Gently exceed expectations (cap. 45)</h3>
+  <p><strong>Tip 69 &mdash; Gently Exceed Your Users' Expectations.</strong> El éxito de un proyecto se mide por cuán bien cumple las <em>expectativas</em> de los usuarios, no por implementar correctamente la spec en abstracto (una empresa reporta récord de ganancias y la acción cae 20% por "no alcanzar las expectativas de los analistas"). Comunicá las expectativas <em>durante todo</em> el desarrollo &mdash; usando <strong>tracer bullets y prototypes</strong> como herramientas de alineación, no como "managing expectations" elitista. Y da <em>the extra mile</em>: si comunicaste bien, no habrá sorpresas al entregar &mdash; eso es malo. Sorprendé (deleitá, no asustes) con algo extra barato: tooltips, keyboard shortcuts, un splash customizado. Cuidado con pasarte: como el chico que esperaba la muñeca barata, exceder demasiado también es fallar.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Tomar el pedido literal del usuario ("necesito un list box") como requerimiento sin buscar el <em>por qué</em> ni distinguir policy de need.</li>
+      <li>Hardcodear la policy actual en el código en vez de diseñar para metadata (el error del Y2K, DRY violado).</li>
+      <li>Sobre-especificar: creer que más detalle = más profesional. Se llega a retornos decrecientes/negativos y al straightjacket effect.</li>
+      <li>Aceptar las constraints "dadas" como absolutas sin cuestionar cuáles son reales (no encontrar la caja).</li>
+      <li>No trackear el creep: dejar entrar "una feature más" sin mostrar su impacto en el schedule.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> hace preguntas para descubrir el por qué, separa requirement de policy, mantiene un glossary, y usa prototipos para alinear expectativas.</li>
+      <li><strong>Señal staff:</strong> diseña para que las policies cambiables vivan como metadata (abstracciones que viven más que los detalles &mdash; Y2K); reconoce la Specification Trap y el straightjacket effect y prefiere tracer bullets a specs infinitas; "encuentra la caja" distinguiendo constraints reales de asumidas y reinterpreta requerimientos para disolver problemas; trackea el creep contra el schedule y calibra el "gently exceed" (ni de menos ni de más).</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "El cliente dice: 'Solo el manager puede aprobar reembolsos'. ¿Es un requerimiento?"</p>
+    <p>Es una <strong>policy</strong> disfrazada de requerimiento. El requerimiento genuino, abstracto, es "solo usuarios <em>autorizados</em> pueden aprobar reembolsos"; que hoy el autorizado sea el manager es policy cambiable. La distinción tiene consecuencias enormes en el código: si lo tomo literal, codeo un test <code>if (user.isManager())</code> en cada punto de aprobación, y cada cambio de política toca código y arriesga bugs. Si lo tomo como "usuarios autorizados", diseño un sistema de control de acceso y muevo la política a metadata &mdash; cambiar quién aprueba es actualizar datos, no recompilar. Documento la policy separada del requerimiento y linkeadas. Es la misma lección del Y2K: <em>abstractions live longer than details</em>.</p>
+
+    <p class="q">2. "Nos piden una spec de 200 páginas antes de escribir código. ¿Qué hacés?"</p>
+    <p>Empujo contra la <strong>Specification Trap</strong>. Es naïve creer que una spec capturará cada detalle: el lenguaje natural no da abasto (probá escribir cómo atarte los cordones) y el usuario no sabe exactamente qué necesita hasta que ve el sistema corriendo &mdash; firmará las 200 páginas y después llegará una avalancha de change requests. Peor, el <em>straightjacket effect</em>: una spec sobre-detallada roba el arte de programar y esconde opciones que solo aparecen al codear. No estoy en contra de especificar &mdash; para sistemas life-critical o APIs públicas hace falta &mdash; pero hay retornos decrecientes. Propongo tratar spec e implementación como facetas del mismo proceso con feedback, y usar <strong>tracer bullets y prototipos</strong> para alinear expectativas con algo que el usuario pueda ver, en vez de specs layered sobre specs sin implementación que soporte.</p>
+
+    <p class="q">3. "El cliente sigue agregando features y el proyecto se atrasa. ¿Cómo lo manejás?"</p>
+    <p>Es requirements creep &mdash; el boiled-frog syndrome. El problema de fondo es que casi nadie <em>trackea</em> los requerimientos, así que "una feature más" en realidad es la número quince del mes y nadie lo ve. Implemento tracking activo: quién pidió cada feature, quién la aprobó, y sobre todo <strong>su impacto en el schedule</strong>, y lo hago visible a los sponsors en cada pedido. No rechazo los cambios de plano &mdash; el equipo solo necesita estar <em>consciente</em> de que están ocurriendo. Cuando el proyecto se atrase y empiecen las acusaciones, tener el registro completo de cuándo y cómo creció el scope convierte una pelea en una conversación de datos. Y separo el "gently exceed expectations" (dar un extra barato que deleita) del feature bloat que hunde el schedule: son cosas distintas.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: the-pragmatic-programmer-from-journeyman-to-master/chapters/45-36-the-requirements-pit.md &bull; the-pragmatic-programmer-from-journeyman-to-master/chapters/46-37-solving-impossible-puzzles.md &bull; the-pragmatic-programmer-from-journeyman-to-master/chapters/48-39-the-specification-trap.md &bull; the-pragmatic-programmer-from-journeyman-to-master/chapters/55-45-great-expectations.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 84 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l84">Lección 84: Estimación de esfuerzo y capacity estimation (back-of-the-envelope)</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Producir estimaciones de esfuerzo y de capacidad (back-of-the-envelope: QPS / storage / fan-out) con rangos honestos. Es la base de todo system-design y del compromiso de fechas bajo incertidumbre.</p>
+  </div>
+
+  <h3>Estimar para evitar sorpresas (Pragmatic, cap. 13)</h3>
+  <div class="key-concept">
+    <strong>Tip 18 &mdash; Estimate to Avoid Surprises.</strong> Todas las respuestas son estimaciones; solo varían en precisión. Desarrollar un "feel" intuitivo de las magnitudes te da la habilidad casi mágica de juzgar factibilidad al vuelo: cuando alguien dice "mandamos el backup por la línea ISDN", sabés al instante si es práctico.
+  </div>
+
+  <h4>Elegí la unidad correcta para transmitir la precisión</h4>
+  <p>La unidad <em>es</em> parte de la respuesta. "130 días de trabajo" implica alta precisión; "unos seis meses" le dice a la gente que espere entre cinco y siete meses &mdash; misma duración, distinta precisión comunicada. Regla: escalá las unidades a la precisión que realmente sentís. "Tres cuartos de segundo" transmite otra confianza que "750 ms".</p>
+
+  <h3>El proceso de estimación por modelo</h3>
+  <table>
+    <tr><th>Paso</th><th>Qué hacés</th></tr>
+    <tr><td>1. Understand what's asked</td><td>Captá el <em>scope</em> del dominio; el scope elegido suele ser parte de la respuesta ("asumiendo que no hay accidentes...").</td></tr>
+    <tr><td>2. Build a model</td><td>Modelo bare-bones (server + tráfico entrante). El acto de modelar revela patrones no obvios y a veces cambia la pregunta.</td></tr>
+    <tr><td>3. Break into components</td><td>Descomponé; descubrí las reglas matemáticas de interacción (aditivas, multiplicativas, colas).</td></tr>
+    <tr><td>4. Give each parameter a value</td><td>Concentrate en los parámetros de mayor impacto: los <em>multiplicativos/divisivos</em> pesan mucho más que los aditivos.</td></tr>
+    <tr><td>5. Calculate the answers</td><td>Corré múltiples cálculos variando los parámetros críticos; couch la respuesta en términos de ellos.</td></tr>
+  </table>
+  <p>Otro truco básico que siempre funciona: <strong>preguntale a alguien que ya lo hizo</strong>. Si una respuesta sale rara, no la descartes rápido: si la aritmética está bien, tu modelo o tu entendimiento del problema está mal &mdash; información valiosa. Y llevá un <em>log de tus estimaciones</em> vs. la realidad para calibrarte.</p>
+
+  <div class="key-concept">
+    <strong>Tip 19 &mdash; Iterate the Schedule with the Code.</strong> Los cronogramas de proyecto rompen las reglas normales de estimación. La única forma real de determinar el timetable es ganar experiencia <em>en ese mismo proyecto</em>, con desarrollo incremental: check requirements &rarr; analyze risk &rarr; design/implement/integrate &rarr; validate. Refinás el número de iteraciones y su contenido tras cada incremento. Al management, que quiere un número único antes de empezar, hay que ayudarlo a entender que el equipo, su productividad y el entorno determinan el schedule.
+  </div>
+  <p><strong>Qué decir cuando te piden una estimación:</strong> "I'll get back to you." Casi siempre obtenés mejores resultados frenando el proceso y haciendo los pasos; las estimaciones dadas en la máquina de café vuelven a perseguirte como el café.</p>
+
+  <h3>Capacity estimation: describir la carga (DDIA, cap. 1)</h3>
+  <p>DDIA da el lado de sistemas del back-of-the-envelope. La escalabilidad no es un label ("X es escalable" no significa nada): es "si la carga crece <em>de esta manera</em>, ¿qué opciones tenemos?". Primero describís la carga con <strong>load parameters</strong>: requests/segundo, ratio read/write, usuarios activos, hit rate del cache &mdash; el parámetro correcto depende de la arquitectura.</p>
+
+  <div class="key-concept">
+    <strong>El ejemplo de Twitter (fan-out).</strong> Dos operaciones: postear un tweet (4.6k req/s promedio, 12k pico) y ver la home timeline (300k req/s). El desafío NO es el volumen de escritura (12k writes/s es fácil) sino el <strong>fan-out</strong>: cada usuario sigue a muchos y es seguido por muchos.
+    <ul>
+      <li><strong>Approach 1 (fan-out on read):</strong> postear solo inserta; leer la timeline hace un JOIN de todos los que seguís. Barato al escribir, caro al leer.</li>
+      <li><strong>Approach 2 (fan-out on write):</strong> mantener un cache por usuario (mailbox); al postear, insertás el tweet en la timeline de cada follower. Leer es barato (precomputado). Twitter migró a esto porque la tasa de lecturas es ~2 órdenes de magnitud mayor que la de escrituras.</li>
+    </ul>
+    El costo: 4.6k tweets/s &times; ~75 followers promedio = 345k writes/s a las timelines. Pero el promedio esconde que una celebridad con 30M followers genera 30M writes por un tweet. Solución final: <strong>híbrido</strong> &mdash; fan-out on write para la mayoría, fan-out on read para celebridades.
+  </div>
+
+  <h3>Describir performance: percentiles, no promedios</h3>
+  <p>El <em>mean</em> es mala métrica de "típico" porque no dice cuántos usuarios sufrieron el delay. Usá <strong>percentiles</strong>: p50 (mediana), p95, p99, p999. Las <em>tail latencies</em> (p99+) importan porque afectan directo a los usuarios &mdash; y a menudo son los clientes más valiosos (Amazon mide p99.9 porque los requests lentos suelen ser los de cuentas con más datos = más compras; 100ms extra reduce ventas 1%). Optimizar p99.99 suele ser demasiado caro para el beneficio.</p>
+  <div class="warning">
+    <strong>Tail latency amplification:</strong> si un request de usuario dispara múltiples backend calls en paralelo, espera al <em>más lento</em>. Aunque solo el 1% de las backend calls sea lento, con muchas llamadas la proporción de requests de usuario lentos sube. Por eso los percentiles importan más en backends muy llamados. Y <strong>promediar percentiles es matemáticamente sin sentido</strong>: hay que sumar histogramas.
+  </div>
+
+  <h4>Coping with load: scale up vs scale out</h4>
+  <table>
+    <tr><th>Enfoque</th><th>Qué es</th><th>Trade-off</th></tr>
+    <tr><td><strong>Scale up (vertical)</strong></td><td>Máquina más potente. Sistema de un nodo = más simple.</td><td>High-end se vuelve muy caro; hay techo.</td></tr>
+    <tr><td><strong>Scale out (horizontal / shared-nothing)</strong></td><td>Distribuir la carga en varias máquinas chicas.</td><td>Stateless es directo; stateful (DB) agrega mucha complejidad.</td></tr>
+    <tr><td><strong>Elástico</strong></td><td>Agrega recursos automáticamente al detectar carga.</td><td>Útil si la carga es impredecible; manual es más simple y con menos sorpresas.</td></tr>
+  </table>
+  <p>No existe la "magic scaling sauce": una arquitectura para 100.000 req/s de 1kB se ve muy distinta de una para 3 req/min de 2GB, aunque tengan el mismo throughput. La arquitectura escalable se construye sobre supuestos de qué operaciones serán comunes y cuáles raras (los load parameters); si esos supuestos son erróneos, el esfuerzo de escalar se desperdicia. En un startup temprano suele importar más iterar rápido que escalar a una carga futura hipotética.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Dar un número único falso ("42 días") en vez de un rango honesto con la unidad correcta. La precisión de la unidad transmite tu confianza real.</li>
+      <li>En system-design, dimensionar por el <em>volumen de escritura</em> cuando el cuello de botella es el fan-out o el volumen de lectura (Twitter).</li>
+      <li>Reportar latencia promedio en vez de percentiles p99/p999; ignorar tail latency amplification en backends muy llamados.</li>
+      <li>Prometer una fecha fija antes de empezar en vez de iterar el schedule con el código.</li>
+      <li>Asumir "magic scaling sauce" genérica sin describir load parameters ni supuestos de acceso.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> descompone el problema en un modelo, da rangos con la unidad adecuada, y arranca todo system-design estimando QPS/storage/ancho de banda.</li>
+      <li><strong>Señal staff:</strong> identifica los parámetros de mayor impacto (multiplicativos, fan-out) y couch la respuesta en ellos; distingue fan-out on read vs on write y propone híbridos según el ratio read/write; razona en percentiles y anticipa tail latency amplification; e itera el schedule con el código en vez de comprometer fechas fijas, explicándoselo al management.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Estimá el storage y el QPS de un feed tipo Twitter."</p>
+    <p>Sigo el proceso por modelo y arranco por los <strong>load parameters</strong>. La operación cara no es el volumen de escritura &mdash; 12k tweets/s pico es trivial &mdash; sino el <strong>fan-out</strong>: cada usuario sigue y es seguido por muchos. Con ~4.6k tweets/s y ~75 followers promedio, un enfoque <em>fan-out on write</em> (escribir el tweet en la timeline cacheada de cada follower) genera ~345k writes/s. Elijo ese enfoque sobre <em>fan-out on read</em> porque las lecturas (300k req/s) superan a las escrituras en dos órdenes de magnitud, así que conviene hacer más trabajo al escribir. Pero el promedio esconde a las celebridades: 30M followers = 30M writes por un tweet, así que voy a un <strong>híbrido</strong> &mdash; fan-out on write para la mayoría, y merge on read para los pocos con millones de followers. Para storage multiplico usuarios &times; tweets/usuario &times; tamaño medio, y me concentro en los factores multiplicativos porque dominan el resultado; doy el número como rango.</p>
+
+    <p class="q">2. "¿Por qué medís latencia en p99 y no en promedio?"</p>
+    <p>Porque el promedio no me dice cuántos usuarios sufrieron el delay &mdash; un puñado de outliers lentos lo distorsionan sin revelar la experiencia típica. Los <strong>percentiles</strong> sí: la mediana (p50) es el "típico", y las <em>tail latencies</em> (p95/p99/p999) capturan a los usuarios más afectados, que además suelen ser los más valiosos &mdash; Amazon mide p99.9 porque los requests más lentos son los de cuentas con más datos, es decir más compras. Ojo con la <strong>tail latency amplification</strong>: si un request de usuario dispara muchas backend calls, espera a la más lenta, así que aunque solo el 1% de las llamadas sea lento, una alta proporción de requests de usuario termina lenta. Por eso mido en el cliente y sumo histogramas &mdash; promediar percentiles entre máquinas es matemáticamente sin sentido. No optimizo p99.99: suele ser demasiado caro para el beneficio marginal.</p>
+
+    <p class="q">3. "El PM quiere una fecha de entrega firme antes de arrancar. ¿Qué le decís?"</p>
+    <p>Que la respuesta honesta es "I'll get back to you", y le explico por qué. Las estimaciones de cronograma no siguen las reglas normales: la única forma real de saber el timetable es ganar experiencia <em>en este mismo proyecto</em>, con desarrollo incremental &mdash; check requirements, analyze risk, implement, validate con usuarios &mdash; y refinar el número de iteraciones después de cada incremento (<em>iterate the schedule with the code</em>). Un número único dado en la máquina de café vuelve a perseguirnos. Lo que sí le doy es un <strong>rango</strong> con la unidad calibrada a mi confianza real ("unos seis meses", no "130 días", que falsamente implica precisión al día), y me comprometo a estrechar ese rango iteración a iteración. Le ayudo a ver que el equipo, su productividad y el entorno determinan el schedule, no un deseo puesto en un papel.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: the-pragmatic-programmer-from-journeyman-to-master/chapters/17-13-estimating.md &bull; designing-data-intensive-applications-the-big-ideas-behind-r/chapters/03-1-reliable-scalable-and-maintainable-applications.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 85 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l85">Lección 85: Negociación, liderazgo y equipos efectivos</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Craft</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Influir sin autoridad, mantenerse hands-on sin volverse cuello de botella, y estructurar equipos por límites de dominio (no por fase). Son las señales staff+ que se evalúan en las rondas behavioral / de liderazgo.</p>
+  </div>
+
+  <h3>Technical breadth &gt; depth para el rol de arquitecto (Fundamentals, cap. 2)</h3>
+  <div class="key-concept">
+    <strong>La pirámide del conocimiento.</strong> "Stuff you know" (depth) / "stuff you know you don't know" / "stuff you don't know you don't know". El developer maximiza depth; el arquitecto/staff necesita <strong>breadth</strong> &mdash; es mejor saber que existen cinco soluciones a un problema que ser experto en una sola. La transición implica sacrificar algo de expertise para ampliar el portafolio.
+  </div>
+  <table>
+    <tr><th>Técnica</th><th>Qué es</th></tr>
+    <tr><td><strong>The 20-Minute Rule</strong></td><td>20 min diarios a aprender algo nuevo, <em>primero a la mañana</em> antes del email (una vez que abrís el mail, tu día empezó).</td></tr>
+    <tr><td><strong>Tech radar (Thoughtworks)</strong></td><td>Documento vivo con quadrants (techniques/tools/languages/platforms) y rings (Hold/Assess/Trial/Adopt) para evaluar riesgos y evitar la burbuja memética.</td></tr>
+    <tr><td><strong>Frozen Caveman Antipattern</strong></td><td>El arquitecto que revierte a su preocupación irracional favorita para cada arquitectura ("¿pero qué pasa si perdemos Italia?"). Distinguí riesgo genuino del percibido.</td></tr>
+  </table>
+  <p>El corazón del pensamiento arquitectónico es <strong>analizar trade-offs</strong>: "Architecture is the stuff you can't Google" (Richards); "there are no right or wrong answers, only trade-offs" (Ford); "programmers know the benefits of everything and the trade-offs of nothing" (Hickey). La respuesta a toda pregunta de arquitectura es "it depends".</p>
+
+  <h3>Mantenerse hands-on: el Bottleneck Trap</h3>
+  <div class="key-concept">
+    <strong>Bottleneck Trap.</strong> El arquitecto que se apropia del código en el critical path (framework, las partes complejas) se vuelve cuello de botella, porque no es dev full-time. La salida: <em>delegá</em> las partes críticas al equipo (donde pertenecen, dándoles ownership) y codeá tú una pieza menor de business functionality 1-3 iteraciones adelante. Así ganás experiencia real, el equipo se apropia del código difícil, y sentís los mismos pain points de proceso que ellos.
+  </div>
+  <p>Otras formas de seguir hands-on sin ser bottleneck: POCs (production-quality, porque el "throwaway" termina de reference architecture), tech debt, bug fixes, herramientas CLI/automatización para el equipo, fitness functions, y code reviews frecuentes.</p>
+
+  <h3>Elastic leadership: cuánta involucración (cap. 24)</h3>
+  <p>Los arquitectos crean el "room" (las constraints) donde el equipo implementa: demasiado apretado (control-freak) frustra y expulsa gente; demasiado suelto (armchair) obliga al equipo a hacer el trabajo del arquitecto. El <strong>effective architect</strong> da el nivel correcto. Cuánto involucrarse depende de 5 factores (escala &plusmn;20 cada uno):</p>
+  <table>
+    <tr><th>Factor</th><th>Más involucración (+)</th><th>Menos (&minus;)</th></tr>
+    <tr><td>Team familiarity</td><td>Miembros nuevos</td><td>Se conocen bien</td></tr>
+    <tr><td>Team size</td><td>Grande (&gt;12)</td><td>Chico (&le;5)</td></tr>
+    <tr><td>Overall experience</td><td>Mayoría junior</td><td>Todos senior</td></tr>
+    <tr><td>Project complexity</td><td>Alta</td><td>Simple</td></tr>
+    <tr><td>Project duration</td><td>Larga (2 años)</td><td>Corta (2 meses)</td></tr>
+  </table>
+  <p>El contraintuitivo es duración: proyecto corto &rarr; menos involucración (el equipo ya tiene urgencia; un control-freak lo demora); proyecto largo &rarr; más (los devs se relajan, hay que asegurar que avance y que ataquen lo complejo primero).</p>
+
+  <h4>Team warning signs</h4>
+  <ul>
+    <li><strong>Process loss / Brooks's Law:</strong> agregar gente aumenta el tiempo. La productividad real siempre es menor que la potencial; la diferencia es process loss. Señal: merge conflicts frecuentes &rarr; buscá paralelismo (streams separados).</li>
+    <li><strong>Pluralistic ignorance:</strong> todos rechazan una norma en privado pero la aceptan creyendo que se pierden algo obvio ("The Emperor's New Clothes"). El arquitecto facilita: pregunta al escéptico y lo respalda al hablar.</li>
+    <li><strong>Diffusion of responsibility:</strong> equipos grandes &rarr; nadie se hace cargo (el auto varado en la autopista vs. el camino rural). Señal de que el equipo es demasiado grande.</li>
+  </ul>
+
+  <h4>Checklists y el Hawthorne Effect</h4>
+  <p>Los pilotos y cirujanos usan checklists (Gawande, <em>The Checklist Manifesto</em>: infecciones cayeron a casi cero). Buenos candidatos: procesos <em>sin</em> orden procedural, donde la gente skippea pasos (code-completion, testing, release). No hagas todo un checklist (Law of Diminishing Returns). Para que los usen: el <strong>Hawthorne effect</strong> &mdash; la gente monitoreada cambia su comportamiento; anunciá que los checklists serán verificados (spot-checks ocasionales alcanzan). "Don't worry about stating the obvious &mdash; the obvious stuff is what usually gets missed."</p>
+
+  <h3>Negociación y liderazgo (cap. 25)</h3>
+  <div class="key-concept">
+    <strong>Demonstration defeats discussion.</strong> En vez de discutir REST vs messaging con otro arquitecto, <em>demostralo</em> en un entorno production-like &mdash; cada entorno es distinto, Googlear rara vez da la respuesta correcta. Y si las cosas se ponen personales o acaloradas, <strong>frená la negociación</strong> y re-engage cuando ambos estén calmos.
+  </div>
+  <ul>
+    <li><strong>Con business stakeholders:</strong> escuchá los buzzwords ("five nines", "lightning fast") &mdash; contienen las preocupaciones reales. Traducí a métricas concretas (five nines = 5 min 35 s de downtime/año). Dividí y vencerás: ¿todo el sistema necesita five nines o solo una parte? Costo/tiempo como <em>último</em> recurso.</li>
+    <li><strong>Con developers:</strong> dá la <em>justificación antes</em> de la demanda ("como el change control es lo más importante, todas las llamadas van por la capa de negocio") en vez de "you must" &mdash; la gente deja de escuchar apenas oye algo con lo que no está de acuerdo. Hacé que el developer <em>llegue a la solución por sí mismo</em>: "si mostrás cómo Framework Y cumple la seguridad, lo usamos" (ganás en ambos escenarios).</li>
+  </ul>
+  <div class="key-concept">
+    <strong>Las 4 Cs de la arquitectura:</strong> communication, collaboration, clear, concise &mdash; combaten la <strong>accidental complexity</strong> ("we made a problem hard") frente a la <strong>essential complexity</strong> ("we have a hard problem"). "Developers are drawn to complexity like moths to a flame." Lead by example, not by title (el sargento vs. el capitán); turná las demandas en favores ("Sridhar, estoy en un aprieto..."); usá el nombre de la persona; protegé el <em>flow state</em> del equipo; y The Impact of Business Justifications: pedir una justificación de <em>negocio</em> (no técnica) al entusiasta de Scala lo transformó en uno de los mejores del equipo.
+  </div>
+
+  <h3>Organizar equipos por funcionalidad, no por fase (Pragmatic, cap. 41)</h3>
+  <div class="key-concept">
+    <strong>Tip 60 &mdash; Organize Around Functionality, Not Job Functions.</strong> La organización tradicional en cascada (analistas / arquitectos / coders / testers en silos, sin hablarse) es un error: análisis, diseño, código y testing son <em>vistas del mismo problema</em>. Dividí en equipos chicos, cohesivos y auto-contenidos, cada uno responsable de un <em>aspecto funcional</em> (incluye la capa de acceso a datos o el subsistema de help, no solo use cases de usuario). Organizá los recursos con las mismas técnicas que el código: contratos, decoupling, ortogonalidad &mdash; si el usuario cambia de DB, solo el equipo de DB recibe el golpe.
+  </div>
+  <p>Señal de organización mal hecha: dos subteams tocando el mismo módulo/clase. Requiere devs responsables + fuerte project management: dos "cabezas", una técnica (filosofía, asigna responsabilidades, arbitra, vigila commonality innecesaria que reduce ortogonalidad) y una administrativa (schedule, recursos, prioridades de negocio, embajador externo). Otras notas de equipos pragmáticos: <strong>No Broken Windows</strong> (la calidad es tema del equipo, no de un "quality officer"), <strong>Boiled Frogs</strong> (un chief water tester monitorea cambios de scope), comunicar como una sola voz (generar un <em>brand</em> para el proyecto), y automatizar todo con tool builders.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Presumir depth técnico como la señal de arquitecto/staff; el rol pide breadth y análisis de trade-offs ("it depends").</li>
+      <li>Apropiarse del código crítico y volverse bottleneck en vez de delegar y codear pieza menor adelante.</li>
+      <li>Ser control-freak (pseudocódigo, restringir librerías) o armchair (dos cajas y a la próxima), sin calibrar involucración por los 5 factores.</li>
+      <li>Dar la demanda antes que la justificación, o "pull rank" con el título en vez de lead by example.</li>
+      <li>Organizar el equipo por fase/job function (silos cascada) en vez de por funcionalidad cohesiva.</li>
+      <li>Agregar gente a un proyecto atrasado sin buscar paralelismo (ignorar Brooks's Law / process loss).</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> se mantiene hands-on de forma no bloqueante, da justificaciones al pedir cambios, y reconoce cuándo un equipo es demasiado grande.</li>
+      <li><strong>Señal staff:</strong> influye sin autoridad (demonstration defeats discussion, hace que el otro llegue a la solución, turna demandas en favores); calibra su involucración con los 5 factores de elastic leadership; nombra process loss / pluralistic ignorance / diffusion of responsibility y actúa como facilitador; distingue essential de accidental complexity; y organiza equipos por límites de dominio (ortogonalidad) con dos cabezas (técnica + administrativa), como en Team Topologies.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Un stakeholder no técnico exige 'five nines' de disponibilidad que no necesitamos. ¿Cómo negociás?"</p>
+    <p>Primero valido su preocupación ("entiendo que la disponibilidad es crítica para este sistema") &mdash; nunca arranco corrigiéndolo, sobre todo si no le gusta estar equivocado. Después traduzco el buzzword a <strong>métricas concretas</strong>: "five nines" son 5 minutos 35 segundos de downtime al año, ~1 segundo por día; "three nines" son 86 segundos por día. Sacar la conversación del vernáculo de los "nueves" y ponerla en horas y minutos suele bastar para que vea que tres nueves alcanzan dado el contexto (por ejemplo, las dos horas diarias sin trading global). Si insiste, uso <strong>divide y vencerás</strong>: ¿todo el sistema necesita five nines, o solo un subsistema? Eso reduce el scope caro. Y dejo el argumento de <em>costo y tiempo</em> como último recurso &mdash; abrir con "eso es carísimo" arranca la negociación con el pie izquierdo.</p>
+
+    <p class="q">2. "¿Cómo evitás convertirte en el cuello de botella técnico del equipo?"</p>
+    <p>Es el <strong>Bottleneck Trap</strong>: pasa cuando el arquitecto se apropia del código del critical path (framework, las partes complejas) pero no es dev full-time. Mi salida es delegar esas partes críticas al equipo &mdash; donde pertenecen, y les da ownership y entendimiento de lo difícil &mdash; y codear yo una pieza menor de business functionality una a tres iteraciones adelante. Eso me mantiene hands-on de verdad, escribiendo el mismo código que el equipo, así que siento sus pain points de proceso y entorno. Otras formas sin bloquear: POCs de calidad de producción (porque el "throwaway" termina siendo la reference architecture), tech debt, bug fixes, fitness functions y code reviews frecuentes. Lo que <em>no</em> hago es ser el gate por el que todo el código difícil tiene que pasar.</p>
+
+    <p class="q">3. "¿Cómo estructurarías los equipos de un sistema grande?"</p>
+    <p>Por <strong>funcionalidad, no por job function</strong> (Tip 60). La organización en cascada &mdash; analistas, arquitectos, coders, testers en silos que no se hablan &mdash; falla porque análisis, diseño, código y testing son vistas del mismo problema. Divido en equipos chicos, cohesivos y auto-contenidos, cada uno dueño de un aspecto funcional (incluida la capa de datos o el subsistema de help, no solo use cases de usuario), y los organizo con las mismas técnicas que uso para el código: contratos, decoupling, ortogonalidad. Así, si el usuario cambia de vendor de DB, solo el equipo de datos recibe el golpe &mdash; aíslo el equipo del cambio igual que aíslo un módulo. Una señal de que lo hice mal es dos subteams tocando la misma clase. Necesita dos cabezas: una técnica (filosofía, asigna responsabilidades, vigila commonality que erosione la ortogonalidad) y una administrativa (schedule, recursos, embajador externo). Es la misma idea que Team Topologies: límites de equipo alineados a límites de dominio.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: fundamentals-of-software-architecture/chapters/04-2-architectural-thinking.md &bull; fundamentals-of-software-architecture/chapters/28-24-making-teams-effective.md &bull; fundamentals-of-software-architecture/chapters/29-25-negotiation-and-leadership-skills.md &bull; the-pragmatic-programmer-from-journeyman-to-master/chapters/51-41-pragmatic-teams.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 86 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l86">Lección 86: Automatización, CI/CD y reuse vía code generation</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Automatizar builds y tests reproducibles (eliminar procedimientos manuales) y elegir estrategias de reuse (codegen, shared library vs shared service, metadata-driven) según la <em>tasa de cambio</em>. Todo bajo source code control como time machine del proyecto.</p>
+  </div>
+
+  <h3>Source Code Control: la máquina del tiempo (Pragmatic, cap. 17)</h3>
+  <div class="key-concept">
+    <strong>Tip 23 &mdash; Always Use Source Code Control.</strong> Siempre. Aunque seas equipo de una persona en un proyecto de una semana, aunque sea un prototipo throwaway, aunque no sea código (documentación, listas, makefiles). Un SCCS es un "undo project-wide": responde quién cambió esta línea, qué difiere de la semana pasada, cuántas líneas cambiaron en el release, qué archivos cambian más &mdash; invaluable para bug-tracking, audit y calidad. Permite identificar y <em>regenerar</em> releases, y manejar <strong>branches</strong> (bug fixes en la rama del release + desarrollo en el trunk, con merge selectivo).
+  </div>
+  <p>Beneficio oculto: con todo el proyecto bajo SCCS, tenés <strong>builds automáticos y repetibles</strong>. El build mechanism pulla el último source solo, corre a la medianoche, ejecuta regresión &mdash; consistencia sin procedimientos manuales, y repetibilidad porque siempre podés reconstruir el source de una fecha dada.</p>
+
+  <h3>Ubiquitous Automation: don't use manual procedures (cap. 42)</h3>
+  <div class="key-concept">
+    <strong>Tip 61 &mdash; Don't Use Manual Procedures.</strong> La gente no es tan repetible como las computadoras. Un shell script ejecuta las mismas instrucciones en el mismo orden siempre, y va bajo source control (podés auditar cambios: "pero antes funcionaba..."). La anécdota: instrucciones de varias páginas para configurar el IDE &rarr; cada máquina quedaba distinta &rarr; bugs que aparecían en una máquina y no en otras.
+  </div>
+  <p><strong>El pipeline completo de build:</strong> tomar un directorio vacío + entorno de compilación conocido y producir el deliverable. Pasos: (1) check out del source del repo; (2) build desde cero, marcado con release/version/date; (3) crear imagen distribuible (permisos, docs, README, formato final); (4) correr los tests (<code>make test</code>). Corre automático cada noche &mdash; querés saber si un test de regresión falló por un cambio de <em>hoy</em>, no descubrir dentro de tres meses que algo se rompió. <em>Final builds</em> (los que shippeás) usan un target aparte (<code>make final</code>) con repo locked/tagged y flags distintos. También se automatiza la generación del sitio web del proyecto (DRY: la vista se genera del repo, no se mantiene a mano) y hasta el workflow de aprobaciones (markers <code>Status: needs_review</code>).</p>
+
+  <h3>Code Generators: write code that writes code (cap. 20)</h3>
+  <table>
+    <tr><th></th><th>Passive</th><th>Active</th></tr>
+    <tr><td>Cuándo corre</td><td>Una vez; el resultado se vuelve freestanding (se edita, compila, versiona).</td><td>Cada vez que se necesita; el resultado es throw-away, siempre regenerable.</td></tr>
+    <tr><td>Rol respecto a DRY</td><td>Conveniencia (ahorra tipeo): nuevos archivos con boilerplate, conversiones one-off, lookup tables.</td><td><strong>Necesidad para DRY</strong>: una sola representación del conocimiento &rarr; todas las formas que la app necesita.</td></tr>
+    <tr><td>No precisa ser 100% exacto</td><td>Sí (elegís cuánto esfuerzo poner vs. corregir a mano la salida).</td><td>Debe ser exacto (se regenera automáticamente).</td></tr>
+  </table>
+  <div class="key-concept">
+    <strong>Tip 29 &mdash; Write Code That Writes Code.</strong> El caso canónico del active generator es <strong>schema-to-code</strong>: en vez de codear a mano las estructuras que espejan las tablas (violando DRY, con el conocimiento del schema en dos lugares), generás el código desde el schema como parte del build. Si sacás una columna, el campo desaparece y el código que la usa <em>falla al compilar</em> &mdash; error atrapado en compile-time, no en producción. Los generators no necesitan ser complejos (lo más complejo suele ser el parser) ni generar necesariamente código (HTML, XML, texto).
+  </div>
+
+  <h3>Metaprogramming: configure, don't integrate (cap. 27)</h3>
+  <div class="key-concept">
+    <strong>Tip 37 &mdash; Configure, Don't Integrate.</strong> Ítems profundos (elección de algoritmo, producto de DB, middleware, estilo de UI) deben ser <em>configuration options</em>, no ingeniería. <strong>Tip 38 &mdash; Put Abstractions in Code, Details in Metadata.</strong> Programá para el caso general y poné los específicos afuera del código compilado. Beneficios: fuerza a decouplar el diseño, permite customizar sin recompilar (incluso work-arounds de bugs críticos en prod), y la metadata puede expresarse más cerca del problem domain.
+  </div>
+  <p>Como la <em>business policy es lo que más cambia</em>, mantenela en formato flexible (metadata/reglas), no en código &mdash; esto cierra el círculo con la Lección 83 (requirement general + policy como metadata). El ejemplo EJB: el bean se escribe sin operaciones de transacción/threading; la metadata del deployment descriptor especifica cómo manejarlas. Decisión de <em>cuándo</em> configurar: apps long-running (servers) deberían poder recargar config en runtime; GUIs chicas que reinician rápido, no hace falta.</p>
+
+  <h3>Reuse patterns por rate-of-change (The Hard Parts, cap. 8)</h3>
+  <p>En arquitecturas distribuidas el reuse se vuelve difícil ("reuse is abuse!", WET). Las opciones y sus trade-offs:</p>
+  <table>
+    <tr><th>Patrón</th><th>Idea</th><th>Trade-offs clave</th></tr>
+    <tr><td><strong>Code replication (WET)</strong></td><td>Copiar el código en cada servicio.</td><td>Preserva bounded context, sin acoplamiento; pero cambios/bugfixes son dificilísimos de propagar. Solo para código estático one-off (annotations).</td></tr>
+    <tr><td><strong>Shared library</strong></td><td>Artefacto (JAR/DLL) linkeado en <em>compile time</em>.</td><td>Versionable (agilidad, backward compat), no impacta performance/scalability; pero dependency management se vuelve un lío. Preferí libraries <em>fine-grained</em> (change control) sobre coarse-grained. Nunca uses <code>LATEST</code>.</td></tr>
+    <tr><td><strong>Shared service</strong></td><td>Funcionalidad en un servicio desplegado aparte (<em>runtime</em>, composición no herencia).</td><td>Bueno para código muy volátil y entornos polyglot; pero cambios son <em>runtime</em> (riesgo de romper todo), latencia de red, la escala/fault-tolerance se acopla.</td></tr>
+    <tr><td><strong>Sidecar / service mesh</strong></td><td>Operational coupling (logging, monitoring, auth) en un sidecar consistente (hexagonal/ports-and-adaptors).</td><td>Consistencia operacional cross-cutting; pero un sidecar por plataforma y puede crecer. Solo para <em>operational</em> coupling, nunca domain.</td></tr>
+  </table>
+  <div class="key-concept">
+    <strong>Reuse is derived via abstraction but operationalized by slow rate of change.</strong> El error de la SOA de los 2000s fue maximizar reuse: un único CustomerService centralizado se vuelve tan complejo que sirve para todo mal, y crea <em>brittleness</em> (cambio en un lugar rompe todos los dominios). Lo que reusamos con éxito (OS, frameworks open source) tiene <strong>slow rate of change</strong>. Capacidades de dominio internas o frameworks que cambian rápido son pésimos targets de coupling. El sidecar es un ejemplo de <em>orthogonal coupling</em>: dos propósitos independientes (monitoring vs. checkout) que deben intersectar &mdash; se aíslan en una capa cross-cutting.
+  </div>
+
+  <h3>Systems: separar construcción de uso, POJOs + AOP (Clean Code, cap. 11)</h3>
+  <p>A nivel sistema, Clean Code cap. 11 da el mismo principio de decoupling: <strong>separá la construcción del uso</strong>. Movés todo el wiring a <code>main</code> (o a un DI container) &mdash; las dependencias apuntan <em>desde</em> main hacia la app, que asume que todo fue construido. La <strong>Dependency Injection</strong> (IoC aplicado a dependencias) hace pasiva a la clase respecto de resolver sus dependencias. Las <strong>cross-cutting concerns</strong> (persistence, transactions, security) se manejan con <strong>AOP</strong>: escribís POJOs enfocados al dominio e incorporás la infra vía configuración declarativa (el "Russian doll" de decorators de Spring). El EJB2 fallaba por acoplar la lógica de negocio al container pesado (imposible de unit-testear en aislamiento); EJB3/Spring lo arreglan con POJOs. La lección transversal: "use the simplest thing that can possibly work" y postponé decisiones hasta el último momento responsable.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Confiar en procedimientos manuales "documentados en el wiki" en vez de scripts &mdash; cada máquina/entorno diverge y aparecen bugs irreproducibles.</li>
+      <li>Duplicar el schema en el código a mano en vez de generar con un active generator (rompe DRY; los errores no se atrapan en compile-time).</li>
+      <li>Elegir el patrón de reuse por gusto ("un solo shared DLL", "un shared service para todo") en vez de por <em>rate of change</em> y trade-offs.</li>
+      <li>Maximizar reuse (CustomerService centralizado) sin ver la brittleness que crea &mdash; el error de la SOA.</li>
+      <li>Poner domain coupling en el sidecar (solo va operational coupling), o usar <code>LATEST</code> como versión de una shared library.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> pone todo bajo SCC, automatiza builds/tests reproducibles con un solo comando, usa active codegen para respetar DRY, y elige shared library vs service conscientemente.</li>
+      <li><strong>Señal staff:</strong> encuadra el reuse por <em>rate of change</em> ("reuse via abstraction, operationalized by slow rate of change") y reconoce la brittleness del reuse maximizado; separa domain de operational coupling (sidecar solo para lo segundo); mueve la policy volátil a metadata (configure don't integrate) conectándolo con requirements; y separa construcción de uso con DI/AOP para test-drivear la arquitectura.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Dos servicios comparten lógica de validación. ¿Shared library o shared service?"</p>
+    <p>Decido por <strong>rate of change</strong> y trade-offs, no por gusto. Una <strong>shared library</strong> se linkea en compile-time: es versionable (backward compat, agilidad &mdash; un servicio adopta la versión nueva sin tocar los otros) y no impacta performance, scalability ni fault tolerance porque el código vive dentro del servicio. Una <strong>shared service</strong> es runtime: buena para código muy volátil o entornos polyglot, pero introduce latencia de red, acopla la escala (el shared service debe escalar con sus consumidores), agrega fault-tolerance risk (si cae, caen todos) y sus cambios son runtime, con riesgo de romper a todos a la vez. Para validación &mdash; que suele cambiar poco &mdash; elijo shared library <em>fine-grained</em> (mejor change control que un coarse-grained <code>SharedStuff.jar</code>), siempre versionada y nunca con <code>LATEST</code>. Reservo el shared service para funcionalidad genuinamente volátil o polyglot.</p>
+
+    <p class="q">2. "¿Por qué generar código desde el schema en vez de escribirlo a mano?"</p>
+    <p>Por <strong>DRY</strong> y por atrapar errores en compile-time. Si codeo a mano las estructuras que espejan las tablas, el conocimiento del schema vive en dos lugares: cuando la tabla cambia, tengo que acordarme de cambiar el código, y si saco una columna quizás ni siquiera obtengo un error &mdash; me entero cuando fallan los tests o llama el usuario. Con un <strong>active code generator</strong> que corre como parte del build, hay una sola representación (el schema) y todas las formas derivadas se regeneran; si saco una columna, su campo desaparece y el código que la usaba <em>falla al compilar</em>. Muevo el error de producción a compile-time. Es "write code that writes code": el generator no tiene por qué ser complejo, lo más difícil suele ser el parser, y funciona solo si la generación es parte del build.</p>
+
+    <p class="q">3. "Tu empresa quiere maximizar el reuse creando un servicio central de Customer. ¿Buena idea?"</p>
+    <p>Es un antipatrón &mdash; el error clásico de la SOA de los 2000s. Un único CustomerService centralizado falla por dos razones: para servir a todos los dominios tiene que ser tan complejo que se vuelve difícil de usar para lo simple, y crea <strong>brittleness</strong> &mdash; si cada dominio depende de un solo lugar, cuando ese lugar cambia, todo rompe y hay que coordinar y retestear en cascada. La clave es que el reuse se <em>deriva de la abstracción pero se operacionaliza por slow rate of change</em>: reusamos con éxito OS y frameworks open source porque cambian lento y con cadencia conocida; una capacidad de dominio interna, que cambia rápido, es un pésimo target de coupling. Si igual queremos una vista unificada, la construyo como una plataforma con una API deliberadamente loose-coupled que permita un rate of change interno agresivo sin romper a los callers, y dejo que cada dominio mantenga su propia representación de Customer, pasando datos en formas desacopladas (name-value JSON). Duplicación &gt; coupling cuando el coupling es sobre algo volátil.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: the-pragmatic-programmer-from-journeyman-to-master/chapters/22-17-source-code-control.md &bull; the-pragmatic-programmer-from-journeyman-to-master/chapters/25-20-code-generators.md &bull; the-pragmatic-programmer-from-journeyman-to-master/chapters/34-27-metaprogramming.md &bull; the-pragmatic-programmer-from-journeyman-to-master/chapters/52-42-ubiquitous-automation.md &bull; software-architecture-the-hard-parts/chapters/11-8-reuse-patterns.md &bull; clean-code/chapters/12-chapter-11-systems.md</p>
+
+  <hr>
+  <p class="source-ref" style="text-align:center;">Fase 9 &mdash; <em>Testing, seguridad y craft/liderazgo</em>. Cierre del curriculum senior&rarr;staff destilado de <em>Clean Code</em> y <em>The Pragmatic Programmer</em> (testing, debugging, requerimientos, estimación, automatización, reuse, teams), <em>Clean Architecture</em> (test boundary, falsación), <em>Distributed Systems</em> (seguridad: cripto, Kerberos, PKI, control de acceso), <em>Fundamentals of Software Architecture</em> (liderazgo, negociación, teams), <em>Software Architecture: The Hard Parts</em> (reuse patterns) y <em>Designing Data-Intensive Applications</em> (capacity/percentiles). Las disciplinas transversales que separan a un staff engineer de un senior.</p>
+
+</body>
+</html>

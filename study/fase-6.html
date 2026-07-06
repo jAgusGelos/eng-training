@@ -1,0 +1,1798 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fase 6 — Concurrencia y sistemas distribuidos: fundamentos (senior→staff)</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --card: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --green: #3fb950;
+      --yellow: #d29922;
+      --red: #f85149;
+      --purple: #bc8cff;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+      padding: 2rem;
+      max-width: 960px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      font-size: 2rem;
+      margin-bottom: 0.5rem;
+      color: var(--accent);
+    }
+
+    h2 {
+      font-size: 1.5rem;
+      margin-top: 3rem;
+      margin-bottom: 1rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 2px solid var(--accent);
+      color: var(--accent);
+    }
+
+    h3 {
+      font-size: 1.2rem;
+      margin-top: 1.5rem;
+      margin-bottom: 0.5rem;
+      color: var(--purple);
+    }
+
+    h4 {
+      font-size: 1rem;
+      margin-top: 1.2rem;
+      margin-bottom: 0.4rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    p { margin-bottom: 1rem; }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 1rem;
+      margin-bottom: 2rem;
+    }
+
+    .score-badge {
+      display: inline-block;
+      padding: 0.2rem 0.6rem;
+      border-radius: 12px;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+
+    .score-pass { background: rgba(63, 185, 80, 0.2); color: var(--green); }
+    .score-retry { background: rgba(210, 153, 34, 0.2); color: var(--yellow); }
+    .score-fail { background: rgba(248, 81, 73, 0.2); color: var(--red); }
+
+    /* Badges de tipo/dificultad (nuevas, reusan la estetica de score-badge) */
+    .badge-coding { background: rgba(88, 166, 255, 0.2); color: var(--accent); }
+    .badge-sd { background: rgba(188, 140, 255, 0.2); color: var(--purple); }
+    .badge-diff-mid { background: rgba(210, 153, 34, 0.2); color: var(--yellow); }
+    .badge-diff-hard { background: rgba(248, 81, 73, 0.2); color: var(--red); }
+    .badge-diff-core { background: rgba(63, 185, 80, 0.2); color: var(--green); }
+
+    .lesson-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .lesson-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1rem;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .key-concept {
+      background: rgba(88, 166, 255, 0.1);
+      border-left: 3px solid var(--accent);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    .warning {
+      background: rgba(248, 81, 73, 0.1);
+      border-left: 3px solid var(--red);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    .tip {
+      background: rgba(63, 185, 80, 0.1);
+      border-left: 3px solid var(--green);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1rem 0;
+      font-size: 0.9rem;
+    }
+
+    th, td {
+      padding: 0.6rem 0.8rem;
+      text-align: left;
+      border: 1px solid var(--border);
+    }
+
+    th {
+      background: rgba(88, 166, 255, 0.1);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    td { background: var(--card); }
+
+    code {
+      background: rgba(110, 118, 129, 0.2);
+      padding: 0.15rem 0.4rem;
+      border-radius: 4px;
+      font-size: 0.9em;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+    }
+
+    pre {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 1rem;
+      overflow-x: auto;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+      font-size: 0.85rem;
+      line-height: 1.5;
+      margin: 1rem 0;
+    }
+
+    pre code { background: none; padding: 0; }
+
+    ul, ol {
+      margin-left: 1.5rem;
+      margin-bottom: 1rem;
+    }
+
+    li { margin-bottom: 0.4rem; }
+
+    .toc {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 2rem;
+    }
+
+    .toc a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    .toc a:hover { text-decoration: underline; }
+
+    .interview-answer {
+      background: rgba(63, 185, 80, 0.05);
+      border: 1px solid rgba(63, 185, 80, 0.3);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin: 1rem 0;
+    }
+
+    .interview-answer h4 {
+      color: var(--green);
+      margin-bottom: 0.8rem;
+    }
+
+    .q { color: var(--yellow); font-weight: 600; }
+
+    hr {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 2rem 0;
+    }
+
+    .source-ref {
+      color: var(--muted);
+      font-size: 0.85rem;
+      font-style: italic;
+    }
+
+    .bad { color: var(--red); font-weight: 600; }
+    .good { color: var(--green); font-weight: 600; }
+  </style>
+</head>
+<body>
+
+  <h1>Fase 6 — Concurrencia y sistemas distribuidos: fundamentos</h1>
+  <p class="subtitle">Curso de preparación de entrevistas senior&rarr;staff &mdash; Destilado de <em>Designing Data-Intensive Applications</em> (Kleppmann), <em>Distributed Systems: Principles and Paradigms</em> (Tanenbaum &amp; van Steen), <em>Clean Code</em> (Martin), <em>The Pragmatic Programmer, 1&ordf; ed.</em> (Hunt &amp; Thomas) y <em>Fundamentals of Software Architecture</em> (Richards &amp; Ford).</p>
+
+  <div class="toc">
+    <h3>Tabla de Contenidos</h3>
+    <ol start="49">
+      <li><a href="#l49">Reliability, scalability y maintainability</a></li>
+      <li><a href="#l50">Concurrencia por memoria compartida: fundamentos y defensa</a></li>
+      <li><a href="#l51">Concurrencia por paso de mensajes: actor model, CSP y dataflow</a></li>
+      <li><a href="#l52">Falacias del cómputo distribuido, modelo de fallas y server design</a></li>
+      <li><a href="#l53">Redes y relojes no confiables</a></li>
+      <li><a href="#l54">Replicación</a></li>
+      <li><a href="#l55">Particionamiento/sharding, DHT y consistent hashing</a></li>
+      <li><a href="#l56">Naming, resolución y service discovery</a></li>
+      <li><a href="#l57">Modelos de consistencia</a></li>
+      <li><a href="#l58">Transacciones y niveles de aislamiento</a></li>
+      <li><a href="#l59">Linearizability, orden, causalidad y relojes lógicos</a></li>
+      <li><a href="#l60">CAP y PACELC como framework de trade-off</a></li>
+      <li><a href="#l61">Consenso, elección de líder y 2PC</a></li>
+      <li><a href="#l62">Locks distribuidos, fencing tokens, Byzantine y gossip</a></li>
+    </ol>
+    <p style="margin:0.8rem 0 0; font-size:0.85rem; color:var(--muted);">Cada lección: resumen conceptual denso &bull; ejemplos malo&rarr;bueno &bull; trampas de entrevista &bull; qué busca el entrevistador (senior vs staff) &bull; preguntas reales con respuesta modelo 10/10.</p>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 49 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l49">Lección 49: Reliability, scalability y maintainability</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-core">Fundamento</span>
+      </span>
+    </div>
+    <p>Usar con precisión el vocabulario base de resiliencia y capacidad &mdash; especialmente <strong>percentiles</strong> y <strong>tail latency</strong> &mdash; que sustenta todo el resto de la fase y toda estimación de capacidad en system design. Es la lección "de calentamiento" pero la que más se filtra en cada respuesta posterior: si confundís <em>fault</em> con <em>failure</em> o citás promedios en vez de p99, perdés señal desde el minuto uno.</p>
+  </div>
+
+  <h3>Los tres pilares (DDIA, cap. 1)</h3>
+  <div class="key-concept">
+    <ul>
+      <li><strong>Reliability</strong> &mdash; "seguir funcionando correctamente incluso cuando algo sale mal". El sistema tolera faults, errores de usuario y carga esperada, y previene acceso no autorizado.</li>
+      <li><strong>Scalability</strong> &mdash; tener <em>estrategias razonables</em> para lidiar con el crecimiento (de datos, tráfico o complejidad). No es un label binario: "X escala" no significa nada; la pregunta correcta es "si la carga crece <em>de esta forma</em>, ¿qué opciones tengo?".</li>
+      <li><strong>Maintainability</strong> &mdash; que operations, ingeniería nueva y evolución futura puedan trabajar productivamente. Se descompone en <strong>operability</strong>, <strong>simplicity</strong> y <strong>evolvability</strong>.</li>
+    </ul>
+  </div>
+
+  <h3>Fault vs Failure (la distinción que separa juniors de seniors)</h3>
+  <div class="key-concept">
+    <strong>Fault</strong> = un componente se desvía de su spec. <strong>Failure</strong> = el sistema <em>como un todo</em> deja de proveer el servicio al usuario. No podés reducir la probabilidad de fault a cero, así que el objetivo es diseñar mecanismos de <strong>fault-tolerance que impidan que los faults se conviertan en failures</strong>. Construís un sistema confiable a partir de partes no confiables.
+  </div>
+  <p>Contraintuitivamente, en un sistema fault-tolerant conviene <em>aumentar</em> la tasa de faults disparándolos a propósito &mdash; matando procesos al azar &mdash; para ejercitar continuamente la maquinaria de tolerancia. Ese es el <strong>Netflix Chaos Monkey</strong>. Muchos bugs críticos vienen de mal error handling que nunca se ejercita.</p>
+
+  <table>
+    <tr><th>Tipo de fault</th><th>Naturaleza</th><th>Dato clave</th></tr>
+    <tr><td><strong>Hardware</strong></td><td>Aleatorio, no correlacionado entre nodos</td><td>MTTF de un disco ~10-50 años &rarr; en 10.000 discos, ~1 muere por día. Se ataca con redundancia (RAID, dual PSU) y con tolerancia a pérdida de máquinas enteras (rolling upgrades sin downtime).</td></tr>
+    <tr><td><strong>Software</strong></td><td>Sistemático, <em>correlacionado</em> entre nodos</td><td>Causa más failures que el hardware. Ej: bug del leap second (jun 2012) que colgó apps por un bug del kernel Linux. Latente hasta que una circunstancia inusual rompe una suposición del entorno.</td></tr>
+    <tr><td><strong>Human</strong></td><td>Errores de configuración de operadores</td><td>Un estudio halló que config errors eran la causa líder de outages; hardware solo 10-25%. Se ataca con buenas abstracciones, sandboxes, rollback rápido, telemetría.</td></tr>
+  </table>
+
+  <h3>Describir la carga: load parameters y fan-out</h3>
+  <p>La carga se describe con <strong>load parameters</strong> elegidos según la arquitectura: requests/seg, ratio read/write, usuarios activos, hit rate de cache. El caso canónico es <strong>Twitter</strong>: el desafío no eran los 12k tweets/seg de pico, sino el <strong>fan-out</strong>.</p>
+  <table>
+    <tr><th>Enfoque</th><th>Escritura</th><th>Lectura</th><th>Problema</th></tr>
+    <tr><td><strong>1. Pull (query on read)</strong></td><td>Insertar tweet en colección global</td><td>JOIN caro sobre follows en cada carga de timeline</td><td>300k reads/seg de timelines mataban la DB</td></tr>
+    <tr><td><strong>2. Push (fan-out on write)</strong></td><td>Insertar en el cache de cada follower (mailbox)</td><td>Lectura barata: precomputada</td><td>4.6k tweets/seg &rarr; 345k writes/seg; una celebridad con 30M followers &rarr; 30M writes por tweet</td></tr>
+    <tr><td><strong>Híbrido (real)</strong></td><td>Push para el usuario común; celebridades exentas</td><td>Merge del timeline pushed con los tweets de celebridades traídos por pull</td><td>Lo mejor de ambos</td></tr>
+  </table>
+
+  <h3>Performance: por qué percentiles y NO promedios</h3>
+  <div class="key-concept">
+    <strong>Latency &ne; response time.</strong> El <em>response time</em> es lo que ve el cliente: service time + network + queueing delays. La <em>latency</em> es el tiempo que el request está latente esperando ser atendido. El response time es una <strong>distribución</strong>, no un número.
+  </div>
+  <ul>
+    <li><strong>La media miente.</strong> No te dice cuántos usuarios sufrieron esa demora. Usá <strong>percentiles</strong>: la mediana (p50) es el "usuario típico"; p95/p99/p999 son las <strong>tail latencies</strong>.</li>
+    <li><strong>Las colas importan más de lo que parece.</strong> Amazon mide requisitos internos en p99.9 aunque afecte a 1 de 1000, porque los requests más lentos suelen ser los clientes con más datos &mdash; los más valiosos. 100 ms más de response time &rarr; -1% de ventas.</li>
+    <li><strong>Optimizar p99.99 suele no valer la pena:</strong> lo dominan eventos aleatorios fuera de tu control, con beneficio decreciente.</li>
+    <li><strong>Head-of-line blocking:</strong> con pocos cores, unos pocos requests lentos retrasan a los que siguen. Por eso se mide response time <em>del lado del cliente</em>, y el load generator debe seguir enviando requests sin esperar la respuesta anterior (si no, acorta artificialmente las colas).</li>
+  </ul>
+  <div class="key-concept">
+    <strong>Tail latency amplification.</strong> Si un request de usuario final dispara N llamadas backend en paralelo, tiene que esperar a la <em>más lenta</em>. Aunque solo el 1% de las llamadas backend sea lento, cuantas más llamadas por request, mayor la proporción de requests de usuario final lentos. Corolario matemático: <strong>promediar percentiles es matemáticamente sin sentido</strong>; para agregar entre máquinas o ventanas de tiempo, se suman los histogramas (t-digest, HdrHistogram, forward decay).
+  </div>
+
+  <h3>Enfrentar la carga: scale up vs scale out</h3>
+  <table>
+    <tr><th></th><th>Scale up (vertical)</th><th>Scale out (horizontal)</th></tr>
+    <tr><td>Qué es</td><td>Máquina más potente</td><td>Distribuir en muchas máquinas chicas = <strong>shared-nothing</strong></td></tr>
+    <tr><td>Ventaja</td><td>Simple; menos sorpresas operativas</td><td>Barato con commodity/cloud; alta confiabilidad por redundancia geográfica</td></tr>
+    <tr><td>Costo</td><td>Máquinas high-end se vuelven carísimas</td><td>Complejidad al pasar de stateless a <strong>stateful</strong> distribuido</td></tr>
+  </table>
+  <p><strong>Elastic</strong> = agrega recursos automáticamente al detectar carga (útil si es impredecible). Distribuir servicios <em>stateless</em> es directo; llevar un <em>data system stateful</em> de un nodo a distribuido introduce mucha complejidad. No existe la "magic scaling sauce": la arquitectura a escala es específica de la aplicación, construida sobre suposiciones de qué operaciones serán comunes.</p>
+
+  <h3>Maintainability: complejidad accidental vs esencial</h3>
+  <p>La mayoría del costo del software no está en el desarrollo inicial sino en el mantenimiento. <strong>Complejidad accidental</strong> (Moseley &amp; Marks, <em>Out of the Tar Pit</em>) es la que <em>no</em> es inherente al problema que ve el usuario, sino que surge solo de la implementación. La mejor herramienta contra ella es la <strong>abstracción</strong> (lenguajes de alto nivel ocultan machine code; SQL oculta estructuras on-disk). <strong>Evolvability</strong> (o extensibility/modifiability/plasticity) es la facilidad de adaptar el sistema a requisitos cambiantes &mdash; está ligada a la simplicidad.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Reportar el <em>promedio</em> de latencia. Señal roja inmediata: siempre percentiles.</li>
+      <li>Usar "fault" y "failure" como sinónimos. Fault = componente; failure = servicio al usuario.</li>
+      <li>Decir "mi sistema escala" sin cuantificar la carga ni el eje de crecimiento.</li>
+      <li>Proponer fan-out on write para <em>todos</em> los usuarios sin ver el caso celebridad.</li>
+      <li>Creer que optimizar p99.99 siempre vale la pena (beneficio decreciente, eventos fuera de control).</li>
+      <li>Confundir tolerancia (recuperarse del fault) con prevención (evitarlo) &mdash; en seguridad la prevención es preferible porque el daño no se deshace.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> razona en percentiles, distingue fault/failure, describe la carga con load parameters antes de proponer solución, conoce Chaos Monkey y el trade-off scale-up/out.</li>
+      <li><strong>Señal staff:</strong> articula tail latency amplification y por qué promediar percentiles es inválido (sumar histogramas); conecta fan-out con el diseño de escritura vs lectura; usa "accidental vs essential complexity" para justificar decisiones de arquitectura; entiende que la confiabilidad se <em>diseña</em> ejercitando el error handling, no esperando que los faults no ocurran.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Tu servicio tiene una latencia media de 50 ms. ¿Está bien?"</p>
+    <p>La media sola no me dice casi nada &mdash; oculta cuántos usuarios sufrieron demoras y no distingue una distribución uniforme de una con cola larga. Necesito los <strong>percentiles</strong>: p50 (usuario típico), p95, p99 y p99.9. Si la media es 50 ms pero el p99 es 400 ms, uno de cada cien requests es 8&times; más lento, y esos suelen ser los clientes más valiosos (más datos). Además, si este servicio es llamado como backend dentro de un request que hace varias llamadas en paralelo, sufro <strong>tail latency amplification</strong>: basta una llamada lenta para hacer lento todo el request de usuario final. Y mediría del lado del cliente, porque queueing y head-of-line blocking no se ven del lado servidor.</p>
+
+    <p class="q">2. "¿Cómo diseñarías el timeline de una red social tipo Twitter?"</p>
+    <p>El load parameter clave no es el volumen de tweets sino el <strong>fan-out</strong>: cuántos followers tiene cada usuario. Con <em>pull</em> (query on read) el post es barato pero cada lectura de timeline hace un JOIN caro sobre follows &mdash; y las lecturas superan a las escrituras en dos órdenes de magnitud. Con <em>push</em> (fan-out on write) precomputo el timeline de cada follower al postear: lectura barata, pero un tweet de alguien con 30M followers son 30M escrituras. La solución de producción es <strong>híbrida</strong>: push para el usuario común, y a las celebridades las eximo del fan-out &mdash; sus tweets se traen por pull y se mergean al leer. Es un ejemplo de mover trabajo de read-time a write-time según el ratio real read/write.</p>
+
+    <p class="q">3. "¿Qué significa que un sistema sea 'mantenible' y cómo lo diseñás para eso?"</p>
+    <p>Mantenibilidad = operability + simplicity + evolvability. <strong>Operability</strong>: darle visibilidad a operations (monitoring, buen default behavior, evitar dependencia de máquinas individuales para poder hacer maintenance sin downtime). <strong>Simplicity</strong>: atacar la <em>complejidad accidental</em> &mdash; la que no es inherente al problema sino a la implementación &mdash; con buenas abstracciones que oculten detalle detrás de una fachada limpia. <strong>Evolvability</strong>: que sea barato cambiar el sistema ante requisitos nuevos, lo cual está directamente ligado a la simplicidad. El costo del software vive en el mantenimiento, no en el desarrollo inicial, así que optimizar por lectura y cambio futuro es lo racional.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: designing-data-intensive-applications-the-big-ideas-behind-r/chapters/03-1-reliable-scalable-and-maintainable-applications.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 50 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l50">Lección 50: Concurrencia por memoria compartida: fundamentos y defensa</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Diseñar código concurrente seguro <strong>aislando estado mutable</strong> y evitando deadlock. La tesis central: la concurrencia limpia no sale de un primer draft &mdash; sale de aplicar SRP a la concurrencia, limitar el scope de los datos compartidos y mantener las secciones críticas mínimas. La mayoría de los bugs concurrentes son infrecuentes y no reproducibles, y por eso se descartan como "one-offs" cuando en realidad son defectos reales.</p>
+  </div>
+
+  <h3>Por qué concurrencia: es una estrategia de desacoplamiento (Clean Code, cap. 13)</h3>
+  <div class="key-concept">
+    <strong>Concurrency is a decoupling strategy.</strong> Desacopla <em>qué</em> se hace de <em>cuándo</em> se hace. En una app single-threaded, qué y cuándo están tan acoplados que el estado se determina mirando el stack backtrace. Desacoplarlos mejora throughput y estructura: el sistema se ve como muchas computadoras chicas colaborando en vez de un gran main loop. Esta es exactamente la misma idea que el <em>temporal coupling</em> de Pragmatic (cap. 28): pensar linealmente ("hacer A y siempre después B") genera acoplamiento en el tiempo.
+  </div>
+
+  <h3>Mitos y por qué es difícil</h3>
+  <ul>
+    <li><span class="bad">Mito:</span> "la concurrencia siempre mejora performance". <span class="good">Realidad:</span> solo cuando hay mucho tiempo de espera (I/O) que puede compartirse entre threads. Incurre overhead en performance y código.</li>
+    <li><span class="bad">Mito:</span> "el diseño no cambia". <span class="good">Realidad:</span> el diseño de un algoritmo concurrente puede ser radicalmente distinto; requiere un cambio fundamental de estrategia.</li>
+    <li><strong>El ejemplo canónico:</strong> <code>return ++lastIdUsed;</code> compartido entre dos threads tiene <strong>12.870 caminos de ejecución posibles</strong> a nivel bytecode (2.704.156 si el campo es <code>long</code>). La mayoría dan resultados válidos; el problema es que <em>algunos no</em> &mdash; dos threads "se pisan" y ambos obtienen 43.</li>
+  </ul>
+
+  <h3>Principios de defensa (el corazón de la lección)</h3>
+  <table>
+    <tr><th>Principio</th><th>Regla operativa</th></tr>
+    <tr><td><strong>SRP para concurrencia</strong></td><td>El código concurrente tiene su propio ciclo de vida y sus propios desafíos. Manténlo <em>separado</em> del resto. No embebas detalles de concurrencia en el código de producción.</td></tr>
+    <tr><td><strong>Limit the Scope of Data</strong></td><td>Encapsulá con rigor. Cuantos más lugares actualizan datos compartidos, más probable que olvides proteger uno (y rompas todo) y que dupliques el esfuerzo de guardado (viola DRY). <code>synchronized</code> protege secciones críticas &mdash; limitá su número.</td></tr>
+    <tr><td><strong>Use Copies of Data</strong></td><td>Evitá compartir de entrada: copiá objetos read-only, o recolectá resultados en copias por thread y mergeá en un solo thread al final. El costo de creación/GC suele compensar el ahorro de no sincronizar.</td></tr>
+    <tr><td><strong>Threads as Independent as Possible</strong></td><td>Que cada thread viva en su mundo, sin datos compartidos, con toda su data desde una fuente no compartida (variables locales). Ej: un <code>HttpServlet</code> recibe todo por parámetros de <code>doGet/doPost</code> &mdash; si usa solo locales, no hay problema de sincronización.</td></tr>
+  </table>
+
+  <h3>Modelos de ejecución y definiciones (léxico de entrevista)</h3>
+  <div class="key-concept">
+    <ul>
+      <li><strong>Bound Resources</strong> &mdash; recursos de tamaño/número fijo en entorno concurrente (connection pools, buffers).</li>
+      <li><strong>Mutual Exclusion</strong> &mdash; solo un thread accede al recurso compartido a la vez.</li>
+      <li><strong>Starvation</strong> &mdash; un thread se ve impedido de progresar por mucho tiempo (o siempre). Ej: priorizar siempre a los rápidos mata de hambre a los largos.</li>
+      <li><strong>Deadlock</strong> &mdash; dos+ threads esperándose mutuamente; cada uno tiene un recurso que el otro necesita.</li>
+      <li><strong>Livelock</strong> &mdash; threads en lockstep, tratando de trabajar pero estorbándose por resonancia; no progresan.</li>
+    </ul>
+  </div>
+  <p><strong>Los tres problemas clásicos</strong> (la mayoría de los problemas concurrentes reales son variaciones de estos):</p>
+  <ul>
+    <li><strong>Producer-Consumer</strong> &mdash; productores ponen trabajo en una cola (bound resource), consumidores lo sacan. Se señalizan: productores esperan espacio libre, consumidores esperan que haya algo.</li>
+    <li><strong>Readers-Writers</strong> &mdash; recurso mayormente de lectura, ocasionalmente escrito. Balancear throughput vs staleness sin starvation: si hay lectores continuos, los escritores se mueren de hambre; si se prioriza a los escritores, sufre el throughput.</li>
+    <li><strong>Dining Philosophers</strong> &mdash; filósofos que necesitan dos forks (recursos) para comer. Sin diseño cuidadoso &rarr; deadlock, livelock, degradación. Modela procesos compitiendo por recursos.</li>
+  </ul>
+
+  <h3>Deadlock: evitarlo con orden consistente de locks</h3>
+  <div class="key-concept">
+    Un deadlock requiere las 4 condiciones de Coffman: <strong>mutual exclusion, hold-and-wait, no preemption y circular wait</strong>. La técnica más práctica en entrevista: romper el <em>circular wait</em> imponiendo un <strong>orden total global de adquisición de locks</strong> &mdash; todos los threads adquieren los locks siempre en el mismo orden.
+  </div>
+  <pre><code>// MALO: dining philosophers ingenuo → deadlock
+// cada filósofo toma primero el fork izquierdo, luego el derecho.
+// Si todos toman el izquierdo a la vez, nadie consigue el derecho.
+void philosopher(int i) {
+  lock(fork[i]);          // izquierdo
+  lock(fork[(i+1) % N]);  // derecho  ← todos bloqueados aquí
+  eat();
+  unlock(fork[(i+1) % N]); unlock(fork[i]);
+}
+
+// BUENO: orden total de adquisición (lock ordering)
+// siempre tomar primero el fork de menor índice → rompe el circular wait
+void philosopher(int i) {
+  int a = min(i, (i+1) % N), b = max(i, (i+1) % N);
+  lock(fork[a]);
+  lock(fork[b]);
+  eat();
+  unlock(fork[b]); unlock(fork[a]);
+}</code></pre>
+
+  <h3>Reglas finas de sincronización</h3>
+  <ul>
+    <li><strong>Beware dependencies between synchronized methods:</strong> más de un método <code>synchronized</code> sobre el mismo objeto compartido puede estar mal escrito. Si <em>debés</em> usar varios, hay tres formas: <strong>client-based locking</strong> (el cliente lockea antes del primer método hasta después del último), <strong>server-based locking</strong> (un método del servidor que lockea, llama a todos, deslockea) o <strong>adapted server</strong> (un intermediario que lockea, cuando no podés cambiar el servidor).</li>
+    <li><strong>Keep Synchronized Sections Small:</strong> los locks son caros (delay + overhead). Extender la sincronización más allá de la sección crítica mínima aumenta contención y degrada performance. Ni grande ni omitido: mínimo.</li>
+    <li><strong>Writing correct shutdown is hard:</strong> el shutdown grácil sufre deadlocks (un thread esperando una señal que nunca llega; un consumer bloqueado esperando a un producer que ya murió). Pensá el shutdown temprano.</li>
+    <li><strong>Thread-safe collections:</strong> conocé tu librería. <code>ConcurrentHashMap</code> rinde mejor que <code>HashMap</code> en casi todo y permite composite ops atómicas. Usá el executor framework y soluciones non-blocking.</li>
+  </ul>
+
+  <h3>Testing de código concurrente: jiggle points</h3>
+  <div class="key-concept">
+    Los bugs de threading fallan 1 en mil o 1 en millón de ejecuciones. Regla de oro: <strong>tratá los fallos espurios como candidatos a threading, no como one-offs.</strong> Estrategias: (1) hacé andar primero el código no-threaded (POJOs thread-ignorant); (2) hacé el código threaded <em>pluggable</em> y <em>tunable</em>; (3) corré con más threads que procesadores; (4) corré en distintas plataformas (OS X exponía fallos que XP no); (5) <strong>instrumentá para forzar fallos</strong> insertando <code>ThreadJigglePoint.jiggle()</code> que aleatoriamente hace nothing / sleep / yield, cambiando el ordering. En producción la implementación de jiggle no hace nada.
+  </div>
+
+  <h3>Pragmatic: temporal coupling y el hungry consumer (cap. 28)</h3>
+  <p>Pragmatic refuerza esto desde el diseño: pensar en concurrencia <em>fuerza</em> mejores interfaces. Los objetos deben estar en un estado válido <em>siempre que puedan ser llamados</em> &mdash; el bug clásico es un constructor que no deja el objeto inicializado (se depende de que nadie lo use entre construir y mostrar; en un sistema concurrente eso no se cumple). El ejemplo <code>strtok</code> de C guarda estado estático implícito entre llamadas (time dependency + no thread-safe); <code>StringTokenizer</code> es más limpio. Y para load balancing: el <strong>hungry consumer model</strong> reemplaza al scheduler central por N consumers independientes tomando de una cola central &mdash; si uno se atasca, los otros compensan; cada componente está temporalmente desacoplado.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Resolver un race condition metiendo un <code>synchronized</code> gigante alrededor de todo &mdash; aumenta contención y esconde el problema real (falta de aislamiento).</li>
+      <li>No poder nombrar las 4 condiciones de Coffman ni proponer el lock ordering para romper el circular wait.</li>
+      <li>Llamar a un método sincronizado desde otro método sincronizado (deadlock reentrante o dependencia sutil).</li>
+      <li>Descartar un test que falla "a veces" como glitch de hardware o rayo cósmico.</li>
+      <li>Creer que porque corre bien en tu máquina/OS, es correcto &mdash; el JVM ni siquiera garantiza preemptive threading.</li>
+      <li>Mezclar el código de concurrencia con la lógica de negocio (viola SRP; imposibilita testear el threading aislado).</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> aísla estado mutable, mantiene secciones críticas chicas, conoce los tres problemas clásicos y evita deadlock con orden de locks; usa colecciones thread-safe.</li>
+      <li><strong>Señal staff:</strong> aplica SRP separando el código de concurrencia en POJOs testeables; argumenta que "la mejor defensa contra un race condition es no compartir el dato" (copies/independencia); diseña para jiggle testing sabiendo que probar corrección es impráctico y solo se minimiza riesgo; conecta memoria compartida con temporal coupling y anticipa el shutdown grácil como fuente de deadlocks.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Tenés un contador <code>getNextId()</code> que hace <code>return ++lastIdUsed;</code> compartido entre threads. ¿Qué puede salir mal y cómo lo arreglás?"</p>
+    <p>El <code>++</code> no es atómico: es read-modify-write, y a nivel bytecode hay miles de intercalados posibles de dos threads sobre esa línea. El fallo es que ambos leen 42, ambos incrementan a 43, y <code>lastIdUsed</code> queda en 43 en vez de 44 &mdash; un ID duplicado. Arreglos por orden de preferencia: (1) <strong>no compartir</strong> &mdash; dar a cada thread su propio rango de IDs; (2) usar un tipo atómico (<code>AtomicLong.getAndIncrement()</code>) que hace la operación lock-free con CAS; (3) como último recurso, un <code>synchronized</code> mínimo alrededor solo de esa línea. Lo importante es mantener la sección crítica al mínimo y, si puedo, eliminar el estado compartido de raíz.</p>
+
+    <p class="q">2. "Explicá dining philosophers y cómo prevenís el deadlock."</p>
+    <p>N filósofos alrededor de una mesa, un fork entre cada par; cada uno necesita <em>dos</em> forks para comer. El deadlock ocurre si todos toman el fork izquierdo simultáneamente: cada uno tiene uno y espera para siempre el otro &mdash; se cumplen las 4 condiciones de Coffman, en particular el <strong>circular wait</strong>. La solución más limpia es imponer un <strong>orden total de adquisición</strong>: numero los forks y exijo que todos tomen siempre primero el de menor índice. Eso rompe el ciclo &mdash; el filósofo que necesitaría cerrar el círculo se queda esperando el fork de menor índice antes de tomar ninguno, así que no puede haber espera circular. Alternativas: un semáforo que permita a lo sumo N-1 filósofos sentados, o detección + rollback.</p>
+
+    <p class="q">3. "¿Cómo testeás código concurrente si los bugs aparecen 1 vez cada millón?"</p>
+    <p>Probar corrección es impráctico; el objetivo es minimizar riesgo aumentando la probabilidad de que un camino roto se ejecute. Primero separo el código thread-aware del thread-ignorant (POJOs) por SRP, y hago andar el no-threaded aislado. Luego hago el código <em>pluggable</em> y <em>tunable</em> para correrlo en muchas configuraciones, con más threads que cores, en varias plataformas. Y sobre todo <strong>instrumento con jiggle points</strong>: inserto llamadas que aleatoriamente hacen nothing/sleep/yield para forzar distintos orderings &mdash; si el test rompe, el jiggle no <em>causó</em> el bug, solo lo <em>reveló</em>. En producción, el jiggle no hace nada. Y nunca descarto un fallo espurio como one-off: lo trato como un candidato a threading.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: clean-code/chapters/14-chapter-13-concurrency.md &bull; the-pragmatic-programmer-from-journeyman-to-master/chapters/35-28-temporal-coupling.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 51 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l51">Lección 51: Concurrencia por paso de mensajes: actor model, CSP y dataflow</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Contrastar el modelo de <strong>paso de mensajes</strong> (actores/CSP) con la memoria compartida de la lección anterior. La idea rectora: si no compartís estado mutable, <strong>los race conditions desaparecen por diseño</strong> &mdash; no hay nada que dos threads puedan pisar. En vez de defenderte de la memoria compartida con locks, la eliminás.</p>
+  </div>
+
+  <h3>La tesis: "shared state is incorrect state"</h3>
+  <div class="key-concept">
+    Un estado compartido y mutable es una invitación permanente a race conditions: cualquier par de threads puede intercalar sus lecturas/escrituras de formas que violan invariantes. El paso de mensajes ataca la <em>causa raíz</em>: cada unidad de cómputo tiene estado <strong>privado</strong> y se comunica solo enviando mensajes inmutables. Sin memoria compartida, no hay sección crítica que proteger, no hay lock que olvidar, no hay deadlock por orden de locks.
+  </div>
+
+  <h3>Actor model (DDIA cap. 4 &mdash; Distributed actor frameworks)</h3>
+  <div class="key-concept">
+    <strong>El actor model es un modelo de concurrencia para un solo proceso.</strong> En vez de lidiar con threads (y sus race conditions, locking y deadlock), la lógica se encapsula en <strong>actores</strong>. Cada actor: (1) representa típicamente <em>una entidad o cliente</em>; (2) tiene <strong>estado local no compartido</strong> con ningún otro actor; (3) se comunica por <strong>mensajes asíncronos</strong>. Como cada actor procesa <strong>un mensaje a la vez</strong>, no necesita preocuparse por threads; el framework lo schedulea independientemente. La entrega de mensajes <em>no</em> está garantizada: en ciertos errores, los mensajes se pierden.
+  </div>
+  <p>El componente clave es el <strong>mailbox</strong>: una cola por actor donde llegan los mensajes. El actor procesa secuencialmente su mailbox, lo que serializa el acceso a su estado privado &mdash; de ahí la ausencia de locks.</p>
+
+  <table>
+    <tr><th>Framework</th><th>Encoding de mensajes</th><th>Rolling upgrade</th></tr>
+    <tr><td><strong>Akka</strong></td><td>Java serialization por defecto (sin compat)</td><td>Reemplazable por Protocol Buffers &rarr; habilita rolling upgrades</td></tr>
+    <tr><td><strong>Orleans</strong></td><td>Formato custom sin soporte de rolling upgrade por defecto</td><td>Requiere levantar cluster nuevo y migrar tráfico (o serialización custom)</td></tr>
+    <tr><td><strong>Erlang OTP</strong></td><td>Sorprendentemente difícil cambiar schemas de records</td><td>Posible pero requiere planeamiento cuidadoso; el maps datatype ayuda</td></tr>
+  </table>
+
+  <h3>Del proceso al nodo: distributed actor frameworks</h3>
+  <p>En un <strong>distributed actor framework</strong>, el mismo modelo de paso de mensajes se usa para escalar la app a <em>múltiples nodos</em>. Se usa el mismo mecanismo sin importar si emisor y receptor están en el mismo nodo o en nodos distintos: si están en nodos distintos, el mensaje se codifica a bytes, viaja por red y se decodifica del otro lado.</p>
+  <div class="key-concept">
+    <strong>Location transparency funciona mejor en el actor model que en RPC.</strong> ¿Por qué? Porque el actor model <em>ya asume</em> que los mensajes pueden perderse, incluso dentro de un solo proceso. Así que hay <em>menos mismatch fundamental</em> entre comunicación local y remota &mdash; la latencia de red es mayor, pero el modelo ya trataba la entrega como no confiable. Un framework de actores distribuido esencialmente integra un message broker + el modelo de actores en un solo framework.
+  </div>
+
+  <h3>CSP, goroutines/channels y blackboards</h3>
+  <table>
+    <tr><th>Modelo</th><th>Idea central</th><th>Encarnación</th></tr>
+    <tr><td><strong>Actor model</strong></td><td>Actores con mailbox; el estado vive en el actor, los mensajes se dirigen <em>a</em> un actor nombrado</td><td>Erlang, Akka, Orleans</td></tr>
+    <tr><td><strong>CSP (Communicating Sequential Processes)</strong></td><td>Procesos anónimos que se comunican por <strong>channels</strong> con nombre; el foco está en el <em>canal</em>, no en el proceso destino</td><td>Go: goroutines + channels ("no comuniques compartiendo memoria; compartí memoria comunicando")</td></tr>
+    <tr><td><strong>Blackboards / tuple space</strong></td><td>Un espacio compartido <em>anónimo</em> donde productores y consumidores intercambian datos sin conocerse; desacople total en espacio y tiempo</td><td>Linda (tuple space), JavaSpaces, T Spaces</td></tr>
+  </table>
+
+  <h3>Blackboards (Pragmatic cap. 30): desacople anónimo y asíncrono</h3>
+  <p>La metáfora de Pragmatic: detectives resolviendo un crimen escribiendo en una pizarra. Propiedades clave: <strong>ningún detective necesita conocer a los otros</strong> &mdash; miran la pizarra y agregan hallazgos; pueden entrar y salir; no hay restricción sobre qué se postea. Un blackboard system <strong>desacopla los objetos completamente</strong>, proveyendo un foro donde productores y consumidores de conocimiento intercambian datos <em>anónima y asincrónicamente</em>. Sistemas modernos (JavaSpaces, T Spaces) se basan en pares key/value popularizados por Linda como <em>tuple space</em>: podés guardar objetos activos y recuperarlos por matching parcial de campos.</p>
+  <div class="key-concept">
+    El ejemplo canónico de Pragmatic: procesar solicitudes de préstamo hipotecario. No hay garantía del orden de llegada de datos (un credit check tarda; el nombre llega ya); la recolección la hacen distintas personas/sistemas asíncronamente; ciertos datos dependen de otros. Un blackboard + un rules engine es elegante: <strong>el orden de llegada es irrelevante</strong> &mdash; cuando un hecho se postea, dispara las reglas apropiadas, cuyo output puede postear más hechos y disparar más reglas (feedback natural).
+  </div>
+
+  <h3>Back-pressure natural de las colas y shared-nothing</h3>
+  <p>Una ventaja estructural del paso de mensajes: la cola/mailbox provee <strong>back-pressure natural</strong>. Si un consumer se atrasa, su cola crece y el sistema puede aplicar flow control (rechazar, bloquear al productor, dropear) &mdash; es el mismo <em>hungry consumer model</em> de la lección 50, donde cada componente avanza a su propio ritmo y está temporalmente desacoplado. Al ser <strong>shared-nothing</strong>, escala horizontalmente: agregar consumers no requiere coordinar acceso a memoria.</p>
+
+  <h3>El trade-off central: locks/memoria compartida vs actores/colas</h3>
+  <table>
+    <tr><th>Dimensión</th><th>Memoria compartida + locks</th><th>Paso de mensajes (actores/CSP)</th></tr>
+    <tr><td>Race conditions</td><td>Hay que defenderse con locks; fácil olvidar uno</td><td>Eliminados por diseño (estado privado)</td></tr>
+    <tr><td>Latencia de comunicación</td><td>Mínima (acceso directo a memoria)</td><td>Overhead de copiar/encolar mensajes</td></tr>
+    <tr><td>Acoplamiento</td><td>Alto: los threads comparten estructura</td><td>Bajo: emisor no conoce al consumidor (broker) o al destino (blackboard)</td></tr>
+    <tr><td>Escalado a multi-nodo</td><td>No trivial: la memoria no se comparte entre máquinas</td><td>Natural: misma primitiva local y remota (location transparency)</td></tr>
+    <tr><td>Garantía de entrega</td><td>N/A (misma memoria)</td><td>Best-effort: los mensajes pueden perderse</td></tr>
+    <tr><td>Cuándo usar</td><td>Cómputo intensivo en memoria, baja latencia, un solo proceso, hot path</td><td>Muchas entidades independientes, tolerancia a fallos, escala horizontal, workflow asíncrono</td></tr>
+  </table>
+
+  <h3>Message brokers como dataflow asíncrono (DDIA cap. 4)</h3>
+  <p>El paso de mensajes también se materializa vía <strong>message brokers</strong> (RabbitMQ, ActiveMQ, NATS, Kafka). Un proceso envía a una <em>queue</em> o <em>topic</em> con nombre y el broker lo entrega a uno o más consumers. Ventajas sobre RPC directo: actúa como buffer si el receptor está caído/sobrecargado (mejora reliability), puede redelivery a un proceso que crasheó, evita que el emisor conozca IP/puerto del receptor (útil en cloud donde las VMs van y vienen), permite un mensaje a varios receptores, y <strong>desacopla lógicamente</strong> al emisor del receptor. La comunicación es típicamente <em>one-way</em> y asíncrona: el emisor no espera respuesta. Como el broker no impone data model, si el encoding es backward/forward compatible tenés máxima flexibilidad para cambiar publishers y consumers independientemente y desplegarlos en cualquier orden.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Creer que el actor model elimina <em>toda</em> la dificultad: sigue habiendo pérdida de mensajes, ordering entre actores, y compatibilidad de schema en rolling upgrades.</li>
+      <li>Asumir entrega garantizada &mdash; el actor model explícitamente permite perder mensajes.</li>
+      <li>Confundir actores (mensajes dirigidos a un actor nombrado) con CSP (mensajes por un channel nombrado, procesos anónimos).</li>
+      <li>Vender actores como "siempre mejor" &mdash; en un hot path de baja latencia con mucho estado, la memoria compartida gana.</li>
+      <li>Ignorar que un mailbox sin límite es un memory leak esperando; se necesita back-pressure/bounded queue.</li>
+      <li>Olvidar que si un consumer republica a otro topic, hay que preservar campos desconocidos para no romper compatibilidad.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> explica que aislar estado en actores elimina race conditions por diseño; conoce mailbox, asincronía y shared-nothing; menciona Erlang/Akka/Go.</li>
+      <li><strong>Señal staff:</strong> articula <em>por qué</em> location transparency funciona mejor en actores que en RPC (el modelo ya asume pérdida de mensajes, hay menos mismatch local/remoto); ubica el trade-off exacto (baja latencia + hot path &rarr; memoria compartida; muchas entidades + escala + fault tolerance &rarr; actores/colas); relaciona blackboards/tuple space con el desacople anónimo; y anticipa el problema de compatibilidad de schema en rolling upgrades de sistemas de actores.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Cómo elimina el actor model los race conditions sin usar locks?"</p>
+    <p>Atacando la causa raíz en vez del síntoma. Un race condition necesita <em>estado compartido mutable</em>: dos threads pisándose. En el actor model cada actor tiene estado <strong>estrictamente privado</strong>, no compartido con nadie, y se comunica solo por mensajes asíncronos que aterrizan en su <strong>mailbox</strong>. Como el actor procesa <em>un mensaje a la vez</em>, el acceso a su estado queda serializado por construcción &mdash; no hay dos ejecuciones concurrentes tocando el mismo dato, así que no hay sección crítica que proteger, ni lock que olvidar, ni deadlock por orden de locks. El costo es que la entrega de mensajes es best-effort (se pueden perder) y aparece overhead de encolar/copiar.</p>
+
+    <p class="q">2. "¿Cuándo elegirías memoria compartida con locks en vez de actores/colas?"</p>
+    <p>Cuando la latencia de comunicación domina y el estado es grande y muy accedido &mdash; un hot path de cómputo intensivo en un solo proceso, donde copiar mensajes o encolar sería prohibitivo comparado con un acceso directo a memoria protegido por un lock corto. También cuando la lógica es intrínsecamente de memoria compartida (algoritmos numéricos sobre una matriz grande). Elijo actores/colas cuando hay muchas entidades independientes (un actor por sesión/cliente), cuando necesito tolerancia a fallos y escala horizontal (misma primitiva local y remota), o cuando el flujo es asíncrono y el orden de llegada es irrelevante (workflow tipo blackboard). Es el trade-off latencia/acoplamiento vs escalabilidad/seguridad.</p>
+
+    <p class="q">3. "¿Por qué se dice que location transparency funciona mejor en actores que en RPC?"</p>
+    <p>Porque RPC intenta hacer que una llamada remota se <em>parezca</em> a una local, pero esconde un mismatch fundamental: la local no falla ni se demora arbitrariamente, la remota sí. En el actor model, en cambio, el modelo <strong>ya asume desde el vamos que los mensajes pueden perderse</strong>, incluso dentro de un mismo proceso. Entonces, cuando el actor pasa a estar en otro nodo, no cambia la semántica &mdash; solo sube la latencia. Hay menos discrepancia entre comunicación local y remota, así que mover un actor de nodo es transparente. Un distributed actor framework aprovecha esto integrando un message broker con el modelo de actores: codifica el mensaje a bytes solo cuando cruza la red. La contracara es que en rolling upgrades hay que cuidar la compatibilidad forward/backward del encoding, porque nodos con versiones distintas se mandan mensajes.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: designing-data-intensive-applications-the-big-ideas-behind-r/chapters/06-4-encoding-and-evolution.md (Distributed actor frameworks / message-passing dataflow) &bull; the-pragmatic-programmer-from-journeyman-to-master/chapters/37-30-blackboards.md &bull; the-pragmatic-programmer-from-journeyman-to-master/chapters/35-28-temporal-coupling.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 52 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l52">Lección 52: Falacias del cómputo distribuido, modelo de fallas y server design</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Razonar sobre las <strong>falacias del cómputo distribuido</strong> y clasificar tipos de falla para diseñar servicios <strong>stateless</strong> resilientes. Es la lección que convierte el "todo puede fallar" de la lección 49 en un vocabulario preciso de <em>partial failure</em> y un catálogo de errores de diseño que aparecen una y otra vez.</p>
+  </div>
+
+  <h3>Partial failure: la característica que define lo distribuido (DDIA cap. 8)</h3>
+  <div class="key-concept">
+    En una sola máquina el software es <strong>determinístico</strong>: la misma operación da el mismo resultado, y ante un fault interno la máquina prefiere <em>crashear completamente</em> antes que devolver un resultado incorrecto. En un sistema distribuido no hay ese lujo: puede haber partes rotas de forma impredecible mientras otras funcionan &mdash; eso es <strong>partial failure</strong>, y es <strong>no determinístico</strong>. Peor: por la variabilidad de la red, a veces <em>ni siquiera sabés si tu operación tuvo éxito o no</em>.
+  </div>
+  <p>Contraste de filosofías: un <strong>supercomputador (HPC)</strong> trata el partial failure escalándolo a total failure &mdash; checkpoint + si un nodo falla, se para todo el cluster y se reinicia desde el checkpoint (es más parecido a una sola máquina). Un <strong>sistema de internet</strong> debe estar online con baja latencia siempre; usa commodity hardware con mayor tasa de fallo, así que construye <strong>tolerancia a fallos en el software</strong>: un sistema confiable a partir de componentes no confiables.</p>
+
+  <h3>Las 8 falacias de Deutsch (Fundamentals of Software Architecture, cap. 9)</h3>
+  <table>
+    <tr><th>#</th><th>Falacia</th><th>Realidad / consecuencia de diseño</th></tr>
+    <tr><td>1</td><td>The network is reliable</td><td>No lo es. Por eso existen timeouts y circuit breakers. Cuanto más depende del network (microservices), más potencial de falla.</td></tr>
+    <tr><td>2</td><td>Latency is zero</td><td><code>t_remote</code> (ms) &gt;&gt; <code>t_local</code> (ns/&mu;s). Encadenar 10 llamadas a 100 ms = +1000 ms. Hay que conocer la latencia <em>p95-p99</em>, no solo la media (la "long tail" mata performance).</td></tr>
+    <tr><td>3</td><td>Bandwidth is infinite</td><td>No lo es. Genera <strong>stamp coupling</strong>: Service B devuelve 45 atributos (500 KB) cuando A solo necesita el nombre (200 bytes); &times;2000 req/seg = 1 GBps desperdiciado. Se resuelve transmitiendo solo lo necesario (field selectors, GraphQL, private endpoints).</td></tr>
+    <tr><td>4</td><td>The network is secure</td><td>Cada endpoint debe asegurarse. La superficie de ataque crece por magnitudes de monolito a distribuido.</td></tr>
+    <tr><td>5</td><td>Topology never changes</td><td>Cambia siempre. Un upgrade "menor" de red invalida las suposiciones de latencia y dispara timeouts.</td></tr>
+    <tr><td>6</td><td>There is only one administrator</td><td>Hay decenas. Enorme coordinación necesaria.</td></tr>
+    <tr><td>7</td><td>Transport cost is zero</td><td>No es latencia: es el costo <em>monetario</em> real (hardware, gateways, firewalls, proxies). Distribuido cuesta mucho más.</td></tr>
+    <tr><td>8</td><td>The network is homogeneous</td><td>No lo es (multi-vendor). No todo interopera perfecto; se pierden paquetes.</td></tr>
+  </table>
+  <div class="key-concept">
+    <strong>Las falacias extendidas de Richards &amp; Ford (señal staff):</strong> <strong>#9 Versioning is easy</strong> (versionar contratos trae host de trade-offs: por servicio o por sistema, cuántas versiones sostener, cómo deprecar). <strong>#10 Compensating updates always work</strong> (¿qué pasa si la compensación <em>también</em> falla? hay que diseñar el recovery del doble fallo). <strong>#11 Observability is optional</strong> (en distribuido es <em>crítica</em>: hay muchos modos de falla imposibles de debuggear sin logs de interacción completos).
+  </div>
+
+  <h3>Clasificación de fallas (Tanenbaum, Ch8 Fault Tolerance)</h3>
+  <table>
+    <tr><th>Tipo de falla</th><th>Qué hace el componente</th></tr>
+    <tr><td><strong>Crash failure</strong></td><td>Se detiene, pero funcionaba bien hasta detenerse (fail-stop si se detecta).</td></tr>
+    <tr><td><strong>Omission failure</strong></td><td>No responde a un request (receive omission: no recibe; send omission: no envía).</td></tr>
+    <tr><td><strong>Timing failure</strong></td><td>Responde fuera del intervalo de tiempo especificado (muy tarde o muy temprano).</td></tr>
+    <tr><td><strong>Response failure</strong></td><td>Respuesta incorrecta: valor equivocado (value failure) o desviación del flujo de control (state-transition failure).</td></tr>
+    <tr><td><strong>Byzantine / arbitrary failure</strong></td><td>Lo peor: produce respuestas arbitrarias en momentos arbitrarios, posiblemente maliciosas. Puede "mentir".</td></tr>
+  </table>
+  <p>Modelos derivados: <strong>fail-stop</strong> (crashea y se puede detectar con certeza), <strong>fail-silent</strong> (crashea silenciosamente &mdash; no se distingue de lento), <strong>fail-safe</strong> (los faults arbitrarios son benignos/detectables).</p>
+
+  <h3>Procesos y threads: server design (Tanenbaum, Ch3 Processes)</h3>
+  <ul>
+    <li><strong>Threads user-level vs kernel-level:</strong> los user-level son baratos de crear/switchear pero un blocking syscall bloquea todo el proceso; los kernel-level permiten que otros threads sigan pero cada operación cuesta un syscall. Los modelos híbridos (LWP) combinan ambos.</li>
+    <li><strong>Multithreaded client:</strong> oculta latencia de red haciendo múltiples requests en paralelo (ej: un browser trayendo recursos concurrentemente).</li>
+    <li><strong>Multithreaded server (dispatcher/worker):</strong> un thread dispatcher acepta conexiones y las reparte a worker threads &mdash; permite bloquear en I/O sin frenar el server. Es la arquitectura estándar.</li>
+    <li><strong>Finite-state-machine server:</strong> un solo thread event-driven que nunca bloquea; mantiene el estado de cada request explícitamente y multiplexa I/O no bloqueante. Alto throughput, difícil de programar.</li>
+    <li><strong>Iterative vs concurrent server:</strong> el iterativo atiende un request a la vez (simple, no escala); el concurrent atiende varios (fork/thread/FSM).</li>
+  </ul>
+
+  <h3>El eje de diseño clave: stateless / soft-state / stateful</h3>
+  <table>
+    <tr><th>Tipo</th><th>Qué guarda</th><th>Implicancia</th></tr>
+    <tr><td><strong>Stateless</strong></td><td>Nada del cliente entre requests</td><td>Cualquier réplica atiende cualquier request; failover trivial; escala horizontal directo. <em>El objetivo por defecto.</em></td></tr>
+    <tr><td><strong>Soft-state</strong></td><td>Estado que expira si no se refresca</td><td>Ej: caches, session con TTL. Tolerante a pérdida: se regenera.</td></tr>
+    <tr><td><strong>Stateful</strong></td><td>Estado durable y crítico del cliente</td><td>Failover complejo; el estado debe replicarse/migrar. La complejidad de lo distribuido vive acá.</td></tr>
+  </table>
+  <div class="key-concept">
+    <strong>La receta de resiliencia:</strong> empujá el estado fuera de los servicios de cómputo &mdash; hacelos <strong>stateless</strong> &mdash; y concentrá el estado durable en data systems dedicados (DBs, brokers). Así el failover de un nodo de cómputo es reemplazarlo; toda la dificultad (replicación, consistencia, consenso) queda acotada a la capa de datos, que es donde el resto de esta fase pone el foco.
+  </div>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Asumir la red confiable (o la latencia cero) al bosquejar microservices &mdash; encadenar servicios sin sumar latencias.</li>
+      <li>Devolver el objeto completo en cada llamada inter-servicio (stamp coupling) desperdiciando bandwidth.</li>
+      <li>Tratar el timeout como prueba de que el nodo remoto está muerto (no distingue lento de caído &mdash; lección 53).</li>
+      <li>Diseñar servicios de cómputo stateful "porque es más simple", complicando el failover y el escalado.</li>
+      <li>Ignorar observabilidad en distribuido (falacia #11): sin logs de interacción, los fallos son indebuggeables.</li>
+      <li>Confundir transport cost (dinero) con latency (tiempo) &mdash; son falacias distintas (#2 vs #7).</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> nombra las 8 falacias y las aplica al bosquejar un sistema; clasifica fallas (crash/omission/timing/response); prefiere servicios stateless y explica por qué el failover es trivial.</li>
+      <li><strong>Señal staff:</strong> agrega las falacias extendidas (versioning, compensating updates, observability); razona el stamp coupling con números; distingue fail-stop/fail-silent y por qué el fail-silent es el caso difícil; elige la arquitectura de server (dispatcher/worker vs FSM) según el perfil de I/O; y articula la estrategia de empujar el estado a la capa de datos para acotar la complejidad distribuida.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Estás migrando un monolito a microservices. ¿Qué falacias del cómputo distribuido te preocupan más y por qué?"</p>
+    <p>Las que rompen suposiciones que en el monolito eran gratis. <strong>Latency is zero</strong>: lo que era una llamada a método en nanosegundos ahora es un round-trip de milisegundos; si encadeno 10 servicios a 100 ms sumo un segundo, y lo que mata es la <em>long tail</em> (p99), no la media. <strong>The network is reliable</strong>: necesito timeouts y circuit breakers en cada llamada. <strong>Bandwidth is infinite</strong>: cuido el <em>stamp coupling</em> &mdash; que un servicio no me devuelva 500 KB cuando necesito 200 bytes, porque a miles de req/seg eso satura el link. Y de las extendidas, <strong>observability</strong>: sin tracing distribuido, un fallo intermitente entre servicios es indebuggeable. También <strong>versioning</strong> y <strong>compensating updates</strong>, porque las transacciones cross-service ahora son sagas que pueden fallar en la compensación.</p>
+
+    <p class="q">2. "Un servicio no responde. ¿Está caído?"</p>
+    <p>No lo sé, y ese es justamente el punto. Un timeout es un <strong>omission failure</strong> observado, pero no distingue crash de lentitud: el request pudo perderse, el nodo pudo crashear, el nodo pudo estar en una pausa de GC, o la <em>respuesta</em> pudo perderse tras procesar el request. Es <strong>partial failure</strong> no determinístico. Por eso no trato el timeout como certeza de muerte: uso reintentos idempotentes, y si necesito declarar el nodo muerto lo hago por <em>quorum</em> (la verdad la define la mayoría), no por la opinión de un solo observador. Y diseño el servicio como <strong>stateless</strong> para que, si me equivoco y el nodo revive, no haya estado corrupto &mdash; cualquier réplica es intercambiable.</p>
+
+    <p class="q">3. "¿Por qué insistís en servicios stateless?"</p>
+    <p>Porque acota la complejidad distribuida a un solo lugar. Un servicio stateless no guarda nada del cliente entre requests, así que cualquier réplica atiende cualquier request: el failover es tirar la instancia mala y pedir otra, y el escalado horizontal es agregar nodos sin coordinar. Toda la parte difícil &mdash; replicación, consistencia, consenso, orden &mdash; queda concentrada en la <strong>capa de datos</strong> (DBs, brokers), que está diseñada para eso. Si además tengo estado de sesión, lo hago <em>soft-state</em> con TTL para que se regenere si se pierde. El anti-patrón es meter estado durable en el servicio de cómputo: convierte cada deploy y cada fallo de nodo en un problema de migración de datos.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: fundamentals-of-software-architecture/chapters/12-9-foundations.md (fallacies of distributed computing) &bull; designing-data-intensive-applications-the-big-ideas-behind-r/chapters/11-8-the-trouble-with-distributed-systems.md &bull; distributed-systems-principles-and-paradigms/chapters (Ch3 Processes, Ch8 Fault Tolerance)</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 53 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l53">Lección 53: Redes y relojes no confiables</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Explicar por qué <strong>no se puede confiar en timestamps de wall-clock para ordenar escrituras distribuidas</strong>. Es la lección que desmonta la intuición más peligrosa de un ingeniero de una sola máquina: que "el tiempo" es un orden total confiable y compartido.</p>
+  </div>
+
+  <h3>Redes asíncronas: el timeout no distingue crash de lento (DDIA cap. 8)</h3>
+  <div class="key-concept">
+    Internet y las redes de datacenter (Ethernet) son <strong>asynchronous packet networks</strong>: sin garantía de cuándo llegará un paquete, ni de que llegue. Si mandás un request y no recibís respuesta, es <em>imposible</em> distinguir: (a) se perdió el request, (b) el nodo remoto está caído, (c) se perdió la respuesta, (d) el nodo está en pausa (GC) y responderá tarde. La única herramienta es el <strong>timeout</strong> &mdash; pero al vencer, seguís sin saber si el nodo procesó tu request o no.
+  </div>
+  <p>Los network faults son sorprendentemente comunes: un estudio halló ~12 faults/mes en un datacenter mediano. Agregar redundancia no ayuda tanto como se cree porque no protege contra error humano (switches mal configurados).</p>
+
+  <h3>Por qué el timeout no tiene valor "correcto": congestión y queueing</h3>
+  <table>
+    <tr><th>Fuente de delay variable</th><th>Mecanismo</th></tr>
+    <tr><td>Congestión de red</td><td>Varios nodos envían al mismo destino &rarr; el switch encola; si la cola se llena, dropea &rarr; retransmisión.</td></tr>
+    <tr><td>Queueing en el destino</td><td>Si todos los cores están ocupados, el OS encola el request entrante por tiempo arbitrario.</td></tr>
+    <tr><td>Pausas de VM</td><td>Una VM se pausa decenas de ms mientras otra usa el core (steal time); los datos entrantes se bufferean.</td></tr>
+    <tr><td>TCP flow control</td><td>Back-pressure: el emisor limita su tasa &rarr; queueing en el emisor antes de entrar a la red.</td></tr>
+  </table>
+  <div class="key-concept">
+    <strong>TCP vs UDP.</strong> TCP oculta pérdida, duplicación y reordenamiento (retransmite), pero <em>no puede eliminar los delays</em> &mdash; de hecho los agrega (esperar el timeout + retransmitir). <strong>UDP</strong> no hace flow control ni retransmite: bueno cuando el dato demorado <em>no vale nada</em> (VoIP, videoconferencia &mdash; retransmitir un paquete de audio que ya pasó no sirve; se rellena con silencio). Los timeouts no tienen valor "correcto": se determinan experimentalmente, o mejor con un <strong>Phi Accrual failure detector</strong> (Akka, Cassandra) que mide continuamente el RTT y su jitter y ajusta.
+  </div>
+
+  <h3>Los dos relojes: time-of-day vs monotonic</h3>
+  <table>
+    <tr><th></th><th>Time-of-day clock (wall-clock)</th><th>Monotonic clock</th></tr>
+    <tr><td>Qué mide</td><td>Fecha/hora del calendario (segundos desde epoch)</td><td>Solo una duración; su valor absoluto no tiene sentido</td></tr>
+    <tr><td>API</td><td><code>clock_gettime(CLOCK_REALTIME)</code>, <code>System.currentTimeMillis()</code></td><td><code>clock_gettime(CLOCK_MONOTONIC)</code>, <code>System.nanoTime()</code></td></tr>
+    <tr><td>Sincroniza con NTP</td><td>Sí &mdash; y por eso puede <strong>saltar hacia atrás</strong> si se adelanta demasiado</td><td>No salta; NTP a lo sumo lo <em>slewea</em> (&plusmn;0.05%)</td></tr>
+    <tr><td>Uso correcto</td><td>Puntos en el tiempo (cuándo se publicó algo)</td><td>Medir intervalos: <strong>timeouts, response times</strong></td></tr>
+    <tr><td>Trampa</td><td>Inservible para medir tiempo transcurrido (saltos, leap seconds)</td><td>No comparable entre máquinas distintas</td></tr>
+  </table>
+
+  <h3>Los límites de NTP: drift, offset y confidence interval</h3>
+  <ul>
+    <li><strong>Drift:</strong> el quartz no es preciso. Google asume 200 ppm &rarr; 6 ms de drift si resincroniza cada 30 s, o 17 s de drift si sincroniza una vez al día.</li>
+    <li><strong>Precisión limitada por la red:</strong> el error mínimo de NTP por internet es ~35 ms; con congestión salta a &gt;1 s.</li>
+    <li><strong>Fallos silenciosos:</strong> un reloj mal sincronizado no crashea &mdash; sigue "funcionando" mientras deriva de la realidad, produciendo pérdida de datos silenciosa y sutil, no un crash dramático.</li>
+    <li><strong>Confidence interval:</strong> un timestamp no es un punto sino un <em>rango</em>. Si solo sabés el tiempo &plusmn;100 ms, los dígitos de microsegundo son basura. Casi ningún sistema expone esta incertidumbre &mdash; excepción: <strong>Google TrueTime</strong> devuelve <code>[earliest, latest]</code>.</li>
+  </ul>
+
+  <h3>El pecado capital: LWW y pérdida de datos por clock skew</h3>
+  <div class="key-concept">
+    <strong>Last Write Wins (LWW)</strong> resuelve conflictos quedándose con el timestamp mayor. Pero como muestra la Figure 8-3 de DDIA: con multi-leader, el write <code>x=1</code> puede recibir timestamp 42.004 y el write <em>causalmente posterior</em> <code>x=2</code> recibir 42.003 (skew &lt; 3 ms). El nodo receptor concluye erróneamente que <code>x=1</code> es más reciente y <strong>descarta silenciosamente el increment</strong> de <code>x=2</code>. Consecuencias: (1) escrituras que desaparecen misteriosamente sin error; (2) LWW no distingue writes secuenciales de writes genuinamente concurrentes &mdash; para eso hacen falta <strong>version vectors</strong>; (3) dos nodos pueden generar el mismo timestamp con resolución de ms.
+  </div>
+  <p>La conclusión: para ordenar eventos usá <strong>logical clocks</strong> (contadores incrementales, lección 59), que capturan orden relativo sin depender del quartz. Los físicos (time-of-day y monotonic) miden tiempo real; los lógicos miden solo "quién pasó antes".</p>
+
+  <h3>Process pauses rompen leases (el puente a la lección 62)</h3>
+  <p>Un líder mantiene un <strong>lease</strong> (lock con timeout) para saber que sigue siendo líder. El código asume que pasa poco tiempo entre chequear <code>lease.isValid()</code> y <code>process(request)</code>. Pero una <strong>pausa de proceso</strong> arbitraria rompe todo: un GC stop-the-world puede durar <em>minutos</em>; una VM puede suspenderse; el disco/paging puede bloquear el thread. Durante la pausa, el lease expira, otro nodo toma el liderazgo, y el thread pausado revive <em>creyendo que sigue siendo líder</em> &mdash; y corrompe datos. No podés asumir nada sobre timing. (La solución son fencing tokens, lección 62.)</p>
+
+  <h3>Sincronización de relojes (Tanenbaum, Ch6): GPS, Berkeley, RBS, TrueTime</h3>
+  <ul>
+    <li><strong>GPS / atomic clocks:</strong> fuente externa precisa; TrueTime de Spanner pone un receptor GPS o reloj atómico en cada datacenter &rarr; sincroniza a ~7 ms y <em>expone</em> el confidence interval.</li>
+    <li><strong>Cristian's / NTP:</strong> el cliente consulta un time server y corrige por el RTT/2.</li>
+    <li><strong>Berkeley algorithm:</strong> no hay fuente externa; un master promedia los relojes de todos y les dice cuánto ajustar (para <em>acordar</em> una hora, no para ser exactos).</li>
+    <li><strong>RBS (Reference Broadcast Synchronization):</strong> para redes wireless; se sincronizan <em>receptores</em> entre sí comparando la llegada de un broadcast, eliminando la incertidumbre del lado del emisor.</li>
+  </ul>
+  <p><strong>TrueTime/Spanner</strong> convierte la incertidumbre en corrección: para garantizar que los timestamps reflejen causalidad, Spanner <em>espera deliberadamente</em> la longitud del confidence interval antes de commitear, de modo que los intervalos de dos transacciones no se solapen.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Usar <code>System.currentTimeMillis()</code> (time-of-day) para medir un timeout o response time &mdash; puede saltar hacia atrás. Va monotonic.</li>
+      <li>Ordenar escrituras distribuidas por wall-clock timestamp y usar LWW sin entender que se pierden datos silenciosamente.</li>
+      <li>Tratar un timestamp como un punto exacto en vez de un rango con confidence interval.</li>
+      <li>Creer que "con NTP bien configurado" el skew desaparece &mdash; la precisión está acotada por el RTT de la red.</li>
+      <li>Asumir que un lease basado en reloj es seguro sin considerar pausas de GC/VM que lo invalidan.</li>
+      <li>No distinguir logical clocks (orden causal) de physical clocks (tiempo real).</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> usa monotonic para duraciones y time-of-day solo para puntos; sabe que un timeout no distingue crash de lento; conoce los límites de NTP.</li>
+      <li><strong>Señal staff:</strong> explica el fallo de LWW con skew (datos perdidos silenciosamente) y por qué hacen falta version vectors o logical clocks; conoce el confidence interval y TrueTime (espera del intervalo para preservar causalidad); conecta process pauses con la invalidación de leases y anticipa fencing tokens; distingue Berkeley (acordar) de GPS (exactitud).</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Dos clientes escriben la misma key en una DB multi-leader. ¿Podés usar el timestamp para saber cuál gana?"</p>
+    <p>No de forma confiable, y ese es un error clásico. Con <strong>Last Write Wins</strong> me quedo con el timestamp mayor, pero los relojes de los nodos difieren por clock skew. El caso canónico de Kleppmann: el write <code>x=1</code> se tagea 42.004 en un nodo y el write <em>causalmente posterior</em> <code>x=2</code> se tagea 42.003 en otro nodo con el reloj apenas atrasado &mdash; skew de milisegundos. El nodo receptor concluye que <code>x=1</code> es "más reciente" y <strong>descarta el <code>x=2</code> silenciosamente, sin ningún error</strong>. Además LWW no distingue writes secuenciales de concurrentes. La solución correcta es rastrear causalidad con <strong>version vectors</strong>, o usar <strong>logical clocks</strong> (Lamport) para ordenar &mdash; el wall-clock mide tiempo real, no orden causal.</p>
+
+    <p class="q">2. "¿Cuándo usás <code>System.currentTimeMillis()</code> y cuándo <code>System.nanoTime()</code>?"</p>
+    <p><code>currentTimeMillis()</code> es un <strong>time-of-day clock</strong>: da fecha/hora del calendario, se sincroniza con NTP y por eso <em>puede saltar hacia atrás</em> si el reloj se adelantó. Lo uso solo para <em>puntos en el tiempo</em>: cuándo se creó un registro, un timestamp de log. <code>nanoTime()</code> es un <strong>monotonic clock</strong>: garantizado a no retroceder (NTP a lo sumo lo slewea), su valor absoluto no significa nada pero la diferencia entre dos lecturas es una duración confiable. Lo uso para <em>medir intervalos</em>: timeouts, response times, benchmarks. El bug clásico es medir un timeout con time-of-day: si NTP resetea el reloj hacia atrás en medio de la medición, obtenés una duración negativa o gigante.</p>
+
+    <p class="q">3. "¿Cómo hace Spanner para usar timestamps físicos y aun así ordenar transacciones correctamente?"</p>
+    <p>Con <strong>TrueTime</strong>, que en vez de esconder la incertidumbre del reloj la <em>expone</em>: cada lectura devuelve un intervalo <code>[earliest, latest]</code> en vez de un punto, calculado a partir del drift esperado desde la última sincronización. Google despliega receptores GPS y relojes atómicos en cada datacenter para achicar ese intervalo a ~7 ms. Para garantizar que los timestamps reflejen causalidad, Spanner aplica <strong>commit wait</strong>: al commitear una transacción read-write, <em>espera deliberadamente</em> la longitud del confidence interval antes de liberar el commit. Así se asegura de que cualquier transacción que pueda leer ese dato tenga un intervalo que <em>no se solapa</em> con el suyo &mdash; si dos intervalos no se solapan, hay certeza de cuál ocurrió antes. Convierte la incertidumbre del reloj en una espera acotada, que es el precio de tener orden global con relojes físicos.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: designing-data-intensive-applications-the-big-ideas-behind-r/chapters/11-8-the-trouble-with-distributed-systems.md (Unreliable Networks / Unreliable Clocks / Process Pauses) &bull; distributed-systems-principles-and-paradigms/chapters (Ch6 Synchronization)</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 54 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l54">Lección 54: Replicación</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Diseñar replicación eligiendo <strong>topología</strong> y <strong>resolución de conflictos</strong>, sabiendo por qué <code>w+r&gt;n</code> <em>no</em> garantiza linealizabilidad. Se replica por tres motivos: baja latencia (datos cerca del usuario), tolerancia a fallos (seguir si un nodo cae) y throughput de lectura (escalar reads).</p>
+  </div>
+
+  <h3>Single-leader (master-slave) &mdash; DDIA cap. 5</h3>
+  <div class="key-concept">
+    Un nodo es <strong>leader</strong>: acepta todas las escrituras. Los <strong>followers</strong> reciben el <em>replication log</em> y lo aplican en el mismo orden. Las lecturas pueden ir a cualquier réplica. Es el modelo de Postgres, MySQL, MongoDB, Kafka.
+  </div>
+  <table>
+    <tr><th>Modo</th><th>Cuándo confirma el write</th><th>Trade-off</th></tr>
+    <tr><td><strong>Síncrono</strong></td><td>Tras confirmar en el follower</td><td>El follower está garantizado up-to-date, pero si cae, el write se bloquea. Impráctico para <em>todos</em> los followers.</td></tr>
+    <tr><td><strong>Semi-síncrono</strong></td><td>Tras confirmar en <em>un</em> follower síncrono</td><td>El patrón usual: un follower síncrono garantiza durabilidad; el resto asíncronos.</td></tr>
+    <tr><td><strong>Asíncrono</strong></td><td>Ni bien el leader lo escribe</td><td>Máximo throughput, pero un failover puede <strong>perder writes</strong> no replicados.</td></tr>
+  </table>
+  <p><strong>Failover</strong> (promover un follower a leader) es peligroso: si el viejo leader vuelve creyéndose líder &rarr; <strong>split brain</strong> (dos líderes aceptando writes, datos divergen). Y con replicación asíncrona el nuevo líder puede haber perdido los últimos writes del viejo.</p>
+  <p><strong>Implementación del replication log:</strong> <em>statement-based</em> (envía el SQL &mdash; frágil con <code>NOW()</code>/random/side-effects), <em>WAL shipping</em> (bytes del write-ahead log &mdash; atado al storage engine, dificulta upgrades), <em>logical (row-based)</em> (cambios a nivel fila &mdash; desacoplado del engine, permite CDC), <em>trigger-based</em> (flexible pero con overhead y más bugs).</p>
+
+  <h3>Anomalías de replication lag (read-after-write consistency)</h3>
+  <div class="key-concept">
+    Con followers asíncronos aparece <strong>eventual consistency</strong> y tres anomalías que hay que nombrar con precisión:
+    <ul>
+      <li><strong>Read-your-writes (read-after-write):</strong> un usuario que escribe debe ver <em>su propia</em> escritura al releer. Se garantiza leyendo del leader lo que el usuario pudo haber modificado, o rastreando el timestamp del último write.</li>
+      <li><strong>Monotonic reads:</strong> si un usuario hace varias lecturas, no debe ver el tiempo "ir hacia atrás" (leer un valor nuevo y luego uno viejo por pegar a un follower más atrasado). Se logra haciendo que cada usuario lea siempre de la misma réplica.</li>
+      <li><strong>Consistent prefix reads:</strong> si una secuencia de writes ocurre en cierto orden, quien las lee las ve en ese orden &mdash; nunca la respuesta antes que la pregunta. Se viola en DBs particionadas sin orden global.</li>
+    </ul>
+  </div>
+
+  <h3>Multi-leader (multi-master)</h3>
+  <p>Varios leaders aceptan writes y se replican entre sí asincrónicamente. Casos de uso: <strong>multi-datacenter</strong> (un leader por DC &rarr; tolera partición entre DCs, mejor latencia de escritura), clientes con operación offline (calendario en el móvil), edición colaborativa. El precio: <strong>conflictos de escritura</strong> concurrentes sobre el mismo dato.</p>
+  <table>
+    <tr><th>Resolución de conflictos</th><th>Mecanismo</th></tr>
+    <tr><td><strong>LWW</strong></td><td>Timestamp mayor gana &mdash; simple pero pierde datos (ver lección 53)</td></tr>
+    <tr><td><strong>CRDTs</strong> (Conflict-free Replicated Data Types)</td><td>Estructuras que <em>mergean automáticamente</em> sin conflicto (counters, sets); convergencia garantizada</td></tr>
+    <tr><td><strong>OT</strong> (Operational Transformation)</td><td>Transforma operaciones concurrentes para aplicarlas en cualquier orden (Google Docs)</td></tr>
+    <tr><td>Custom / registro de conflicto</td><td>Guardar ambas versiones y resolver en app o pedir al usuario</td></tr>
+  </table>
+  <p><strong>Topologías:</strong> <em>all-to-all</em> (cada leader a todos &mdash; robusta pero puede violar causalidad por delays distintos), <em>circular</em> y <em>star</em> (un solo punto de falla; un nodo caído interrumpe la propagación).</p>
+
+  <h3>Leaderless (Dynamo-style): quorums</h3>
+  <div class="key-concept">
+    Sin leader: el cliente (o un coordinator) escribe a <em>todas</em> las réplicas y lee de <em>varias</em>. Con <strong>n</strong> réplicas, <strong>w</strong> confirmaciones de escritura y <strong>r</strong> de lectura, si <strong>w + r &gt; n</strong> entonces todo quorum de lectura solapa con todo quorum de escritura &rarr; al menos una réplica leída tiene el valor más nuevo. Es el modelo de DynamoDB, Cassandra, Riak, Voldemort.
+  </div>
+  <ul>
+    <li><strong>Read repair:</strong> al leer, si una réplica devuelve valor viejo, el cliente le reescribe el nuevo.</li>
+    <li><strong>Anti-entropy:</strong> proceso de fondo que compara réplicas y copia diferencias (Merkle trees).</li>
+    <li><strong>Sloppy quorum + hinted handoff:</strong> durante una partición, escribir en réplicas "sustitutas" fuera del conjunto home y entregar (handoff) cuando se restablezca. Mejora disponibilidad de escritura pero <strong>arruina la garantía del quorum</strong> (una lectura de r nodos puede no ver el write que fue a sustitutos).</li>
+    <li><strong>Version vectors:</strong> detectan escrituras concurrentes (un contador por réplica) para no perder datos con LWW.</li>
+  </ul>
+  <div class="warning">
+    <strong>Por qué <code>w+r&gt;n</code> NO da linealizabilidad:</strong> con delays variables puede haber race conditions. Aunque el quorum se cumpla, un lector A que empieza <em>después</em> de que otro lector completó puede ver el valor viejo mientras el otro vio el nuevo (Figure 9-6 de DDIA). Además LWW basado en wall-clock, sloppy quorums, y escrituras concurrentes rompen cualquier ilusión de "strong consistency". El quorum da alta probabilidad de leer datos recientes, <em>no</em> una garantía de recency (eso es linealizabilidad, lección 59).
+  </div>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Afirmar que quorum <code>w+r&gt;n</code> = strong consistency / linealizabilidad. Falso (race conditions, LWW, sloppy quorum).</li>
+      <li>Elegir replicación síncrona a <em>todos</em> los followers &mdash; un follower caído bloquea todas las escrituras.</li>
+      <li>Ignorar el split brain al diseñar failover de single-leader.</li>
+      <li>Usar statement-based replication con funciones no determinísticas (<code>NOW()</code>, <code>RAND()</code>).</li>
+      <li>No poder nombrar las tres anomalías de lag (read-your-writes, monotonic reads, consistent prefix) y sus fixes.</li>
+      <li>Proponer multi-leader sin una estrategia concreta de resolución de conflictos.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> elige single/multi/leaderless según el caso; conoce sync/async y el riesgo de split brain; nombra las anomalías de lag y sus soluciones (sticky routing, leer del leader).</li>
+      <li><strong>Señal staff:</strong> explica con precisión por qué <code>w+r&gt;n</code> no es linealizabilidad; elige resolución de conflictos por semántica (CRDT para counters/sets, OT para texto, LWW solo si la pérdida es tolerable); conoce sloppy quorum/hinted handoff y su costo en consistencia; usa version vectors para distinguir concurrencia de causalidad; diseña multi-datacenter con multi-leader entendiendo el trade-off de conflictos.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Un usuario actualiza su perfil y al recargar ve los datos viejos. ¿Qué pasó y cómo lo arreglás?"</p>
+    <p>Es una violación de <strong>read-your-writes consistency</strong> por replication lag: la escritura fue al leader pero la lectura pegó a un follower asíncrono que todavía no la aplicó. No hace falta consistencia fuerte global; alcanza con garantizar que <em>el usuario vea su propia escritura</em>. Opciones: (1) leer del <strong>leader</strong> todo lo que ese usuario pudo haber modificado (su propio perfil), y de followers lo demás; (2) tras un write, por un intervalo (mayor al lag típico) rutear las lecturas de ese usuario al leader; (3) el cliente recuerda el timestamp de su último write y solo lee de réplicas que ya lo alcanzaron. Si además veo el tiempo "saltar hacia atrás" entre lecturas, necesito <strong>monotonic reads</strong>: fijar al usuario a una misma réplica.</p>
+
+    <p class="q">2. "Tu equipo dice que con quorum <code>w+r&gt;n</code> tienen 'strong consistency'. ¿Es cierto?"</p>
+    <p>No. <code>w+r&gt;n</code> garantiza que todo quorum de lectura <em>solapa</em> con el de escritura, así que con alta probabilidad una de las réplicas leídas tiene el valor más reciente &mdash; pero eso no es linealizabilidad. Con delays de red variables hay race conditions: un lector que arranca después de que otro terminó puede leer el valor viejo mientras el primero leyó el nuevo, aun cumpliendo el quorum. Y hay más agujeros: si la resolución de conflictos es <strong>LWW por wall-clock</strong>, el clock skew descarta writes; los <strong>sloppy quorums</strong> escriben en réplicas sustitutas que un read normal no consulta; y las escrituras concurrentes requieren version vectors. La recency real (linealizabilidad) requiere read repair síncrono en cada lectura y que el escritor lea el quorum antes de escribir &mdash; con costo de performance &mdash; o directamente un algoritmo de consenso. Por defecto asumo que Dynamo-style <em>no</em> es linealizable.</p>
+
+    <p class="q">3. "Diseñá la replicación de una app global con usuarios en tres continentes."</p>
+    <p>Para latencia de escritura aceptable en cada región usaría <strong>multi-leader con un leader por datacenter</strong>: cada región escribe local y se replica asincrónicamente a las otras, lo que además tolera una partición entre DCs (cada DC sigue operando). El costo es resolver <strong>conflictos de escritura</strong> concurrente sobre el mismo dato, así que elijo la resolución por semántica: <strong>CRDTs</strong> para contadores y sets (mergean sin conflicto), <strong>OT</strong> si hay edición colaborativa de texto, y LWW solo para datos donde perder una escritura es tolerable. Uso topología <em>all-to-all</em> por robustez, cuidando la causalidad (un write de update no puede llegar antes que el insert que lo crea &mdash; consistent prefix). Para datos que exigen unicidad global fuerte (un username, un balance) esto no alcanza: eso necesita linealizabilidad y lo resuelvo con un servicio de consenso, no con multi-leader.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: designing-data-intensive-applications-the-big-ideas-behind-r/chapters/08-5-replication.md &bull; designing-data-intensive-applications-the-big-ideas-behind-r/chapters/12-9-consistency-and-consensus.md (Linearizability and quorums) &bull; distributed-systems-principles-and-paradigms/chapters (Ch7 Consistency and Replication)</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 55 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l55">Lección 55: Particionamiento/sharding, DHT y consistent hashing</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Elegir <strong>clave de sharding</strong>, particionar índices secundarios y <strong>rebalancear sin downtime</strong>, conectando con consistent hashing y DHTs. Se particiona (shard) cuando el dataset no entra en un nodo: cada partición es una base de datos chica y las escrituras/lecturas se distribuyen. Casi siempre se combina con replicación (cada partición replicada en varios nodos).</p>
+  </div>
+
+  <h3>Dos estrategias de particionamiento (DDIA cap. 6)</h3>
+  <table>
+    <tr><th></th><th>Key-range partitioning</th><th>Hash partitioning</th></tr>
+    <tr><td>Cómo</td><td>Rangos contiguos de claves ordenadas (A-F, G-M...)</td><td>Hash de la clave &rarr; rango de hashes por partición</td></tr>
+    <tr><td>Range queries</td><td><span class="good">Eficientes</span> (claves adyacentes juntas)</td><td><span class="bad">Malas</span> (claves adyacentes dispersas)</td></tr>
+    <tr><td>Hot spots</td><td><span class="bad">Riesgo alto</span>: claves con timestamp &rarr; toda la escritura va a una partición</td><td><span class="good">Distribución pareja</span> de la carga</td></tr>
+    <tr><td>Ejemplo</td><td>HBase, MongoDB (range)</td><td>Cassandra, MongoDB (hash)</td></tr>
+  </table>
+  <div class="key-concept">
+    <strong>Hot spots y skew.</strong> Un skew es una distribución despareja; un hot spot es una partición desproporcionadamente cargada. Aun con hash, una <em>celebridad</em> (una sola clave muy accedida) puede recalentar una partición &mdash; el hash de la clave es el mismo. Mitigación: <strong>salting</strong> &mdash; agregar un sufijo random a la clave caliente para dispersarla en N sub-claves, a costa de tener que leer las N al consultar.
+  </div>
+
+  <h3>Índices secundarios: el problema difícil</h3>
+  <table>
+    <tr><th></th><th>Document-partitioned (local index)</th><th>Term-partitioned (global index)</th></tr>
+    <tr><td>Dónde vive el índice</td><td>Cada partición indexa <em>solo sus</em> documentos</td><td>El índice se particiona por el <em>término</em> buscado, global</td></tr>
+    <tr><td>Escritura</td><td><span class="good">Barata</span>: un solo documento, una partición</td><td><span class="bad">Cara</span>: un write puede tocar varias particiones del índice</td></tr>
+    <tr><td>Lectura por el índice</td><td><span class="bad">Scatter/gather</span>: consultar TODAS las particiones y mergear (tail latency amplification)</td><td><span class="good">Eficiente</span>: la consulta va a la partición del término</td></tr>
+    <tr><td>Consistencia</td><td>Local, siempre consistente</td><td>Usualmente actualizado async (lag)</td></tr>
+  </table>
+
+  <h3>Rebalancing: el pitfall de <code>hash mod N</code></h3>
+  <div class="warning">
+    <strong>Nunca uses <code>hash(key) mod N</code> para asignar particiones a nodos.</strong> Si <code>N</code> (número de nodos) cambia, <em>casi todas</em> las claves se remapean &rarr; movés casi todos los datos en cada rebalanceo. Es el error clásico.
+  </div>
+  <ul>
+    <li><strong>Fixed number of partitions:</strong> crear <em>muchas más</em> particiones que nodos (ej: 1000 particiones, 10 nodos &rarr; 100 c/u). Al agregar un nodo, se le mueven <em>particiones enteras</em> de los demás &mdash; el número de particiones no cambia, solo su asignación a nodos. Simple y usado por Elasticsearch, Riak.</li>
+    <li><strong>Dynamic partitioning:</strong> las particiones se <em>splitean</em> cuando crecen mucho y se <em>mergean</em> cuando encogen (como B-trees). Se adapta al volumen. Usado por HBase, MongoDB.</li>
+    <li><strong>Fixed partitions per node:</strong> el número de particiones es proporcional al número de nodos (Cassandra).</li>
+    <li>Regla: el rebalanceo debe mover el <em>mínimo</em> de datos y preferentemente ser <strong>manual o semi-automático</strong> (un rebalanceo automático mal disparado durante un pico de carga puede tumbar el cluster confundiendo lento con caído).</li>
+  </ul>
+
+  <h3>Request routing / service discovery</h3>
+  <p>Una vez particionado: ¿cómo sabe el cliente a qué nodo ir? Tres enfoques (Tanenbaum, Ch2 Architectures): (1) el cliente contacta cualquier nodo y este forwardea; (2) un <strong>routing tier</strong> (load balancer) enruta; (3) el cliente conoce el mapeo. El estado del mapeo partición&rarr;nodo suele vivir en un servicio de coordinación como <strong>ZooKeeper</strong> (linealizable, lección 61) que notifica cambios.</p>
+
+  <h3>Consistent hashing y DHTs (Tanenbaum, Ch5 Naming)</h3>
+  <div class="key-concept">
+    <strong>Consistent hashing:</strong> se mapean claves <em>y</em> nodos al mismo espacio de hash circular (el "ring"). Una clave pertenece al primer nodo en sentido horario. Al agregar/quitar un nodo, <strong>solo se remapean las claves de ese segmento</strong> &mdash; O(K/N) claves se mueven, no O(K). Con <em>virtual nodes</em> (cada nodo físico = muchos puntos en el ring) se logra distribución pareja. Es la base de Dynamo/Cassandra.
+  </div>
+  <p>Una <strong>DHT (Distributed Hash Table)</strong> lleva esto a peer-to-peer sin coordinador central:</p>
+  <ul>
+    <li><strong>Chord:</strong> nodos y claves en un ring de identificadores; cada nodo mantiene una <strong>finger table</strong> con atajos a nodos a distancias 2⁰, 2¹, 2²... El lookup salta por los fingers y resuelve en <strong>O(log N)</strong> hops. <code>succ(key)</code> es el nodo responsable de la clave.</li>
+    <li><strong>CAN (Content Addressable Network):</strong> espacio cartesiano d-dimensional dividido en zonas; cada nodo dueño de una zona; routing por vecindad en O(d&middot;N^(1/d)).</li>
+    <li><strong>Proximity routing (Pastry/Tapestry):</strong> incorpora la <em>latencia física</em> real en la elección de rutas para minimizar el stretch, no solo el routing lógico.</li>
+  </ul>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Usar <code>hash mod N</code> y luego sufrir un remapeo masivo al agregar un nodo.</li>
+      <li>Elegir la clave de partición sin ver los hot spots (timestamp como clave &rarr; toda la escritura a una partición).</li>
+      <li>Proponer índice global (term-partitioned) sin advertir el costo de escritura, o índice local sin advertir el scatter/gather en lectura.</li>
+      <li>Olvidar que aun con hash, una clave caliente única sigue recalentando una partición (hace falta salting).</li>
+      <li>Confundir particionamiento (dividir datos) con replicación (copiar datos) &mdash; se usan juntos.</li>
+      <li>Decir "consistent hashing" sin poder explicar por qué mueve solo O(K/N) claves.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> elige key-range vs hash según range queries vs hot spots; conoce el pitfall de <code>hash mod N</code> y el enfoque de particiones fijas &gt;&gt; nodos; explica consistent hashing en el ring.</li>
+      <li><strong>Señal staff:</strong> razona el trade-off de índices secundarios (local = write barato/read scatter-gather; global = write caro/read eficiente) y lo conecta con tail latency amplification; propone salting para claves calientes; entiende dynamic vs fixed partitioning y por qué el rebalanceo debe ser conservador; conoce Chord/finger tables O(log N) y proximity routing, y ubica consistent hashing como una <em>técnica dentro del espacio de naming</em> (lección 56).</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Por qué no repartir claves con <code>hash(key) % numNodes</code>?"</p>
+    <p>Porque acopla la asignación al <em>número</em> de nodos: en cuanto <code>numNodes</code> cambia &mdash; agregás un nodo, se cae uno &mdash; casi todas las claves se remapean a otro nodo, y tenés que mover casi todo el dataset en el rebalanceo. Es carísimo y arriesgado. Dos soluciones estándar: (1) <strong>consistent hashing</strong>, donde nodos y claves viven en un ring de hash y una clave va al primer nodo horario; agregar/quitar un nodo solo remapea las claves de <em>su segmento</em> &mdash; O(K/N), no O(K) &mdash; y con virtual nodes queda pareja. (2) <strong>Número fijo de particiones</strong> mucho mayor que el de nodos (mil particiones, diez nodos): al sumar un nodo, se le transfieren <em>particiones enteras</em>, el número de particiones nunca cambia y el remapeo es mínimo.</p>
+
+    <p class="q">2. "Tenés que soportar búsqueda por un campo secundario (ej: color) en una DB particionada. ¿Cómo indexás?"</p>
+    <p>Hay dos opciones con trade-offs opuestos. <strong>Document-partitioned (local index):</strong> cada partición indexa solo sus propios documentos. La escritura es barata (un documento toca una sola partición), pero la lectura por color es <strong>scatter/gather</strong>: hay que preguntar a <em>todas</em> las particiones y mergear &mdash; sufro tail latency amplification, basta una partición lenta para frenar la query. <strong>Term-partitioned (global index):</strong> el índice se particiona por el término (color=red vive en una partición), así la lectura va directo a una partición, pero la escritura de un documento puede tocar <em>varias</em> particiones del índice y suele actualizarse async (lag). Elijo local si el patrón es write-heavy y las lecturas toleran latencia; global si necesito lecturas rápidas por el índice y aguanto escrituras más caras y algo de lag.</p>
+
+    <p class="q">3. "Explicá cómo un lookup en Chord encuentra al nodo responsable de una clave en O(log N)."</p>
+    <p>Chord ubica nodos y claves en un ring de identificadores de m bits. Cada clave es responsabilidad de <code>succ(key)</code>, el primer nodo igual o mayor en el ring. Si cada nodo solo conociera a su sucesor inmediato, un lookup sería O(N). La clave es la <strong>finger table</strong>: cada nodo guarda punteros a los nodos a distancias exponenciales &mdash; 2⁰, 2¹, 2²... 2^(m-1) &mdash; adelante suyo en el ring. Para resolver una clave, el nodo salta al finger más lejano que <em>no pase</em> el destino, acercándose a la mitad de la distancia restante en cada salto. Como cada hop reduce la distancia a la mitad, converge en <strong>O(log N)</strong> hops. Es una DHT: no hay coordinador central, cada nodo tiene solo O(log N) de estado de routing, y con eso el sistema entero es navegable &mdash; consistent hashing (mover solo O(K/N) claves al cambiar nodos) más routing logarítmico.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: designing-data-intensive-applications-the-big-ideas-behind-r/chapters/09-6-partitioning.md &bull; distributed-systems-principles-and-paradigms/chapters (Ch2 Architectures, Ch5 Naming)</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 56 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l56">Lección 56: Naming, resolución y service discovery</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Modelar cómo se <strong>nombran, resuelven y descubren</strong> recursos y servicios en un sistema distribuido (DNS, directorios, service registry), más allá del consistent hashing. Los nombres se usan para compartir recursos, identificar entidades y referir ubicaciones; el problema central es la <strong>resolución</strong>: mapear un nombre a la entidad que refiere.</p>
+  </div>
+
+  <h3>Entidad, nombre, identificador, dirección (Tanenbaum, Ch5 Naming)</h3>
+  <div class="key-concept">
+    <ul>
+      <li><strong>Entidad:</strong> cualquier cosa nombrable (host, printer, file, proceso, servicio).</li>
+      <li><strong>Access point:</strong> una entidad especial por la que se accede a otra entidad; una entidad puede tener varios.</li>
+      <li><strong>Address:</strong> el <em>nombre de un access point</em> (ej: IP + puerto). Analogía: un teléfono es el access point de una persona, el número es la dirección.</li>
+      <li><strong>Location independence:</strong> un nombre es <em>independiente de la ubicación</em> si no cambia cuando la entidad cambia de access point. Usar la dirección como nombre es frágil: si la entidad se mueve, la referencia queda inválida.</li>
+      <li><strong>Identifier (true identifier):</strong> cumple 3 propiedades: (1) refiere a lo sumo una entidad; (2) cada entidad tiene a lo sumo un identificador; (3) <strong>nunca se reutiliza</strong>. Por eso comparar identificadores basta para saber si dos referencias son la misma entidad &mdash; algo que un nombre no único (como "John Smith") o una dirección reutilizable (un número de teléfono) no garantizan.</li>
+    </ul>
+  </div>
+
+  <h3>Tipos de sistema de naming</h3>
+  <table>
+    <tr><th>Tipo</th><th>Estructura</th><th>Ejemplo</th></tr>
+    <tr><td><strong>Flat naming</strong></td><td>Identificadores sin estructura (una cadena de bits); no dan pista de ubicación</td><td>Claves de DHT, identificadores de objeto</td></tr>
+    <tr><td><strong>Structured naming</strong></td><td>Nombres human-friendly jerárquicos (secuencia de labels)</td><td>Rutas de filesystem, nombres DNS</td></tr>
+    <tr><td><strong>Attribute-based naming</strong></td><td>Describir la entidad por sus atributos (pares atributo-valor); resolver la <em>descripción</em></td><td>Directory services (LDAP), yellow pages</td></tr>
+  </table>
+
+  <h3>Name resolution: DNS jerárquico</h3>
+  <p>DNS es el ejemplo canónico de <strong>structured naming</strong> distribuido, organizado como un árbol de dominios. Puntos clave:</p>
+  <ul>
+    <li><strong>Iterative vs recursive resolution:</strong> en la <em>iterativa</em>, el resolver consulta a cada name server y este le devuelve la referencia al siguiente &mdash; el resolver hace el trabajo (menos carga en los servidores). En la <em>recursiva</em>, cada name server resuelve el resto de la cadena por su cuenta y devuelve la respuesta final &mdash; más carga por servidor pero permite <strong>caching más efectivo</strong> (los servidores intermedios cachean resultados).</li>
+    <li><strong>Caching / TTL:</strong> cada registro tiene un TTL; los resolvers cachean para no recorrer el árbol cada vez. El TTL es el trade-off freshness vs carga: TTL alto = menos consultas pero cambios tardan en propagarse.</li>
+  </ul>
+
+  <h3>Directory services y attribute-based lookup</h3>
+  <p>Cuando querés encontrar entidades por <em>características</em> en vez de por un nombre exacto, usás un <strong>directory service</strong> (LDAP): resolvés una descripción de atributos a las entidades que la cumplen. Es notoriamente difícil de escalar porque una búsqueda por atributos puede requerir recorrer muchos nodos; se combina con índices y a veces con estructuras tipo tuple space.</p>
+
+  <h3>Service discovery como sistema (el ángulo moderno)</h3>
+  <div class="key-concept">
+    La pregunta de entrevista es siempre: <strong>"¿cómo encuentra el servicio A al servicio B?"</strong> &mdash; en un mundo donde las instancias de B van y vienen (autoscaling, deploys, fallos). Tres respuestas de arquitectura:
+  </div>
+  <table>
+    <tr><th>Enfoque</th><th>Cómo funciona</th><th>Trade-off</th></tr>
+    <tr><td><strong>DNS</strong></td><td>B se registra bajo un nombre; A resuelve por DNS</td><td>Simple y universal, pero el <strong>TTL/caching</strong> retrasa la detección de instancias caídas; mal para cambios rápidos</td></tr>
+    <tr><td><strong>Service registry</strong><br>(client-side)</td><td>B se registra en un registry (Consul, etcd, Eureka); A consulta el registry y elige instancia + balancea del lado cliente</td><td>Reacción rápida a cambios; el cliente necesita lógica de discovery/LB</td></tr>
+    <tr><td><strong>Service registry</strong><br>(server-side)</td><td>A llama a un load balancer/router que consulta el registry y enruta</td><td>Cliente simple; el LB es un salto extra y un punto a escalar</td></tr>
+    <tr><td><strong>Service mesh</strong><br>(sidecar)</td><td>Un proxy sidecar (Envoy) por instancia maneja discovery, LB, reintentos, mTLS de forma transparente</td><td>Cliente no sabe nada; máxima capacidad (circuit breaking, observabilidad) a costa de operar el mesh</td></tr>
+  </table>
+  <p>El <strong>registry</strong> necesita health checking (para desregistrar instancias muertas) y suele apoyarse en un store linealizable (etcd/ZooKeeper, lección 61) para que todos vean el mismo conjunto de instancias.</p>
+
+  <h3>Consistent hashing como técnica <em>dentro</em> del naming</h3>
+  <p>La conexión con la lección 55: <strong>consistent hashing y las DHTs son un mecanismo de resolución de nombres planos</strong>. Un <code>succ(key)</code> de Chord <em>es</em> name resolution: mapea un identificador plano (la clave) al nodo (la entidad/access point) responsable, sin coordinador central. Así el espacio de "naming" abarca desde DNS jerárquico human-friendly hasta DHTs de identificadores planos &mdash; consistent hashing es una técnica puntual dentro de ese espacio más amplio.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Confundir nombre, identificador y dirección &mdash; usar una dirección (IP:puerto) como identificador estable de un servicio.</li>
+      <li>Proponer solo DNS para service discovery sin advertir que el caching/TTL retrasa la detección de instancias caídas.</li>
+      <li>No conocer iterative vs recursive resolution ni el rol del TTL en el caching.</li>
+      <li>Reducir "naming" a consistent hashing &mdash; ignorar DNS, directorios y registries.</li>
+      <li>Olvidar que el registry necesita health checks y un backing store consistente.</li>
+      <li>No distinguir client-side de server-side discovery ni el rol del sidecar/mesh.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> distingue entidad/nombre/identificador/dirección; explica DNS jerárquico con caching/TTL; propone un service registry con health checks para discovery.</li>
+      <li><strong>Señal staff:</strong> elige entre DNS, registry (client vs server side) y service mesh según velocidad de cambio y capacidades necesarias; conoce iterative vs recursive y su impacto en caching; entiende que el registry necesita un store linealizable; y ubica consistent hashing/DHT como <em>una</em> técnica de resolución de nombres planos dentro del espacio de naming, no como todo el problema.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Cuál es la diferencia entre un nombre, una dirección y un identificador?"</p>
+    <p>Un <strong>nombre</strong> es cualquier cadena que refiere a una entidad. Una <strong>dirección</strong> es un tipo especial de nombre: el nombre de un <em>access point</em> de la entidad (IP + puerto). Es frágil como referencia porque si la entidad se mueve a otro host, la dirección queda inválida &mdash; por eso conviene un nombre <em>location-independent</em>. Un <strong>identificador</strong> es un nombre con tres propiedades: refiere a lo sumo una entidad, cada entidad tiene a lo sumo uno, y <em>nunca se reutiliza</em>. Esa última es clave: como no se reutiliza, comparar dos identificadores por igualdad me dice con certeza si apuntan a la misma entidad. Un nombre común ("John Smith") o una dirección reutilizable (un número de teléfono que Bob heredó de Alice) no dan esa garantía.</p>
+
+    <p class="q">2. "En una arquitectura de microservices, ¿cómo encuentra el servicio A a una instancia sana del servicio B?"</p>
+    <p>Depende de qué tan rápido cambian las instancias. <strong>DNS</strong> es lo más simple &mdash; B se registra bajo un nombre y A resuelve &mdash; pero el caching y el TTL hacen que A siga viendo instancias que ya murieron, así que es malo cuando hay autoscaling o deploys frecuentes. Lo estándar hoy es un <strong>service registry</strong> (Consul, etcd, Eureka) con <em>health checking</em>: cada instancia de B se registra y se desregistra si falla el health check. Con <em>client-side discovery</em>, A consulta el registry y balancea él mismo; con <em>server-side</em>, A llama a un load balancer que consulta el registry. La evolución es el <strong>service mesh</strong>: un sidecar (Envoy) por instancia hace discovery, load balancing, reintentos y circuit breaking de forma transparente para A. En todos los casos el registry se apoya en un store linealizable (etcd/ZooKeeper) para que todos vean el mismo conjunto de instancias, y necesita health checks para no enrutar a nodos muertos.</p>
+
+    <p class="q">3. "¿Cómo se relaciona el consistent hashing con el problema de naming?"</p>
+    <p>El consistent hashing <em>es</em> un mecanismo de resolución de nombres, para nombres <strong>planos</strong>. En una DHT como Chord, resolver <code>succ(key)</code> &mdash; encontrar el nodo responsable de una clave &mdash; es exactamente name resolution: mapeo un identificador plano (la clave, sin estructura ni pista de ubicación) a la entidad/access point que lo aloja, y lo hago sin coordinador central, en O(log N) hops. El punto conceptual es que el espacio de naming es amplio: va desde nombres estructurados human-friendly resueltos jerárquicamente (DNS) hasta identificadores planos resueltos por hashing distribuido (DHT). Consistent hashing no es "el" problema de naming, es una técnica puntual para el sub-caso de nombres planos donde querés distribución pareja y remapeo mínimo al cambiar nodos.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: distributed-systems-principles-and-paradigms/chapters/10-paginas-181200.md (Ch5 Naming: names, identifiers, addresses) &bull; distributed-systems-principles-and-paradigms/chapters/11-paginas-201220.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 57 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l57">Lección 57: Modelos de consistencia</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Nombrar <strong>con precisión</strong> qué garantía de consistencia ofrece un diseño y las <em>session guarantees</em> del cliente. "Eventual consistency" es notoriamente vago; el objetivo de esta lección es reemplazar esa vaguedad por un vocabulario exacto que un entrevistador reconozca como señal staff.</p>
+  </div>
+
+  <h3>El espectro: dos familias de modelos (Tanenbaum Ch7 + DDIA cap. 5/9)</h3>
+  <div class="key-concept">
+    Hay dos formas de clasificar consistencia: <strong>data-centric</strong> (qué ve <em>cualquier</em> observador del data store) y <strong>client-centric</strong> (qué ve <em>un cliente particular</em> a lo largo de su sesión, aunque el sistema global sea débil). Las <em>session guarantees</em> son client-centric: garantías baratas que hacen usable un sistema eventualmente consistente sin pagar consistencia fuerte global.
+  </div>
+
+  <h3>Modelos data-centric (Tanenbaum, Ch7)</h3>
+  <table>
+    <tr><th>Modelo</th><th>Garantía</th></tr>
+    <tr><td><strong>Continuous consistency (conits)</strong></td><td>Cuantifica la <em>desviación tolerable</em> en tres ejes: numérica (valor), de orden (writes fuera de orden) y de staleness (tiempo). Permite decir "tolero hasta X de inconsistencia".</td></tr>
+    <tr><td><strong>Sequential consistency</strong></td><td>El resultado es <em>como si</em> todas las operaciones se ejecutaran en <em>algún</em> orden secuencial, y las de cada proceso aparecen en el orden de su programa. Es un orden total, pero <strong>no atado al tiempo real</strong> (a diferencia de linearizability, lección 59).</td></tr>
+    <tr><td><strong>Causal consistency</strong></td><td>Escrituras <em>causalmente relacionadas</em> son vistas en el mismo orden por todos; las concurrentes pueden verse en cualquier orden. Más débil que sequential, más fuerte que eventual.</td></tr>
+    <tr><td><strong>Entry / release consistency</strong></td><td>Consistencia atada a operaciones de sincronización explícitas (acquire/release de locks): la memoria se hace consistente solo al entrar/salir de secciones críticas.</td></tr>
+  </table>
+
+  <h3>Modelos client-centric: las session guarantees (DDIA cap. 5)</h3>
+  <div class="key-concept">
+    Las cuatro <strong>session guarantees</strong> &mdash; garantías <em>por cliente</em> que no requieren consistencia global:
+    <ul>
+      <li><strong>Monotonic reads:</strong> si leés un valor, nunca verás después uno <em>más viejo</em>. (El tiempo no retrocede para vos.)</li>
+      <li><strong>Monotonic writes:</strong> tus escrituras se aplican en el orden en que las emitiste.</li>
+      <li><strong>Read-your-writes (read-after-write):</strong> siempre ves <em>tus propias</em> escrituras al releer.</li>
+      <li><strong>Writes-follow-reads (causal):</strong> una escritura que hacés <em>después</em> de leer un valor se ordena después de ese valor &mdash; preserva la relación pregunta&rarr;respuesta.</li>
+    </ul>
+  </div>
+
+  <h3>Coherence vs consistency</h3>
+  <p>Distinción sutil pero de señal staff: <strong>coherence</strong> es una garantía <em>por objeto/ubicación individual</em> (todas las réplicas de <em>una</em> clave convergen al mismo valor, en un orden consistente). <strong>Consistency</strong> es la garantía <em>entre objetos distintos</em> (el orden observado de operaciones sobre <em>varias</em> claves). Un sistema puede ser coherente por-clave (cada key converge) pero no consistente entre keys (ver un update a la key B sin ver el update causalmente previo a la key A). Es la diferencia entre "cada variable converge" y "el orden global de todas las operaciones tiene sentido".</p>
+
+  <h3>Eventual consistency y su vaguedad</h3>
+  <div class="key-concept">
+    <strong>Eventual consistency</strong> = si dejás de escribir y esperás un tiempo <em>no especificado</em>, todas las réplicas convergen al mismo valor. Un mejor nombre sería <strong>convergence</strong>. Es una garantía <em>débil</em> y de tipo <em>liveness</em> ("algo bueno eventualmente pasa"): no dice <em>cuándo</em> convergen, y hasta entonces las lecturas pueden devolver cualquier cosa o nada. Es difícil de usar porque difiere del comportamiento de una variable en un programa single-threaded, y sus edge cases solo aparecen con fallos de red o alta concurrencia &mdash; por eso los bugs son sutiles y difíciles de testear.
+  </div>
+  <p>La jerarquía aproximada de fuerte a débil: <strong>linearizable &rarr; sequential &rarr; causal &rarr; session guarantees &rarr; eventual</strong>. La causal es especial: es la consistencia <em>más fuerte</em> que <em>no</em> se degrada por delays de red y sigue disponible bajo particiones (lección 59/60).</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Decir "eventual consistency" como si fuera una garantía precisa &mdash; no dice cuándo converge; nombrá la session guarantee concreta que necesitás.</li>
+      <li>Confundir sequential consistency con linearizability (sequential no está atada al tiempo real &mdash; lección 59).</li>
+      <li>No distinguir data-centric de client-centric &mdash; muchos problemas prácticos se resuelven con session guarantees baratas, no con consistencia global.</li>
+      <li>Confundir coherence (por objeto) con consistency (entre objetos).</li>
+      <li>Prometer consistencia fuerte cuando el requisito real es solo "que el usuario vea sus propios cambios" (read-your-writes).</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> nombra las session guarantees y sabe cuál aplica a cada síntoma de usuario; reconoce que eventual consistency es débil.</li>
+      <li><strong>Señal staff:</strong> distingue data-centric de client-centric y elige la garantía <em>mínima</em> que resuelve el problema (barata) en vez de saltar a consistencia fuerte; ubica causal como el techo que sobrevive a particiones; separa coherence de consistency; y traduce requisitos de negocio a nombres precisos de modelo ("esto necesita read-your-writes + monotonic reads, no linearizability").</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Un ingeniero dice que su sistema es 'eventualmente consistente'. ¿Qué le preguntás?"</p>
+    <p>Le pregunto <em>cuándo</em> converge y qué garantías da <em>mientras tanto</em>, porque "eventual consistency" es una garantía de liveness que solo promete que si dejás de escribir, algún día todas las réplicas coinciden &mdash; no dice cuándo, y hasta entonces una lectura puede devolver cualquier cosa o nada. Un mejor nombre sería <em>convergence</em>. Lo que importa en la práctica son las <strong>session guarantees</strong> client-centric: ¿tengo <em>read-your-writes</em> (el usuario ve sus propios cambios)? ¿<em>monotonic reads</em> (el tiempo no retrocede entre lecturas)? ¿<em>consistent prefix</em> (nunca la respuesta antes que la pregunta)? Esas son las que determinan si la app es usable, y son mucho más baratas que consistencia fuerte global. "Eventual" sin más es una respuesta incompleta.</p>
+
+    <p class="q">2. "¿Cuál es la diferencia entre sequential consistency y linearizability?"</p>
+    <p>Ambas dan un <strong>orden total</strong> de operaciones, pero difieren en si respetan el <em>tiempo real</em>. <strong>Sequential consistency</strong> exige que exista <em>algún</em> orden secuencial consistente con el orden de programa de cada proceso &mdash; pero ese orden no tiene que coincidir con el tiempo físico: una operación que terminó antes en el reloj puede aparecer <em>después</em> en el orden. <strong>Linearizability</strong> (lección 59) agrega la restricción de <em>recency</em>: si la operación A terminó antes de que B empezara en tiempo real, A debe preceder a B en el orden &mdash; se comporta como si hubiera una sola copia del dato y cada operación tomara efecto atómicamente en un punto entre su inicio y fin. Por eso linearizability es estrictamente más fuerte: implica sequential, pero no al revés. Sequential es más barata porque no tiene que coordinar con el tiempo real.</p>
+
+    <p class="q">3. "¿Qué es causal consistency y por qué es especial?"</p>
+    <p>Causal consistency garantiza que las operaciones <strong>causalmente relacionadas</strong> (una que pudo haber influido en otra &mdash; la relación happens-before) sean vistas en el mismo orden por todos los nodos; las operaciones <em>concurrentes</em> (sin relación causal) pueden verse en cualquier orden. Preserva la intuición de causa-efecto: nunca ves una respuesta sin la pregunta, ni un update a una fila que "todavía no existe". Es especial porque, según los resultados que superaron a CAP, la causal es la <strong>consistencia más fuerte posible que no se degrada por delays de red y permanece disponible bajo particiones</strong>. Es decir: podés tener causalidad sin pagar el costo de latencia de la linearizability (que por Attiya-Welch cuesta proporcional a la incertidumbre de la red). Por eso muchos sistemas que <em>parecen</em> necesitar linearizability en realidad solo necesitan causal, y la implementan con version vectors o Lamport-style tracking a un costo mucho menor.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: designing-data-intensive-applications-the-big-ideas-behind-r/chapters/12-9-consistency-and-consensus.md (Consistency Guarantees, Ordering and Causality) &bull; designing-data-intensive-applications-the-big-ideas-behind-r/chapters/08-5-replication.md (session guarantees) &bull; distributed-systems-principles-and-paradigms/chapters (Ch7 Consistency and Replication)</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 58 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l58">Lección 58: Transacciones y niveles de aislamiento</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Definir <strong>ACID con precisión</strong> y detectar anomalías de concurrencia &mdash; especialmente <strong>write skew</strong> &mdash; en código transaccional. La mayoría de los ingenieros usan ACID como muletilla; la señal senior/staff es saber qué garantiza <em>realmente</em> cada letra y qué anomalías deja pasar cada isolation level.</p>
+  </div>
+
+  <h3>ACID preciso (DDIA cap. 7): las palabras están sobrecargadas</h3>
+  <table>
+    <tr><th>Letra</th><th>Significado <em>real</em></th></tr>
+    <tr><td><strong>Atomicity</strong></td><td>NO es "concurrencia". Es <strong>abortability</strong>: si algo falla a mitad de varias escrituras, se descartan todas (rollback). Previene que fallos dejen resultados a medias.</td></tr>
+    <tr><td><strong>Consistency</strong></td><td>El término más sobrecargado. En ACID significa <em>invariantes de aplicación</em> (ej: débitos = créditos) &mdash; y eso es responsabilidad de la <strong>aplicación</strong>, no de la DB. Kleppmann sostiene que la C "no debería estar en ACID". No confundir con la consistency de la lección 57.</td></tr>
+    <tr><td><strong>Isolation</strong></td><td>Transacciones concurrentes están aisladas: el resultado es <em>como si</em> corrieran en serie. En la práctica se relaja en <em>isolation levels</em>.</td></tr>
+    <tr><td><strong>Durability</strong></td><td>Una vez commiteado, el dato no se pierde ni ante crash (WAL, replicación).</td></tr>
+  </table>
+
+  <h3>Single-object vs multi-object; por qué se necesitan</h3>
+  <p>Las transacciones <strong>multi-object</strong> agrupan varias escrituras que deben commitear juntas: mantienen invariantes entre filas (transferencia entre cuentas), mantienen índices secundarios consistentes con los datos primarios, y evitan estados a medias. Las <strong>single-object</strong> ops (un CAS, un increment) también necesitan atomicidad y aislamiento a nivel de una fila. Muchos datastores NoSQL abandonaron las transacciones multi-object &mdash; y a veces eso está bien, pero hay que saber qué invariantes se pierden.</p>
+
+  <h3>Isolation levels y las anomalías que dejan pasar</h3>
+  <table>
+    <tr><th>Nivel</th><th>Previene</th><th>Deja pasar</th></tr>
+    <tr><td><strong>Read Committed</strong></td><td>Dirty reads (leer datos no commiteados) y dirty writes (pisar writes no commiteados)</td><td>Non-repeatable reads (read skew), lost updates, write skew, phantoms</td></tr>
+    <tr><td><strong>Snapshot Isolation / MVCC</strong></td><td>Read skew: cada transacción lee de un <em>snapshot consistente</em> a un punto en el tiempo. "Readers never block writers, writers never block readers"</td><td><strong>Lost updates</strong> (parcial), <strong>write skew</strong> y <strong>phantoms</strong></td></tr>
+    <tr><td><strong>Serializable</strong></td><td>TODO. Resultado idéntico a ejecución serial</td><td>Nada (a costa de performance)</td></tr>
+  </table>
+  <div class="key-concept">
+    <strong>MVCC (Multi-Version Concurrency Control)</strong> implementa snapshot isolation manteniendo <em>múltiples versiones</em> de cada objeto: cada transacción ve la versión consistente con su snapshot (por transaction ID monotónico), sin bloquear a los escritores. Es como funcionan Postgres, MySQL InnoDB, Oracle.
+  </div>
+
+  <h3>Las anomalías, una por una</h3>
+  <ul>
+    <li><strong>Lost update:</strong> dos transacciones leen-modifican-escriben el mismo objeto; una pisa a la otra (ej: dos incrementos de contador &rarr; se pierde uno). Soluciones: operaciones atómicas (<code>UPDATE ... SET x = x+1</code>), locks explícitos (<code>SELECT FOR UPDATE</code>), o compare-and-set (<code>UPDATE ... WHERE value = &lt;old&gt;</code>).</li>
+    <li><strong>Write skew:</strong> la anomalía sutil clave. Dos transacciones leen el mismo conjunto de objetos, deciden algo basándose en esa lectura, y <em>escriben objetos distintos</em> &mdash; cada una individualmente válida, pero juntas violan un invariante.</li>
+    <li><strong>Phantom:</strong> una escritura en una transacción cambia el <em>resultado de una query de búsqueda</em> en otra. El write skew típico nace de un phantom: chequeás la <em>ausencia</em> de filas que cumplen una condición y luego insertás una fila que cumple esa condición.</li>
+  </ul>
+
+  <h3>El ejemplo canónico de write skew: doctores de guardia (DDIA)</h3>
+  <pre><code>-- INVARIANTE: siempre debe haber ≥1 doctor de guardia (on_call).
+-- Dos doctores (Alice y Bob) intentan darse de baja al mismo tiempo,
+-- cada uno en su propia transacción, bajo SNAPSHOT ISOLATION.
+
+-- Transacción de Alice          |  -- Transacción de Bob (concurrente)
+BEGIN;                           |  BEGIN;
+SELECT count(*) FROM doctors     |  SELECT count(*) FROM doctors
+  WHERE on_call = true           |    WHERE on_call = true
+  AND shift_id = 1234;           |    AND shift_id = 1234;
+-- lee 2 (Alice y Bob)           |  -- lee 2 (del MISMO snapshot)
+-- "hay otro de guardia, puedo    |  -- "hay otro de guardia, puedo
+--  darme de baja"               |  --  darme de baja"
+UPDATE doctors SET on_call=false |  UPDATE doctors SET on_call=false
+  WHERE name = 'Alice';          |    WHERE name = 'Bob';
+COMMIT;                          |  COMMIT;
+-- RESULTADO: 0 doctores de guardia. Invariante violado.
+-- Cada transacción escribió una FILA DISTINTA (Alice vs Bob),
+-- así que snapshot isolation no detecta conflicto.</code></pre>
+  <div class="warning">
+    Snapshot isolation <em>no</em> lo previene porque las dos transacciones escriben objetos <strong>distintos</strong> &mdash; no hay write-write conflict. La condición leída (el count) es un <strong>phantom</strong>: la escritura de una cambia el resultado de la query de la otra, pero como no hay una fila común que lockear con <code>SELECT FOR UPDATE</code> (chequean <em>ausencia</em>/conteo), no hay nada a lo que atar el lock.
+  </div>
+
+  <h3>Soluciones al write skew</h3>
+  <ul>
+    <li><strong>Serializable isolation:</strong> la solución limpia. Tres implementaciones: (1) <em>Actual Serial Execution</em> &mdash; un solo thread ejecuta transacciones en serie (VoltDB, Redis), viable con datos en memoria y stored procedures deterministas; (2) <em>2PL (Two-Phase Locking)</em> &mdash; los escritores bloquean lectores y viceversa; usa <strong>predicate locks / index-range locks</strong> para atrapar phantoms; sufre deadlocks; (3) <em>SSI (Serializable Snapshot Isolation)</em> &mdash; optimista: deja correr sobre snapshot y aborta al commit si detecta que una premisa leída cambió.</li>
+    <li><strong>Materializing conflicts:</strong> último recurso &mdash; introducir artificialmente filas-lock (ej: pre-crear filas para cada slot sala&times;horario) para tener algo que lockear con <code>SELECT FOR UPDATE</code> y convertir el phantom en un lock conflict concreto. Feo: filtra concurrency control al modelo de datos.</li>
+    <li><strong>Explicit locking:</strong> <code>SELECT FOR UPDATE</code> sobre las filas leídas &mdash; funciona cuando las filas existen (ej: el doctor), pero <em>no</em> cuando chequeás ausencia de filas.</li>
+  </ul>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Decir que atomicity es sobre concurrencia &mdash; es sobre <em>abortability</em> (rollback).</li>
+      <li>Creer que snapshot isolation previene write skew &mdash; no lo hace (escriben objetos distintos).</li>
+      <li>Confundir la C de ACID (invariantes de app) con la consistency de sistemas distribuidos.</li>
+      <li>Usar <code>SELECT ...; if ...; UPDATE ...</code> (read-modify-write en app) esperando atomicidad &mdash; race condition.</li>
+      <li>Poner <code>SELECT FOR UPDATE</code> cuando el chequeo es de <em>ausencia</em> de filas (no hay qué lockear &rarr; phantom).</li>
+      <li>Confundir 2PL con 2PC (lección 61) &mdash; 2PL es aislamiento serializable; 2PC es commit atómico distribuido.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> define ACID con precisión; conoce read committed, snapshot isolation/MVCC y serializable; usa CAS/atomic ops/locks contra lost updates.</li>
+      <li><strong>Señal staff:</strong> identifica <em>write skew</em> en código real, explica por qué snapshot isolation no lo atrapa (objetos distintos, phantom) y elige la solución adecuada (serializable via SSI/2PL, o materializing conflicts como último recurso); sabe que la C de ACID es responsabilidad de la app; distingue las tres implementaciones de serializability y sus trade-offs (serial execution limitado por 1 core; 2PL con deadlocks; SSI optimista); no confunde 2PL con 2PC.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Qué garantiza exactamente la 'A' de ACID?"</p>
+    <p>Atomicity no tiene nada que ver con concurrencia &mdash; ese es un error común, la confunden con isolation. Atomicity es <strong>abortability</strong>: si una transacción hace varias escrituras y algo falla en el medio (un error, un crash, una violación de constraint), la DB <em>descarta todas</em> las escrituras de esa transacción &mdash; rollback. Previene que un fallo deje la base con resultados a medias, lo cual es crítico para transacciones multi-object y para mantener índices secundarios consistentes con los datos primarios. Un mejor nombre habría sido "abortability". Y de paso: la 'C' de ACID, consistency, en realidad significa invariantes de <em>aplicación</em> (débitos = créditos) y es responsabilidad de la app, no de la DB &mdash; Kleppmann argumenta que ni debería estar en el acrónimo.</p>
+
+    <p class="q">2. "Tenés la regla 'siempre al menos un doctor de guardia'. Dos doctores se dan de baja simultáneamente y quedás con cero. ¿Cómo pasó bajo snapshot isolation y cómo lo arreglás?"</p>
+    <p>Es <strong>write skew</strong>. Ambas transacciones leen del mismo snapshot consistente que hay 2 doctores de guardia, cada una concluye "hay otro, puedo bajarme", y cada una actualiza una <em>fila distinta</em> (Alice actualiza a Alice, Bob a Bob). Snapshot isolation solo detecta conflictos write-write sobre el <em>mismo</em> objeto &mdash; acá no hay ninguno, así que ambas commitean y el invariante se rompe. La condición que leyeron (el count &ge; 1) es un <strong>phantom</strong>: la escritura de una cambia el resultado del SELECT de la otra. No puedo arreglarlo con <code>SELECT FOR UPDATE</code> sobre la ausencia. La solución correcta es <strong>serializable isolation</strong>: con SSI la DB detecta al commit que una premisa leída cambió y aborta una; con 2PL uso predicate/index-range locks que atrapan el phantom. Como último recurso, <em>materializing conflicts</em>: pre-creo una fila-lock por shift y la lockeo. Serializable es lo preferible.</p>
+
+    <p class="q">3. "¿Cómo se implementa serializable isolation y cuál es el trade-off de cada opción?"</p>
+    <p>Tres formas. <strong>Actual serial execution:</strong> un solo thread ejecuta las transacciones literalmente en serie &mdash; imposible tener race conditions por definición. Viable desde ~2007 porque la RAM abarata mantener el dataset en memoria; requiere transacciones cortas como stored procedures deterministas (VoltDB, Redis). Trade-off: limitado al throughput de <em>un core</em>; se escala particionando, pero las transacciones cross-partition son órdenes de magnitud más lentas. <strong>2PL:</strong> el algoritmo clásico por 30 años; los escritores bloquean lectores y viceversa, con predicate locks para phantoms. Trade-off: performance pobre por contención y <em>deadlocks</em> que hay que detectar y abortar. <strong>SSI (Serializable Snapshot Isolation):</strong> optimista &mdash; deja correr sobre snapshot sin bloquear y, al commit, verifica si alguna premisa leída quedó desactualizada; si sí, aborta. Trade-off: excelente si la contención es baja (no bloquea), pero degrada con muchos aborts si hay mucha contención. Elijo serial execution para OLTP de transacciones cortas en memoria, SSI para cargas mayormente read con poca contención, y 2PL cuando necesito el modelo pesimista probado.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: designing-data-intensive-applications-the-big-ideas-behind-r/chapters/10-7-transactions.md (Weak Isolation Levels, Write Skew and Phantoms, Serializability)</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 59 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l59">Lección 59: Linearizability, orden, causalidad y relojes lógicos</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Distinguir <strong>linearizability de serializability</strong> (el par de conceptos más confundido en entrevistas) y usar relojes lógicos / vector clocks para capturar <strong>causalidad</strong>. Es la lección teórica más densa: conecta orden, recency y consenso.</p>
+  </div>
+
+  <h3>Linearizability: la garantía de recency (DDIA cap. 9)</h3>
+  <div class="key-concept">
+    <strong>Linearizability</strong> (a.k.a. atomic/strong/immediate consistency): hacer que el sistema <em>parezca tener una sola copia del dato</em> y que todas las operaciones sean atómicas. Es una <strong>recency guarantee</strong>: en cuanto un cliente completa una escritura, <em>todos</em> los lectores deben ver ese valor (o uno más nuevo) &mdash; nada de caches ni réplicas rezagadas. Existe un punto en el tiempo donde el valor "flipea" atómicamente, y una vez que <em>algún</em> lector ve el valor nuevo, todos los lectores posteriores deben verlo.
+  </div>
+  <p>El ejemplo de Alice y Bob: Alice recarga, ve el resultado del Mundial y se lo grita a Bob; Bob recarga <em>después</em> pero su request pega a una réplica rezagada y ve el partido "en curso". Como el request de Bob empezó después (en tiempo real) de que Alice viera el resultado, ver un valor viejo <strong>viola linearizability</strong>.</p>
+
+  <h3>La distinción crítica: Linearizability vs Serializability</h3>
+  <table>
+    <tr><th></th><th>Linearizability</th><th>Serializability</th></tr>
+    <tr><td>Qué es</td><td>Garantía de <strong>recency</strong> sobre un <em>registro individual</em> (un objeto)</td><td>Propiedad de <strong>isolation</strong> de <em>transacciones</em> (múltiples objetos)</td></tr>
+    <tr><td>Sobre qué opera</td><td>Reads/writes de un objeto</td><td>Transacciones que leen/escriben varios objetos</td></tr>
+    <tr><td>Orden</td><td>Total, <strong>atado al tiempo real</strong></td><td>Equivalente a <em>algún</em> orden serial (no necesariamente el real)</td></tr>
+    <tr><td>No previene</td><td>Write skew (no agrupa ops en transacciones)</td><td>No garantiza recency (SSI lee de snapshot &rarr; no linealizable)</td></tr>
+  </table>
+  <div class="key-concept">
+    Combinadas dan <strong>strict serializability</strong> (strong-1SR). 2PL y serial execution son típicamente linealizables; pero <strong>SSI no es linealizable</strong> porque lee de un snapshot consistente que, por diseño, no incluye writes más nuevos que el snapshot. "Serializable" y "linearizable" suenan a "ordenable en serie" pero son garantías <em>distintas y ortogonales</em>.
+  </div>
+
+  <h3>Cuándo se necesita linearizability</h3>
+  <ul>
+    <li><strong>Locks y leader election:</strong> el lock de "quién es el líder" debe ser linealizable o hay split brain (ZooKeeper/etcd lo proveen vía consenso).</li>
+    <li><strong>Constraints de unicidad:</strong> un username/email único, un asiento no vendido dos veces, un balance que no va negativo &mdash; todos requieren un único valor up-to-date acordado (equivale a un CAS atómico).</li>
+    <li><strong>Cross-channel timing dependencies:</strong> el caso del image resizer &mdash; web server escribe la foto al storage y pone un job en la cola; si el storage no es linealizable, el resizer puede leer una versión vieja o nada.</li>
+  </ul>
+
+  <h3>Serializable: 2PL, SSI y serial execution</h3>
+  <p>(Recap de la lección 58 desde el ángulo del orden.) <strong>Actual serial execution</strong> da un orden serial trivialmente. <strong>2PL</strong> usa predicate/index-range locks y sufre deadlocks. <strong>SSI</strong> es optimista: detecta al commit si el orden serial se violó. Todas buscan que el resultado equivalga a <em>algún</em> orden serial de transacciones.</p>
+
+  <h3>Ordering y causalidad: el orden causal es un orden PARCIAL</h3>
+  <div class="key-concept">
+    <strong>happens-before:</strong> A ocurrió antes de B (A &rarr; B) si B pudo haber conocido/dependido de A. Si ni A&rarr;B ni B&rarr;A, son <strong>concurrentes</strong>. La causalidad define un <strong>orden parcial</strong>: algunas ops están ordenadas (causalmente relacionadas), otras son incomparables (concurrentes). En cambio, linearizability define un orden <strong>total</strong> &mdash; una sola línea de tiempo sin concurrencia. <strong>Linearizability implica causalidad</strong> (es más fuerte), pero la causal consistency es el techo que sobrevive a delays de red y particiones.
+  </div>
+
+  <h3>Lamport timestamps: orden total consistente con causalidad</h3>
+  <div class="key-concept">
+    Un <strong>Lamport timestamp</strong> es un par <code>(counter, nodeID)</code>. Cada nodo lleva un contador de operaciones. La regla clave: <strong>cada nodo y cliente lleva el máximo counter que vio, y lo incluye en cada request; al recibir un valor mayor que el propio, salta su counter a ese máximo.</strong> Esto hace que el orden sea consistente con causalidad: toda dependencia causal incrementa el timestamp. Da un <em>orden total</em>, compacto (pocos bytes).
+  </div>
+  <pre><code>// Lamport clock: cada nodo mantiene un counter
+on_local_event():
+    counter = counter + 1
+    return (counter, nodeID)
+
+on_send(msg):
+    counter = counter + 1
+    msg.ts = (counter, nodeID)
+
+on_receive(msg):
+    counter = max(counter, msg.ts.counter) + 1  // ← salto al máximo visto
+    // comparar timestamps: primero counter, desempata nodeID
+</code></pre>
+
+  <h3>Lamport vs Vector clocks</h3>
+  <table>
+    <tr><th></th><th>Lamport timestamp</th><th>Vector clock</th></tr>
+    <tr><td>Estructura</td><td><code>(counter, nodeID)</code> &mdash; un número</td><td>Un vector: un contador <em>por nodo</em></td></tr>
+    <tr><td>Da</td><td>Orden <strong>total</strong> consistente con causalidad</td><td>Orden <strong>parcial</strong>: distingue causal de concurrente</td></tr>
+    <tr><td>¿Detecta concurrencia?</td><td><span class="bad">No</span> &mdash; del total order no sabés si dos ops eran concurrentes o causales</td><td><span class="good">Sí</span> &mdash; puede decir "A&rarr;B", "B&rarr;A" o "concurrentes"</td></tr>
+    <tr><td>Tamaño</td><td>Compacto</td><td>O(N) nodos</td></tr>
+    <tr><td>Uso</td><td>Ordenar totalmente eventos</td><td>Detectar conflictos (lección 54, leaderless)</td></tr>
+  </table>
+
+  <h3>Por qué Lamport no basta: total order broadcast &equiv; consensus</h3>
+  <div class="key-concept">
+    Un Lamport timestamp da un orden total, pero <strong>solo emerge después de recolectar todas las operaciones</strong>. Para un uniqueness constraint necesitás decidir <em>ahora</em> si un username es tuyo, sin saber qué timestamps generarán otros nodos concurrentemente. Eso requiere <strong>total order broadcast</strong> (atomic broadcast): entregar mensajes a todos los nodos (1) de forma confiable y (2) <em>en el mismo orden</em>, con el orden <em>fijado al momento de entregar</em> (no se puede insertar retroactivamente). Se prueba que total order broadcast, un registro linealizable con CAS/increment-and-get, y <strong>consensus son equivalentes</strong> &mdash; resolver uno resuelve los otros. <strong>Attiya-Welch</strong>: la linearizability cuesta latencia proporcional a la incertidumbre de la red (lección 60).</p>
+  </div>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Usar "linearizable" y "serializable" como sinónimos &mdash; son garantías ortogonales (recency de un objeto vs isolation de transacciones).</li>
+      <li>Creer que SSI es linealizable &mdash; lee de snapshot, no da recency.</li>
+      <li>Pensar que Lamport timestamps distinguen concurrencia de causalidad &mdash; no lo hacen (para eso, vector clocks).</li>
+      <li>Creer que un orden total de timestamps basta para un uniqueness constraint (hace falta saber <em>cuándo</em> el orden es final &rarr; total order broadcast).</li>
+      <li>Confundir orden total (linearizability) con orden parcial (causalidad).</li>
+      <li>Olvidar la regla del "max counter visto" que hace a Lamport consistente con causalidad.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> define linearizability como recency guarantee; sabe dónde se necesita (locks, unicidad); conoce Lamport y vector clocks.</li>
+      <li><strong>Señal staff:</strong> separa nítidamente linearizability (recency, un objeto, tiempo real) de serializability (isolation, transacciones, algún orden serial) y sabe que SSI no es linealizable; explica por qué Lamport da orden total pero no detecta concurrencia (vector clocks sí); y llega al insight profundo de que total order broadcast &equiv; linearizable CAS &equiv; consensus, con Attiya-Welch como el costo de latencia de la linearizability.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Cuál es la diferencia entre linearizability y serializability?"</p>
+    <p>Son ortogonales, aunque suenen parecido. <strong>Linearizability</strong> es una garantía de <em>recency</em> sobre un <em>objeto individual</em> (un registro): en cuanto una escritura completa, toda lectura posterior ve ese valor o uno más nuevo &mdash; el sistema se comporta como si hubiera una sola copia, con un orden total atado al <em>tiempo real</em>. No agrupa operaciones, así que no previene write skew. <strong>Serializability</strong> es una propiedad de <em>isolation</em> de <em>transacciones</em> multi-objeto: el resultado equivale a <em>algún</em> orden serial de transacciones, pero ese orden no tiene que respetar el tiempo real. Un sistema puede ser serializable sin ser linealizable: SSI ejecuta transacciones sobre un snapshot consistente que por diseño no incluye writes más nuevos, así que da serializability pero no recency. Combinadas dan strict serializability (strong-1SR); 2PL y serial execution suelen dar ambas.</p>
+
+    <p class="q">2. "¿Cuándo usarías un vector clock en vez de un Lamport timestamp?"</p>
+    <p>Cuando necesito <strong>detectar concurrencia</strong>, no solo ordenar. Un Lamport timestamp <code>(counter, nodeID)</code> me da un orden <em>total</em> consistente con causalidad &mdash; gracias a la regla de llevar el máximo counter visto e incrementarlo &mdash; pero de ese total no puedo recuperar si dos operaciones eran causalmente dependientes o genuinamente concurrentes: fuerza un orden aunque no lo haya. Un <strong>vector clock</strong> (un contador por nodo) preserva el orden <em>parcial</em>: comparando dos vectores puedo decir "A happened-before B", "B antes de A", o "concurrentes". Eso es exactamente lo que necesito en replicación leaderless para detectar escrituras concurrentes al mismo key y no perderlas con LWW (lección 54). El costo es tamaño O(N) nodos vs el par compacto de Lamport. Regla: Lamport para ordenar totalmente; vector clocks para detectar conflictos.</p>
+
+    <p class="q">3. "Querés garantizar usernames únicos en un sistema distribuido. ¿Alcanza con Lamport timestamps?"</p>
+    <p>No, y este es el insight clave. Con Lamport podría, <em>a posteriori</em>, tomar todas las creaciones del mismo username y quedarme con la del timestamp menor. Pero el problema es <em>en tiempo real</em>: cuando llega un request para crear "alice", tengo que decidir <em>ya</em> si tiene éxito, sin saber si otro nodo está creando "alice" concurrentemente ni qué timestamp le va a asignar. El orden total de Lamport <strong>solo emerge después de recolectar todas las operaciones</strong> &mdash; y no sé cuándo está finalizado. Lo que necesito es <strong>total order broadcast</strong>: entregar los mensajes a todos los nodos en el mismo orden, con ese orden fijado al entregar. Apendo mi claim al log, espero a que me llegue de vuelta, y si el primer claim de "alice" en el log es el mío, gano. Y resulta que total order broadcast, un registro linealizable con CAS, y consensus son <strong>equivalentes</strong>: para resolver unicidad distribuida termino necesitando un algoritmo de consenso (lección 61).</p>
+  </div>
+
+  <p class="source-ref">Fuentes: designing-data-intensive-applications-the-big-ideas-behind-r/chapters/12-9-consistency-and-consensus.md (Linearizability, Ordering Guarantees, Lamport timestamps, Total Order Broadcast) &bull; designing-data-intensive-applications-the-big-ideas-behind-r/chapters/10-7-transactions.md (2PL, SSI) &bull; distributed-systems-principles-and-paradigms/chapters (Ch6 Synchronization)</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 60 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l60">Lección 60: CAP y PACELC como framework de trade-off</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Ubicar un sistema en <strong>CAP/PACELC</strong> y <em>criticar la formulación ingenua</em>, entendiendo que la linealizabilidad cuesta latencia <strong>incluso sin particiones</strong>. La señal staff no es recitar "elegí 2 de 3" &mdash; es explicar por qué esa frase está mal.</p>
+  </div>
+
+  <h3>El teorema CAP, bien planteado (DDIA cap. 9)</h3>
+  <div class="key-concept">
+    El trade-off real: <strong>si tu app requiere linearizability y hay una partición de red que desconecta réplicas, esas réplicas o esperan a que se arregle la red o devuelven error &mdash; se vuelven no disponibles. Si tu app NO requiere linearizability, cada réplica puede procesar requests independientemente y seguir disponible bajo partición, pero su comportamiento no será linealizable.</strong> Formulación correcta: <strong>Consistent OR Available when Partitioned</strong>.
+  </div>
+
+  <h3>Por qué "elegí 2 de 3" está mal (el punto de la lección)</h3>
+  <div class="warning">
+    La formulación ingenua "Consistency, Availability, Partition tolerance: pick 2" es <strong>engañosa</strong>: las <strong>particiones de red son un fault, no una opción de diseño</strong> &mdash; ocurren quieras o no. No podés "elegir" no tener P. Cuando la red funciona, un sistema puede dar <em>ambas</em> C y A. Solo <em>cuando hay una partición</em> tenés que elegir entre C o A. Por eso no es "2 de 3": es "cuando hay partición, C o A".
+  </div>
+  <p>Otras críticas de DDIA: CAP usa una definición <em>idiosincrática</em> de availability que no coincide con su uso habitual; solo considera <em>un</em> modelo de consistencia (linearizability) y <em>un</em> tipo de fault (partición). No dice nada de delays de red, nodos muertos ni otros trade-offs. Kleppmann: "CAP ya fue superado por resultados más precisos; es de interés mayormente histórico."</p>
+
+  <h3>El costo de la linearizability: cuesta latencia SIN partición</h3>
+  <div class="key-concept">
+    La crítica más profunda: CAP solo habla de <em>disponibilidad bajo partición</em>, pero la linearizability <strong>cuesta performance todo el tiempo, no solo durante una partición</strong>. Ejemplo de DDIA: <em>ni siquiera la RAM de una CPU multi-core es linealizable</em> (cada core tiene su cache/store buffer) &mdash; y ahí no hay ningún fault, la razón de abandonar linearizability es <strong>performance, no fault tolerance</strong>. <strong>Attiya-Welch</strong> lo prueba: el response time de reads/writes linealizables es al menos proporcional a la incertidumbre de los delays de red. En una red de delays variables, la linearizability es inevitablemente lenta &mdash; siempre.
+  </div>
+
+  <h3>PACELC: el framework que completa CAP</h3>
+  <div class="key-concept">
+    <strong>PACELC</strong> (Abadi): <strong>if Partition, then Availability vs Consistency; Else (sin partición), Latency vs Consistency.</strong> Extiende CAP capturando exactamente lo que CAP omite: el trade-off latencia/consistencia en operación normal. Cada sistema se clasifica con dos letras: la elección bajo P y la elección en E.
+  </div>
+  <table>
+    <tr><th>Sistema</th><th>Clasificación</th><th>Lectura</th></tr>
+    <tr><td><strong>DynamoDB / Cassandra</strong></td><td><strong>PA/EL</strong></td><td>Bajo partición prioriza Availability; sin partición prioriza Latency (eventual/tunable consistency)</td></tr>
+    <tr><td><strong>Spanner</strong></td><td><strong>PC/EC</strong></td><td>Bajo partición prioriza Consistency; sin partición <em>también</em> prioriza Consistency (paga latencia de TrueTime commit-wait siempre)</td></tr>
+    <tr><td><strong>MongoDB</strong> (default)</td><td><strong>PA/EC</strong></td><td>Tiende a availability bajo partición; consistencia en operación normal</td></tr>
+    <tr><td><strong>PostgreSQL / DBs single-node CP</strong></td><td><strong>PC/EC</strong></td><td>Consistencia priorizada siempre</td></tr>
+  </table>
+
+  <h3>CAP como caso especial del espectro consistencia/latencia</h3>
+  <p>La visión unificada: CAP es un <em>caso especial</em>. La linearizability existe en un <strong>espectro continuo de consistencia vs latencia</strong>: cuanto más fuerte la garantía, más coordinación entre réplicas, más latencia. La partición es simplemente el extremo donde la latencia se vuelve <em>infinita</em> (las réplicas no se pueden alcanzar) y el trade-off latencia/consistencia se convierte en disponibilidad/consistencia. Por eso PACELC es superior: no trata la partición como un caso aparte binario, sino como el extremo de un continuo que ya operaba en la cláusula "Else".</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Recitar "CAP: elegí 2 de 3" &mdash; señal de comprensión superficial. La P no es opcional.</li>
+      <li>Creer que "CP" significa "no disponible nunca" &mdash; solo sacrifica disponibilidad <em>durante</em> una partición.</li>
+      <li>Pensar que la linearizability solo cuesta durante particiones &mdash; cuesta latencia siempre (Attiya-Welch).</li>
+      <li>No conocer PACELC ni el trade-off latencia/consistencia en operación normal (la "E").</li>
+      <li>Ubicar mal los sistemas (Dynamo como CP, Spanner como AP).</li>
+      <li>Usar CAP para "justificar" el modelo de memoria de una CPU multi-core (ahí el motivo es performance, no fault tolerance).</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> plantea CAP como "consistente o disponible cuando hay partición", no como "2 de 3"; ubica Dynamo (AP) vs Spanner (CP).</li>
+      <li><strong>Señal staff:</strong> critica la formulación ingenua (la partición es un fault, no una opción); explica que la linearizability cuesta latencia <em>incluso sin partición</em> (Attiya-Welch, y el ejemplo de la RAM multi-core donde el motivo es performance); usa <strong>PACELC</strong> para capturar el trade-off latencia/consistencia normal; y presenta CAP como caso especial de un espectro continuo consistencia/latencia donde la partición es el extremo de latencia infinita.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Explicame el teorema CAP."</p>
+    <p>El planteo correcto no es "elegí 2 de 3" &mdash; eso es engañoso. Las particiones de red son un <em>fault</em>, no una opción de diseño: ocurren quieras o no, así que no podés "elegir" no tener P. La formulación honesta es <strong>"consistente O disponible cuando hay partición"</strong>. Cuando la red funciona bien, un sistema puede dar <em>ambas</em>, consistencia y disponibilidad. Solo <em>durante</em> una partición tenés que elegir: si tu app requiere linearizability, las réplicas desconectadas deben esperar o devolver error (sacrificás A); si no la requiere, cada réplica sigue sirviendo independientemente (sacrificás C, el resultado no es linealizable). Además CAP es limitado: usa una definición rara de availability, solo contempla linearizability como consistencia y solo particiones como fault. Por eso hoy se prefiere PACELC.</p>
+
+    <p class="q">2. "¿Por qué decís que la linearizability es cara incluso cuando la red está sana?"</p>
+    <p>Porque CAP solo mira la disponibilidad <em>bajo partición</em>, y eso esconde el costo real: la linearizability cuesta <strong>latencia todo el tiempo</strong>. El teorema de <strong>Attiya-Welch</strong> prueba que el response time de lecturas y escrituras linealizables es al menos proporcional a la incertidumbre de los delays de la red &mdash; en una red de delays variables, es inevitablemente lento, siempre, no solo durante un fault. El ejemplo que lo deja claro: ni la RAM de una CPU multi-core es linealizable, porque cada core tiene su cache y store buffer y las escrituras se propagan async &mdash; y ahí no hay ninguna partición ni fault, el motivo de abandonar la linearizability es puramente <strong>performance</strong>. Por eso CAP no alcanza: hace falta PACELC, que agrega la cláusula "Else Latency vs Consistency" para el caso normal.</p>
+
+    <p class="q">3. "Clasificá DynamoDB y Spanner en PACELC y explicá la diferencia."</p>
+    <p>PACELC dice: <em>if Partition then A vs C, Else then Latency vs C</em>. <strong>DynamoDB/Cassandra son PA/EL</strong>: bajo partición eligen <strong>A</strong>vailability (siguen sirviendo con consistencia eventual/tunable), y sin partición eligen <strong>L</strong>atency (respuestas rápidas desde cualquier réplica, sin coordinar). <strong>Spanner es PC/EC</strong>: bajo partición elige <strong>C</strong>onsistency (sacrifica disponibilidad para nunca violar linearizability), y &mdash; acá está lo interesante &mdash; <em>incluso sin partición</em> elige <strong>C</strong>onsistency, pagando la latencia del <em>commit-wait</em> de TrueTime en cada transacción. Esa es exactamente la información que CAP pierde y PACELC captura: ambos sistemas serían simplemente "AP" y "CP" en CAP, pero PACELC muestra que Spanner paga consistencia con latencia <em>siempre</em>, mientras Dynamo optimiza latencia en operación normal. La partición es solo el extremo del espectro continuo consistencia/latencia donde la latencia se vuelve infinita.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: designing-data-intensive-applications-the-big-ideas-behind-r/chapters/12-9-consistency-and-consensus.md (The Cost of Linearizability, The CAP theorem, Attiya-Welch) &bull; distributed-systems-principles-and-paradigms/chapters (Ch7 Consistency and Replication)</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 61 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l61">Lección 61: Consenso, elección de líder y 2PC</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Dominar el problema del <strong>consenso</strong> como la abstracción fundamental de la que dependen leader election, atomic commit, uniqueness constraints y linearizable storage. Saber enunciar sus cuatro propiedades formales, explicar por qué FLP no lo hace imposible en la práctica (timeouts), distinguir 2PC de un algoritmo de consenso fault-tolerant (Raft/Paxos/Zab/VSR con epoch + quorum), y describir con precisión el rol de coordinadores como ZooKeeper/etcd y de los algoritmos clásicos de elección (Bully/Ring).</p>
+  </div>
+
+  <h3>Qué es consenso y por qué todo se reduce a él</h3>
+  <p>Consenso es "hacer que varios nodos se pongan de acuerdo en algo". Parece trivial y por eso se construyeron muchos sistemas rotos creyendo que era fácil. Kleppmann demuestra que una familia entera de problemas es <strong>equivalente a consenso</strong>: un registro linealizable con compare-and-set (o increment-and-get), el total order broadcast, la atomic commit distribuida y la leader election. Si sabés resolver uno, podés transformarlo en solución para los demás. Esa es la razón por la que consenso es la pieza central de la fase.</p>
+
+  <div class="key-concept">
+    <strong>Las cuatro propiedades formales del consenso.</strong> Uno o más nodos proponen valores y el algoritmo decide uno:
+    <ul>
+      <li><strong>Uniform agreement:</strong> no hay dos nodos que decidan valores distintos.</li>
+      <li><strong>Integrity:</strong> ningún nodo decide dos veces (una vez decidido, no cambiás de opinión).</li>
+      <li><strong>Validity:</strong> si un nodo decide <em>v</em>, entonces <em>v</em> fue propuesto por algún nodo (descarta soluciones triviales como "decidir siempre null").</li>
+      <li><strong>Termination:</strong> todo nodo que no crashea eventualmente decide algún valor. Es la propiedad que formaliza la <em>fault tolerance</em>.</li>
+    </ul>
+    Agreement, integrity y validity son <strong>safety</strong> (siempre deben cumplirse, incluso si crashea la mayoría); termination es <strong>liveness</strong> (se cumple bajo el supuesto de que menos de la mitad de los nodos falla y la red eventualmente se recupera).
+  </div>
+
+  <h3>FLP y el rol de los timeouts</h3>
+  <p>El resultado <strong>FLP</strong> (Fischer, Lynch, Paterson) prueba que <em>no existe</em> algoritmo determinista que siempre alcance consenso si un nodo puede crashear. La clave: FLP se prueba en el <strong>modelo asíncrono</strong>, sin relojes ni timeouts, donde "un nodo arbitrariamente lento es indistinguible de uno crasheado" (mismo problema que enunciaba Tanenbaum). En cuanto el algoritmo puede usar <strong>timeouts</strong> (un detector de fallas, aunque a veces se equivoque) o incluso solo números aleatorios, el consenso se vuelve resoluble. Por eso FLP es teóricamente profundo pero en la práctica los sistemas alcanzan consenso todos los días.</p>
+
+  <h3>Atomic commit y Two-Phase Commit (2PC)</h3>
+  <p>El <strong>atomic commit problem</strong>: una transacción que abarca varios nodos/particiones debe terminar <em>todos commit</em> o <em>todos abort</em>, nunca mezclado. No alcanza con mandar commit a cada nodo por separado: unos podrían detectar un constraint violation y abortar mientras otros ya commitearon, y un commit es <strong>irrevocable</strong> (una vez visible, otras transacciones dependen de él). <strong>2PC</strong> resuelve esto introduciendo un <strong>coordinator</strong> (transaction manager) y dividiendo el commit en dos fases.</p>
+
+  <div class="warning" style="background:rgba(210,153,34,0.1);border-left-color:var(--yellow);">
+    <strong>2PC &ne; 2PL.</strong> Two-Phase <em>Commit</em> da atomic commit distribuido; Two-Phase <em>Locking</em> da serializable isolation. Comparten "two-phase" en el nombre y nada más. Confundirlos es un error clásico en entrevista.
+  </div>
+
+  <h4>El sistema de promesas (por qué 2PC sí es atómico)</h4>
+  <ul>
+    <li>La app pide un <strong>transaction ID global</strong> al coordinator y ejecuta reads/writes en cada participante bajo ese ID.</li>
+    <li><strong>Fase 1 (prepare / VOTE-REQUEST):</strong> el coordinator pregunta a cada participante si <em>puede</em> commitear. Al responder "yes" (VOTE_COMMIT), el participante escribe todos los datos a disco y <strong>renuncia al derecho de abortar</strong>: promete que va a poder commitear sin error si se lo piden. Punto de no retorno #1.</li>
+    <li><strong>Fase 2 (commit / abort):</strong> si <em>todos</em> votaron "yes", el coordinator escribe la decisión a su transaction log en disco &mdash; ese es el <strong>commit point</strong>, punto de no retorno #2 &mdash; y recién ahí manda GLOBAL_COMMIT. Si algún participante votó "no", manda GLOBAL_ABORT. Si un commit/abort falla o timeoutea, el coordinator <strong>reintenta indefinidamente</strong>.</li>
+  </ul>
+  <p>El commit de un solo nodo funde esos dos puntos en uno (escribir el commit record al log). 2PC los separa: por eso la analogía del casamiento &mdash; después de decir "I do" (voto yes) no podés retractarte, aunque te desmayes; al recuperarte consultás al coordinator por tu transaction ID.</p>
+
+  <h4>Máquina de estados de 2PC</h4>
+  <pre><code>COORDINATOR                          PARTICIPANT
+-----------                          -----------
+INIT                                 INIT
+ | envia VOTE-REQUEST a todos         | espera VOTE-REQUEST
+ v                                     |  (timeout -> VOTE_ABORT, aborta)
+WAIT  &lt;----- recibe votos -----        v
+ | todos VOTE_COMMIT?                 READY  (voto yes, ya no puedo abortar solo)
+ |   si -> escribe COMMIT al log       | espera decision global
+ |   no -> ABORT                       |  (timeout -> BLOQUEADO / in-doubt:
+ v                                     |   NO puede decidir unilateralmente)
+COMMIT / ABORT                         v
+ | envia GLOBAL_COMMIT/ABORT          COMMIT / ABORT
+ | (reintenta forever)
+
+Estados bloqueantes: coordinator en WAIT; participante en INIT y sobre todo en READY.
+El participante en READY que pierde al coordinator queda IN-DOUBT: ni commit ni abort
+son seguros (otro pudo haber votado distinto). Solo puede esperar a que el coord vuelva.</code></pre>
+
+  <div class="key-concept">
+    <strong>Coordinator failure = blocking.</strong> Si el coordinator crashea despus de que los participantes votaron "yes", quedan <strong>in doubt</strong>: no pueden abortar (otro pudo commitear) ni commitear (otro pudo abortar), y <em>ni un timeout ayuda</em>. Por eso 2PC es un <strong>blocking atomic commit protocol</strong>. Además, mientras están in-doubt <strong>retienen los locks</strong> de sus filas &mdash; si el coordinator tarda 20 min en volver, 20 min de locks; si su log se pierde, locks para siempre hasta intervención manual.
+  </div>
+
+  <h4>3PC, XA y decisiones heurísticas</h4>
+  <p><strong>Three-phase commit (3PC)</strong> se propuso como versión no bloqueante, pero <em>asume red con delay acotado y nodos con response time acotado</em>; en sistemas reales con delays no acotados y process pauses no garantiza atomicidad. En general, un atomic commit no bloqueante requiere un <strong>perfect failure detector</strong>, y en una red asíncrona un timeout no es un detector confiable. Por eso 2PC sigue vigente pese al problema del coordinator. <strong>XA</strong> (X/Open eXtended Architecture, 1991) es el estándar &mdash; en realidad una C API, no un protocolo de red &mdash; para hacer 2PC entre tecnologías heterogéneas (Postgres, MySQL, Oracle, ActiveMQ, IBM MQ vía JTA/JMS). Sus límites: el coordinator es un SPOF que a menudo no es HA, vuelve stateful a la app, es lowest-common-denominator (no detecta deadlocks ni SSI cross-system) y <strong>amplifica fallas</strong> (si cualquier participante muere, la transacción falla). El escape de emergencia son las <strong>heuristic decisions</strong>: un participante decide unilateralmente &mdash; eufemismo por "probablemente rompo atomicidad".</p>
+
+  <h3>Consenso fault-tolerant: epoch/term + quorum</h3>
+  <p>Los mejores algoritmos de consenso fault-tolerant son <strong>Viewstamped Replication (VSR), Paxos, Raft y Zab</strong>. Casi ninguno usa el modelo formal de decidir un solo valor: deciden una <em>secuencia</em> de valores, o sea implementan <strong>total order broadcast</strong> (equivalente a rondas repetidas de consenso; en Paxos esa optimización es Multi-Paxos). Todos usan internamente un líder pero no garantizan que sea único; en cambio garantizan unicidad <em>por epoch</em>.</p>
+
+  <div class="key-concept">
+    <strong>Epoch numbering + quorum voting.</strong> Cada algoritmo define un número de época &mdash; <em>ballot number</em> en Paxos, <em>view number</em> en VSR, <em>term number</em> en Raft &mdash; totalmente ordenado y monotónico. Cada vez que se sospecha muerto al líder, se hace una elección con epoch incrementado; ante conflicto, gana el líder de <strong>epoch más alto</strong>. Antes de decidir, el líder junta votos de un <strong>quorum</strong> (normalmente mayoría). Hay <strong>dos rondas de votación</strong>: una para elegir líder y otra para votar cada propuesta. La clave es que <strong>los quorums de las dos rondas se solapan</strong>: si una propuesta gana, al menos un nodo que la votó participó también en la última elección de líder &mdash; así, si la votación de la propuesta no revela un epoch mayor, el líder sabe que sigue vigente.
+  </div>
+
+  <table>
+    <tr><th>Aspecto</th><th>2PC</th><th>Consenso fault-tolerant (Raft/Paxos/Zab/VSR)</th></tr>
+    <tr><td>Coordinador/líder</td><td>Fijo, <strong>no</strong> electo</td><td>Electo por votación, único por epoch</td></tr>
+    <tr><td>Votos necesarios</td><td><strong>Todos</strong> los participantes ("yes")</td><td><strong>Mayoría</strong> (quorum)</td></tr>
+    <tr><td>Ante falla del líder</td><td><strong>Bloquea</strong> (in-doubt)</td><td>Elige nuevo líder y continúa (termination)</td></tr>
+    <tr><td>Recovery</td><td>Manual si se pierde el log</td><td>Proceso de recovery que preserva safety</td></tr>
+    <tr><td>Tolera</td><td>0 fallas sin bloquear</td><td>Minoría de fallas (2 de 5, 1 de 3)</td></tr>
+  </table>
+
+  <h4>Límites del consenso</h4>
+  <ul>
+    <li>Requiere <strong>mayoría estricta</strong>: mínimo 3 nodos para tolerar 1 falla, 5 para tolerar 2. Bajo partición, solo el lado mayoritario progresa.</li>
+    <li>La votación es <strong>synchronous replication</strong> &mdash; por eso muchas DBs prefieren async y aceptan perder datos en failover.</li>
+    <li>Membership suele ser <strong>estática</strong>; el dynamic membership es menos entendido.</li>
+    <li>Sensible a redes malas: Raft puede quedar rebotando el liderazgo con un solo link inestable; frecuentes elecciones matan el throughput.</li>
+    <li>Asume <strong>no-Byzantine</strong>; hacerlo robusto a Byzantine exige que menos de 1/3 de los nodos mientan (ver L62).</li>
+  </ul>
+
+  <h3>ZooKeeper / etcd: consenso como servicio</h3>
+  <p>ZooKeeper (modelado sobre Chubby de Google) y etcd son "coordination services": guardan poca data (cabe en memoria) replicada con total order broadcast, y exponen justo las primitivas que necesitás para coordinación distribuida. Rara vez los usás directo &mdash; HBase, YARN, Kafka, Consul dependen de ellos por detrás. Ofrecen:</p>
+  <ul>
+    <li><strong>Locks/leader election linealizables:</strong> compare-and-set atómico; solo uno gana. Es lo único que realmente <em>requiere</em> consenso.</li>
+    <li><strong>Fencing tokens:</strong> el <code>zxid</code> (transaction ID) y <code>cversion</code> son monotónicos &mdash; sirven de token para prevenir el problema del leader-and-lock (ver L62).</li>
+    <li><strong>Sessions + ephemeral nodes:</strong> heartbeats detectan clientes muertos; los locks se liberan solos al expirar la sesión.</li>
+    <li><strong>Watches:</strong> notificación en vez de polling &mdash; un cliente se entera cuando otro entra o falla.</li>
+    <li><strong>Membership + service discovery:</strong> acoplando failure detection con consenso, los nodos acuerdan quién está vivo. Ojo: service discovery <em>no</em> requiere consenso (DNS con caché stale basta); la leader election <em>sí</em>.</li>
+  </ul>
+  <p>ZooKeeper corre en 3&ndash;5 nodos y hace sus mayorías entre ellos mientras sirve a miles de clientes: "outsourcea" consenso, ordering y failure detection a un servicio externo.</p>
+
+  <h3>Algoritmos clásicos de elección (Tanenbaum): Bully y Ring</h3>
+  <p>Muchos algoritmos distribuidos requieren un proceso <em>coordinator</em>. Los algoritmos de elección buscan que, arrancada una elección, todos terminen de acuerdo en quién es el nuevo coordinator &mdash; típicamente el proceso <strong>vivo con el número (ID) más alto</strong>.</p>
+  <div class="key-concept">
+    <strong>Bully algorithm</strong> (Garcia-Molina, 1982): cuando P nota que el coordinator no responde, manda ELECTION a todos los procesos con número <em>mayor</em>. Si nadie responde, P gana y se vuelve coordinator. Si alguno mayor responde ("stop"), ese sigue el proceso y P se retira. Eventualmente el mayor vivo gana y anuncia con COORDINATOR. "El más grande del pueblo siempre gana" &mdash; de ah&iacute; el nombre. Un proceso que se recupera y es el mayor, hace una elección y retoma el mando.
+  </div>
+  <div class="key-concept">
+    <strong>Ring algorithm</strong> (sin token): los procesos están ordenados en anillo y cada uno conoce a su sucesor. Al notar la caída del coordinator, un proceso arma un mensaje ELECTION con su propio número y lo circula; cada uno agrega su ID. Cuando el mensaje vuelve al iniciador, este lo convierte en COORDINATOR (el de ID más alto de la lista) y lo circula de nuevo para informar a todos. Si dos procesos inician a la vez, ambas vueltas convergen al mismo ganador.
+  </div>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Decir que FLP hace "imposible" el consenso &mdash; olvidar que solo aplica al modelo asíncrono puro; con timeouts o random, es resoluble.</li>
+      <li>Presentar 2PC como algoritmo de consenso "bueno" &mdash; es consenso, pero bloqueante y con coordinador no electo; no cumple termination.</li>
+      <li>Confundir <strong>2PC con 2PL</strong>.</li>
+      <li>No explicar los dos puntos de no retorno (voto "yes" del participante; commit point del coordinator en disco).</li>
+      <li>Creer que un participante in-doubt puede resolver con timeout &mdash; no puede; retiene locks hasta que el coordinator vuelva.</li>
+      <li>Olvidar que consenso necesita <strong>mayoría</strong> (3 para tolerar 1), mientras 2PC necesita <strong>unanimidad</strong>.</li>
+      <li>No mencionar epoch/term ni el solapamiento de quorums entre las dos rondas de votación.</li>
+      <li>Pensar que service discovery requiere consenso (no; DNS stale alcanza).</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> enuncia las cuatro propiedades del consenso; describe correctamente las dos fases de 2PC y el rol del coordinator; sabe que ZooKeeper/etcd dan leader election y locks fault-tolerant; conoce Bully/Ring.</li>
+      <li><strong>Señal staff:</strong> conecta que linearizable CAS, total order broadcast, atomic commit y leader election son <em>equivalentes a consenso</em>; explica FLP y por qué los timeouts lo esquivan; contrasta 2PC (bloqueante, unánime, coord no electo) con Raft/Paxos/Zab/VSR (epoch + quorum mayoritario, con recovery); articula por qué los quorums de las dos rondas deben solaparse; entiende el trade-off de que consenso es synchronous replication y por qué frecuentes elecciones destruyen throughput.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Qué es consenso y por qué decís que muchos problemas 'son' consenso?"</p>
+    <p>Consenso es lograr que varios nodos acuerden un valor cumpliendo cuatro propiedades: <strong>agreement</strong> (nadie decide distinto), <strong>integrity</strong> (nadie decide dos veces), <strong>validity</strong> (lo decidido fue propuesto) y <strong>termination</strong> (todo nodo que no crashea decide). Las tres primeras son safety y la última es liveness. Lo profundo es que un registro linealizable con compare-and-set, el total order broadcast, la atomic commit distribuida y la leader election son <em>equivalentes</em>: resolviste uno, los resolviste todos. Por eso consenso es la abstracción central &mdash; y también por qué es difícil: FLP prueba que en el modelo asíncrono puro (sin relojes) ningún algoritmo determinista siempre termina si un nodo puede crashear, porque un nodo lento es indistinguible de uno muerto. En la práctica agregamos timeouts &mdash; un failure detector imperfecto &mdash; y eso alcanza para esquivar FLP y terminar.</p>
+
+    <p class="q">2. "Explicá 2PC y por qué es bloqueante. ¿En qué se diferencia de Raft?"</p>
+    <p>2PC da atomic commit distribuido con un coordinator. <strong>Fase 1 (prepare):</strong> el coordinator pregunta a cada participante si puede commitear; al votar "yes" el participante escribe su data a disco y renuncia a abortar &mdash; promete commitear si se lo piden. <strong>Fase 2:</strong> si todos votaron yes, el coordinator escribe la decisión a su log (el commit point) y manda GLOBAL_COMMIT, reintentando forever; si alguno votó no, GLOBAL_ABORT. Es <strong>bloqueante</strong> porque si el coordinator crashea después de los "yes", los participantes quedan <em>in-doubt</em>: no pueden commitear (otro pudo abortar) ni abortar (otro pudo commitear), ni el timeout los salva, y mientras tanto retienen locks. La diferencia con Raft/Paxos/Zab: 2PC tiene coordinador <strong>no electo</strong> y exige <strong>unanimidad</strong>, así que no cumple termination; los algoritmos de consenso eligen líder por epoch/term, solo necesitan <strong>mayoría</strong> (2 de 5), y definen un recovery que mantiene safety tras cada elección &mdash; por eso siguen progresando aunque caiga una minoría de nodos.</p>
+
+    <p class="q">3. "¿Para qué sirve ZooKeeper y qué garantiza el epoch number?"</p>
+    <p>ZooKeeper (como Chubby o etcd) es un coordination service: guarda poca data replicada por total order broadcast y expone locks/leader-election linealizables, fencing tokens (el zxid monotónico), sessions con ephemeral nodes para detectar muertes, watches para no pollear, y membership/service-discovery. Lo único que realmente necesita consenso es la operación atómica linealizable; el resto se apoya en eso. Corre en 3&ndash;5 nodos haciendo mayorías entre ellos y sirviendo a miles de clientes. El <strong>epoch number</strong> (term en Raft, view en VSR, ballot en Paxos) es lo que hace segura la leader election: es monotónico y totalmente ordenado; cada elección lo incrementa y, ante dos líderes en conflicto, gana el de epoch mayor. Antes de decidir, el líder junta un quorum y verifica que ningún nodo conozca un epoch más alto &mdash; y como el quorum de la propuesta se solapa con el de la última elección, si no aparece un epoch mayor, sabe que sigue siendo líder. Eso previene split brain sin necesidad de que el líder sea globalmente único, solo único por epoch.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: designing-data-intensive-applications-the-big-ideas-behind-r/chapters/12-9-consistency-and-consensus.md (Atomic Commit &amp; Two-Phase Commit, Distributed Transactions in Practice, XA, Fault-Tolerant Consensus, Epoch numbering and quorums, Membership and Coordination Services) &bull; distributed-systems-principles-and-paradigms/chapters/15-paginas-281300.md (6.5 Election Algorithms: Bully, Ring) &bull; distributed-systems-principles-and-paradigms/chapters/19-paginas-361380.md (8.5 Distributed Commit: two-phase &amp; three-phase commit)</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 62 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l62">Lección 62: Locks distribuidos, fencing tokens, Byzantine y gossip</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Entender por qué un lock distribuido no basta para garantizar exclusión (una GC pause invalida el lease) y cómo los <strong>fencing tokens</strong> lo arreglan; distinguir fallas crash de <strong>fallas Byzantine</strong> y saber el umbral de quorum (n &ge; 3k+1); formalizar los <strong>system models</strong> (synchronous / partial synchrony / asynchronous, crash-stop / crash-recovery / Byzantine) y las propiedades de <strong>safety vs liveness</strong>; y dominar los <strong>protocolos gossip/epidemic</strong> (push/pull/push-pull, anti-entropy, O(log N)) para diseminación, agregación y failure detection.</p>
+  </div>
+
+  <h3>El problema del leader-and-lock</h3>
+  <p>Muchos sistemas necesitan que haya "solo uno" de algo: un solo líder por partición (evitar split brain), un solo cliente escribiendo un recurso, un solo dueño de un username. El peligro: aunque un nodo <em>crea</em> ser "el elegido", eso no significa que un quorum esté de acuerdo. Pudo haber sido líder, y mientras estaba pausado por GC o desconectado, los demás lo declararon muerto y eligieron otro. Si sigue actuando como líder, corrompe el sistema.</p>
+  <div class="warning">
+    <strong>Una GC pause invalida el lease.</strong> Caso real (bug de HBase): el cliente 1 obtiene un lease sobre un archivo, entra en una stop-the-world GC pause de decenas de segundos, el lease expira, el cliente 2 obtiene el lease y escribe. Cuando el cliente 1 revive, <em>cree</em> que su lease sigue válido y también escribe &mdash; ambas escrituras chocan y corrompen el archivo. El problema es genérico: entre que chequeás <code>lease.isValid()</code> y ejecutás la operación puede pasar una pausa arbitraria (GC, VM suspend, swap, SIGSTOP) sin que el hilo se entere.
+  </div>
+
+  <h3>Fencing tokens</h3>
+  <div class="key-concept">
+    <strong>Fencing:</strong> cada vez que el lock server otorga un lock/lease devuelve un <strong>fencing token</strong>, un número que <em>aumenta monotónicamente</em>. El cliente debe incluir su token en cada write al recurso, y <strong>el recurso mismo rechaza</strong> cualquier write con un token menor a uno ya procesado. El chequeo <em>debe</em> vivir en el lado del servidor de storage &mdash; no alcanza con que el cliente revise su propio estado, porque un cliente pausado tiene un estado mentiroso.
+  </div>
+  <pre><code>// Lock server: token siempre creciente
+grant_lock(resource):
+    token = atomic_increment(resource.counter)   // monotonico
+    return lease(resource, token)
+
+// Storage server: valida y "cerca" (fence) writes viejos
+handle_write(resource, token, data):
+    if token &lt; resource.highest_token_seen:
+        reject("stale token")                    // cliente pausado: bloqueado
+    else:
+        resource.highest_token_seen = token
+        apply(data)
+
+// Escenario:
+// cliente 1 -> lease token=33 ; GC pause ; lease expira
+// cliente 2 -> lease token=34 ; write(token=34) OK  (highest=34)
+// cliente 1 revive -> write(token=33) -> RECHAZADO (33 &lt; 34)</code></pre>
+  <p>En ZooKeeper el <code>zxid</code> o <code>cversion</code> sirven de fencing token por ser monotónicos. Chequear el token del lado del servidor no es un defecto: es sano que un servicio se proteja de clientes que no se portan bien &mdash; sus prioridades suelen diferir de las del servicio.</p>
+
+  <h3>Fallas Byzantine</h3>
+  <p>Los fencing tokens detienen a un nodo que actúa mal <em>por error</em> (no sabe que su lease expiró). Pero si un nodo quiere <strong>subvertir</strong> el sistema deliberadamente, puede mandar un fencing token falso. En este curso asumimos nodos <em>no confiables pero honestos</em>: pueden ser lentos, no responder o tener estado viejo, pero si responden, dicen la verdad según su conocimiento. Cuando un nodo puede <strong>mentir</strong> (mandar respuestas arbitrarias, corruptas o contradictorias), tenemos una <strong>falla Byzantine</strong>, y alcanzar consenso ah&iacute; es el <strong>Byzantine Generals Problem</strong> (Lamport, Shostak, Pease): n generales deben acordar un plan sabiendo que hay traidores entre ellos que mandan mensajes falsos, sin saber quiénes son.</p>
+  <div class="key-concept">
+    <strong>Umbral de quorum Byzantine: n &ge; 3k + 1.</strong> Un sistema es Byzantine fault-tolerant si opera correctamente aunque algunos nodos violen el protocolo o haya atacantes en la red. Los algoritmos BFT requieren que <strong>más de dos tercios</strong> de los nodos funcionen bien &mdash; equivalente: <strong>menos de un tercio</strong> son Byzantine. Para tolerar <em>k</em> nodos Byzantine necesitás <strong>n &ge; 3k + 1</strong> nodos (con 4 nodos, a lo sumo 1 puede mentir). El consenso robusto a Byzantine (p. ej. PBFT) existe con esa cota.
+  </div>
+  <pre><code>Tolerar k fallas Byzantine:   n &ge; 3k + 1     (mayoria &gt; 2/3 correctos)
+Tolerar k fallas crash:       n &ge; 2k + 1     (mayoria simple)
+
+k=1 Byzantine -> n=4     k=1 crash -> n=3
+k=2 Byzantine -> n=7     k=2 crash -> n=5</code></pre>
+  <p><strong>Cuándo importa BFT:</strong> aeroespacial (radiación corrompe memoria/registros y un fallo cuesta vidas), y sistemas con múltiples organizaciones que no confían entre sí &mdash; redes P2P como Bitcoin/blockchains, donde partes mutuamente desconfiadas acuerdan si una transacción ocurrió sin autoridad central. <strong>Cuándo NO:</strong> en un datacenter propio, donde todos los nodos los controlás vos, BFT casi nunca vale su costo &mdash; alcanzan autenticación, access control, encryption y firewalls. Y ojo: un bug desplegado a todos los nodos <em>no</em> se resuelve con BFT (todos fallan igual). Sí conviene protegerse de <strong>formas débiles de mentir</strong> (paquetes corruptos que evaden checksums de TCP/UDP, inputs sin sanitizar, un NTP server mal configurado detectado como outlier por mayoría) &mdash; medidas pragmáticas, no BFT completo. Nota: el modelo <strong>BAR</strong> (Byzantine-Altruistic-Rational) generaliza esto clasificando nodos en Byzantine, altruistas (siguen el protocolo) y racionales (se desvían solo si les conviene).</p>
+
+  <h3>System models: safety vs liveness</h3>
+  <p>Para razonar sobre correctitud formalizamos qué fallas asumimos con un <strong>system model</strong>. Sobre <em>timing</em>, tres modelos:</p>
+  <table>
+    <tr><th>Modelo de timing</th><th>Supuesto</th><th>Realismo</th></tr>
+    <tr><td><strong>Synchronous</strong></td><td>Delay de red, pausas y clock error <em>acotados</em> por una cota fija conocida</td><td>Irreal para la mayoría de sistemas</td></tr>
+    <tr><td><strong>Partial synchrony</strong></td><td>Se comporta como synchronous <em>la mayor parte del tiempo</em>, pero a veces excede las cotas</td><td><strong>El más útil</strong> en la práctica</td></tr>
+    <tr><td><strong>Asynchronous</strong></td><td>Sin supuestos de timing; ni siquiera hay reloj (no timeouts)</td><td>Muy restrictivo (dominio de FLP)</td></tr>
+  </table>
+  <p>Sobre <em>fallas de nodo</em>: <strong>crash-stop</strong> (un nodo solo falla crasheando y no vuelve jamás), <strong>crash-recovery</strong> (crashea y puede volver; conserva stable storage en disco, pierde estado en memoria) y <strong>Byzantine</strong> (hace cualquier cosa, incluso engañar). El modelo más útil para sistemas reales es <strong>partial synchrony + crash-recovery</strong>.</p>
+  <div class="key-concept">
+    <strong>Safety vs liveness.</strong> Una propiedad de <strong>safety</strong> ("nada malo pasa") se puede señalar el instante exacto en que se viola, y una vez violada el daño es irreversible (ej.: unicidad y monotonía del fencing token). Una de <strong>liveness</strong> ("algo bueno eventualmente pasa" &mdash; suele llevar la palabra "eventually") puede no cumplirse ahora pero mantener la esperanza futura (ej.: disponibilidad; eventual consistency es liveness). Regla de oro de los algoritmos distribuidos: exigir que <strong>safety se cumpla siempre</strong> (aunque crashee todo), y permitir <em>caveats</em> en liveness (ej.: "hay respuesta solo si una mayoría no crashea y la red eventualmente se recupera").
+  </div>
+
+  <h3>Protocolos gossip / epidemic (Tanenbaum)</h3>
+  <p>Los <strong>epidemic protocols</strong> propagan información entre muchísimos nodos usando solo información local, sin coordinador central. La metáfora es epidemiológica al revés: en vez de frenar el contagio, querés <strong>"infectar"</strong> todos los nodos con la novedad lo más rápido posible. Un nodo <em>infected</em> tiene data que quiere difundir; uno <em>susceptible</em> aún no la vio.</p>
+  <div class="key-concept">
+    <strong>Anti-entropy</strong> (comparación periódica de estado entre pares): cuando P elige un par Q al azar, hay tres estrategias de intercambio:
+    <ul>
+      <li><strong>Push:</strong> P solo empuja sus updates a Q. Malo cuando ya muchos están infectados (baja probabilidad de que un infected elija a un susceptible).</li>
+      <li><strong>Pull:</strong> P solo pide updates a Q. Mejor cuando muchos están infectados (los susceptibles disparan la propagación al contactar infectados).</li>
+      <li><strong>Push-pull:</strong> ambos se mandan updates. <strong>La mejor estrategia.</strong></li>
+    </ul>
+    Con un solo nodo infectado, cualquier forma de anti-entropy propaga un update en <strong>O(log N)</strong> rounds (un round = tiempo en que cada nodo toma la iniciativa una vez).
+  </div>
+  <p><strong>Gossiping</strong> propiamente dicho (rumor mongering): cuando P recibe un item nuevo x, contacta a un Q arbitrario y le empuja x; pero si Q ya lo conocía, P pierde interés y con probabilidad 1/k deja de difundirlo (como Bob que se cansa de contar el chisme cuando descubre que Alice ya lo sabía). Gossiping esparce rapidísimo pero <strong>no garantiza</strong> que todos se enteren: queda una fracción <em>s</em> de nodos ignorantes. Por eso se combina <strong>gossiping + anti-entropy</strong>: gossip para velocidad, anti-entropy para cerrar los que quedaron afuera. Ventaja principal: <strong>escalabilidad</strong>. Un problema es borrar data (los "death certificates") y el supuesto de poder elegir cualquier nodo al azar (mitigado con <em>directional gossiping</em>).</p>
+  <p>Otros usos del gossip además de diseminar updates: <strong>aggregation</strong> (calcular promedios/máximos globales gossipeando valores), construcción de topologías, y <strong>failure detection</strong>. Tanenbaum: como para enmascarar fallas primero hay que detectarlas, el failure detection se hace pingueando activamente, o como <em>side-effect</em> del gossip (cada nodo gossipea su disponibilidad; ej. Obduro de Vogels). Punto clave: un failure detector ideal debe <strong>distinguir fallas de red de fallas de nodo</strong> &mdash; ante un timeout de ping, el nodo pide a sus vecinos que intenten alcanzar al presunto caído antes de declararlo muerto, para no confundir una partición con un crash (mismo espíritu que el Phi Accrual failure detector de DDIA, usado en Cassandra/Akka).</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Proponer un lock distribuido "y listo" sin fencing tokens &mdash; ignora que una GC pause invalida el lease.</li>
+      <li>Poner el chequeo del token en el <em>cliente</em> en vez de en el <em>recurso</em> (el cliente pausado miente).</li>
+      <li>Confundir crash con Byzantine, o creer que BFT resuelve bugs desplegados a todos los nodos.</li>
+      <li>Errar la cota: decir n &ge; 2k+1 para Byzantine (es 2k+1 para crash; <strong>3k+1</strong> para Byzantine).</li>
+      <li>Proponer BFT en un datacenter propio &mdash; costo injustificado; ah&iacute; alcanzan auth/encryption/firewalls.</li>
+      <li>No distinguir safety de liveness, o pedir liveness sin caveats ("siempre responde" es imposible bajo partición total).</li>
+      <li>Creer que gossip garantiza entrega total (no; hace falta anti-entropy para cerrar la cola).</li>
+      <li>No mencionar el O(log N) del gossip ni por qué push-pull gana.</li>
+      <li>Declarar un nodo muerto por un solo timeout sin distinguir partición de crash (preguntar a los vecinos).</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> reconoce que un lock distribuido necesita fencing tokens; sabe que Byzantine = nodos que mienten y que BFT necesita mayoría amplia; conoce gossip como forma escalable de diseminar estado; distingue safety de liveness informalmente.</li>
+      <li><strong>Señal staff:</strong> deriva el problema del leader-and-lock desde una process pause concreta y ubica el chequeo del token en el recurso; da la cota exacta <strong>n &ge; 3k+1</strong> y explica cuándo BFT vale la pena (aeroespacial, P2P/blockchain) y cuándo no; formaliza los tres modelos de timing y de falla y elige partial-synchrony + crash-recovery como el realista; define safety/liveness con precisión (safety siempre, liveness con caveats); explica push vs pull vs push-pull, el O(log N), y por qué combinar gossip con anti-entropy; y conecta failure detection por gossip con la necesidad de distinguir partición de crash preguntando a los vecinos.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Diseñá un lock distribuido. ¿Qué sale mal y cómo lo arreglás?"</p>
+    <p>Un lock/lease no basta por sí solo. El caso que rompe todo: el cliente 1 toma el lease, sufre una stop-the-world GC pause (o VM suspend, o swap) más larga que el lease; el lease expira, el cliente 2 lo toma y escribe; cuando el 1 revive, <em>cree</em> que su lease sigue válido y también escribe &mdash; corrupción (bug real de HBase). La causa raíz es que entre chequear <code>lease.isValid()</code> y ejecutar la escritura puede pasar una pausa arbitraria sin que el hilo lo note. La solución son <strong>fencing tokens</strong>: el lock server devuelve un número monotónicamente creciente con cada lease, el cliente lo adjunta a cada write, y <strong>el storage rechaza cualquier write con token menor</strong> a uno ya visto. As&iacute; el write viejo del cliente 1 (token 33) es rechazado porque el storage ya procesó el token 34. Crucial: el chequeo va en el recurso, no en el cliente &mdash; un cliente pausado no es fuente confiable de su propio estado. En ZooKeeper el zxid sirve de token.</p>
+
+    <p class="q">2. "¿Qué es una falla Byzantine y cuántos nodos necesito para tolerarla? ¿Cuándo te importa?"</p>
+    <p>Una falla Byzantine es un nodo que <strong>miente</strong>: manda respuestas arbitrarias, corruptas o contradictorias &mdash; a propósito o por corrupción de hardware &mdash; a diferencia del modelo honesto donde un nodo puede ser lento o callarse pero no engañar. Acordar en ese entorno es el Byzantine Generals Problem. Para tolerar <em>k</em> nodos Byzantine necesitás <strong>n &ge; 3k+1</strong> (más de dos tercios honestos): con 4 nodos tolerás 1 mentiroso. Compará con crash, que solo pide 2k+1. Me importa en dos escenarios: aeroespacial/safety-critical (la radiación corrompe memoria y un fallo mata gente) y sistemas multi-organización sin confianza mutua &mdash; P2P y blockchains como Bitcoin, que hacen que partes desconfiadas acuerden sin autoridad central. En un datacenter propio no vale la pena: controlo todos los nodos, as&iacute; que uso auth, encryption y firewalls; BFT es caro y ni siquiera cubre un bug desplegado a todos por igual. Lo que sí hago siempre son defensas contra "mentiras débiles": checksums de aplicación, sanitizar inputs, y NTP con varios servidores para descartar el outlier.</p>
+
+    <p class="q">3. "Necesitás propagar config/estado a 10.000 nodos. ¿Cómo, y qué garantías tenés?"</p>
+    <p>Usaría un <strong>protocolo gossip/epidemic</strong>: cada nodo, periódicamente, elige otro al azar e intercambia updates &mdash; sin coordinador central, lo que lo hace altamente escalable. La estrategia de anti-entropy óptima es <strong>push-pull</strong> (ambos se mandan lo que el otro no tiene); push solo es malo cuando ya muchos están infectados y pull solo es mejor en esa fase, pero push-pull gana siempre. Con un único nodo infectado, un update alcanza a los N en <strong>O(log N) rounds</strong>, o sea ~14 rounds para 10.000 nodos. La garantía es <em>probabilística</em>: el gossip ppuro (rumor mongering, donde un nodo deja de difundir con prob. 1/k al toparse con alguien que ya sabía) es rapidísimo pero deja una fracción de nodos ignorantes; por eso lo <strong>combino con anti-entropy</strong> periódico, que cierra esa cola y asegura convergencia eventual. De yapa, el mismo gossip me da <strong>failure detection</strong> como side-effect (cada nodo gossipea su disponibilidad) y <strong>aggregation</strong> para métricas globales. Para no confundir una partición con un crash, ante un timeout consulto a los vecinos si ellos alcanzan al presunto caído antes de declararlo muerto.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: designing-data-intensive-applications-the-big-ideas-behind-r/chapters/11-8-the-trouble-with-distributed-systems.md (The Truth Is Defined by the Majority, The leader and the lock, Fencing tokens, Byzantine Faults, System Model and Reality, Safety and liveness) &bull; distributed-systems-principles-and-paradigms/chapters/10-paginas-181200.md (4.5.2 Gossip-Based Data Dissemination: anti-entropy push/pull/push-pull, O(log N), rumor mongering) &bull; distributed-systems-principles-and-paradigms/chapters/18-paginas-341360.md (8.2.4 Failure Detection: pinging, gossip, distinguir fallas de red de fallas de nodo)</p>
+
+  <hr>
+
+  <p class="source-ref" style="text-align:center;">Fase 6 &mdash; 14 lecciones destiladas de <em>Designing Data-Intensive Applications</em> (Kleppmann), <em>Distributed Systems</em> (Tanenbaum &amp; van Steen), <em>Clean Code</em> (Martin), <em>The Pragmatic Programmer</em> y <em>Fundamentals of Software Architecture</em>. Todo el contenido respaldado por los capítulos reales del corpus en <code>coding/books/</code>.</p>
+
+</body>
+</html>

@@ -1,0 +1,957 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fase 8 — Descomposición, trade-offs y evolución arquitectónica (senior→staff)</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --card: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --green: #3fb950;
+      --yellow: #d29922;
+      --red: #f85149;
+      --purple: #bc8cff;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+      padding: 2rem;
+      max-width: 960px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      font-size: 2rem;
+      margin-bottom: 0.5rem;
+      color: var(--accent);
+    }
+
+    h2 {
+      font-size: 1.5rem;
+      margin-top: 3rem;
+      margin-bottom: 1rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 2px solid var(--accent);
+      color: var(--accent);
+    }
+
+    h3 {
+      font-size: 1.2rem;
+      margin-top: 1.5rem;
+      margin-bottom: 0.5rem;
+      color: var(--purple);
+    }
+
+    h4 {
+      font-size: 1rem;
+      margin-top: 1.2rem;
+      margin-bottom: 0.4rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    p { margin-bottom: 1rem; }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 1rem;
+      margin-bottom: 2rem;
+    }
+
+    .score-badge {
+      display: inline-block;
+      padding: 0.2rem 0.6rem;
+      border-radius: 12px;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+
+    .score-pass { background: rgba(63, 185, 80, 0.2); color: var(--green); }
+    .score-retry { background: rgba(210, 153, 34, 0.2); color: var(--yellow); }
+    .score-fail { background: rgba(248, 81, 73, 0.2); color: var(--red); }
+
+    /* Badges de tipo/dificultad (nuevas, reusan la estetica de score-badge) */
+    .badge-coding { background: rgba(88, 166, 255, 0.2); color: var(--accent); }
+    .badge-sd { background: rgba(188, 140, 255, 0.2); color: var(--purple); }
+    .badge-diff-mid { background: rgba(210, 153, 34, 0.2); color: var(--yellow); }
+    .badge-diff-hard { background: rgba(248, 81, 73, 0.2); color: var(--red); }
+    .badge-diff-core { background: rgba(63, 185, 80, 0.2); color: var(--green); }
+
+    .lesson-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .lesson-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1rem;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .key-concept {
+      background: rgba(88, 166, 255, 0.1);
+      border-left: 3px solid var(--accent);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    .warning {
+      background: rgba(248, 81, 73, 0.1);
+      border-left: 3px solid var(--red);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    .tip {
+      background: rgba(63, 185, 80, 0.1);
+      border-left: 3px solid var(--green);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1rem 0;
+      font-size: 0.9rem;
+    }
+
+    th, td {
+      padding: 0.6rem 0.8rem;
+      text-align: left;
+      border: 1px solid var(--border);
+    }
+
+    th {
+      background: rgba(88, 166, 255, 0.1);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    td { background: var(--card); }
+
+    code {
+      background: rgba(110, 118, 129, 0.2);
+      padding: 0.15rem 0.4rem;
+      border-radius: 4px;
+      font-size: 0.9em;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+    }
+
+    pre {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 1rem;
+      overflow-x: auto;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+      font-size: 0.85rem;
+      line-height: 1.5;
+      margin: 1rem 0;
+    }
+
+    pre code { background: none; padding: 0; }
+
+    ul, ol {
+      margin-left: 1.5rem;
+      margin-bottom: 1rem;
+    }
+
+    li { margin-bottom: 0.4rem; }
+
+    .toc {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 2rem;
+    }
+
+    .toc a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    .toc a:hover { text-decoration: underline; }
+
+    .interview-answer {
+      background: rgba(63, 185, 80, 0.05);
+      border: 1px solid rgba(63, 185, 80, 0.3);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin: 1rem 0;
+    }
+
+    .interview-answer h4 {
+      color: var(--green);
+      margin-bottom: 0.8rem;
+    }
+
+    .q { color: var(--yellow); font-weight: 600; }
+
+    hr {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 2rem 0;
+    }
+
+    .source-ref {
+      color: var(--muted);
+      font-size: 0.85rem;
+      font-style: italic;
+    }
+
+    .bad { color: var(--red); font-weight: 600; }
+    .good { color: var(--green); font-weight: 600; }
+  </style>
+</head>
+<body>
+
+  <h1>Fase 8 — Descomposición, trade-offs y evolución arquitectónica</h1>
+  <p class="subtitle">Curso de preparación de entrevistas senior&rarr;staff &mdash; Destilado de <em>Fundamentals of Software Architecture</em> y <em>Software Architecture: The Hard Parts</em> (Richards &amp; Ford), <em>Learning Domain-Driven Design</em> (Khononov), <em>Clean Architecture</em> (Robert C. Martin) y <em>The Pragmatic Programmer</em> (Hunt &amp; Thomas). Es la meta-habilidad staff: analizar trade-offs sin declarar &laquo;la mejor&raquo; solución, descomponer legacy, evolucionar diseños, documentar decisiones y evaluar riesgo.</p>
+
+  <div class="toc">
+    <h3>Tabla de Contenidos</h3>
+    <ol>
+      <li><a href="#l72">Trade-off analysis, Laws of Software Architecture y ADRs</a></li>
+      <li><a href="#l73">Descomposición de monolitos y service granularity</a></li>
+      <li><a href="#l74">Evolución del diseño, migración y brownfield (strangler fig)</a></li>
+      <li><a href="#l75">Boundaries, independencia, reversibilidad y tracer bullets</a></li>
+      <li><a href="#l76">Risk analysis, risk storming y diagramming</a></li>
+      <li><a href="#l77">Architectural intersections y alineación holística</a></li>
+    </ol>
+    <p style="margin:0.8rem 0 0; font-size:0.85rem; color:var(--muted);">Cada lección: resumen conceptual denso &bull; tablas de trade-offs &bull; diagramas y ejemplos &bull; trampas de entrevista &bull; qué busca el entrevistador (senior vs staff) &bull; preguntas reales con respuesta modelo 10/10.</p>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 72 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l72">Lección 72: Trade-off analysis, Laws of Software Architecture y ADRs</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Argumentar toda decisión arquitectónica como un <strong>trade-off explícito</strong> &mdash; nunca &laquo;la mejor&raquo; opción &mdash; y documentarla con ADRs. Es la habilidad que separa al staff del senior: dejar de buscar silver bullets y convertirse en un árbitro objetivo de compromisos, con la disciplina de registrar el <em>por qué</em>, no solo el <em>cómo</em>.</p>
+  </div>
+
+  <h3>La premisa: no hay best practices, solo la &laquo;least worst combination&raquo;</h3>
+  <div class="key-concept">
+    <strong>Architecture is what you can't Google.</strong> (Mark Richards). Para un architect, cada problema es un copo de nieve: conflata el entorno exacto, la cultura, el budget, el skill del equipo y decenas de factores. Por eso la respuesta canónica a toda pregunta de arquitectura es <em>&laquo;it depends&raquo;</em>, y por eso existen tan pocos libros sobre arquitectura comparados con los de frameworks. La consigna de <em>The Hard Parts</em>: <strong>no busques el mejor diseño; buscá la <em>least worst combination of trade-offs</em></strong> &mdash; ninguna característica sobresale como lo haría aislada, pero el balance del conjunto promueve el éxito del proyecto.<br><br>Corolario de Rich Hickey: &laquo;Los programadores conocen los beneficios de todo y los trade-offs de nada. Los architects deben entender ambos.&raquo; Pensar como architect es mirar <em>también</em> los negativos de la solución que parece obvia.
+  </div>
+
+  <h3>Las 3 Leyes de la Arquitectura de Software (Richards &amp; Ford)</h3>
+  <table>
+    <tr><th>Ley</th><th>Enunciado</th><th>Consecuencia práctica</th></tr>
+    <tr><td><strong>1ª Ley</strong></td><td>Todo en arquitectura es un trade-off</td><td>Si creés que encontraste algo <em>sin</em> trade-off, todavía no lo identificaste. El trabajo real del architect no es hallar soluciones heroicas, es analizar compromisos.</td></tr>
+    <tr><td><strong>2ª Ley</strong></td><td><em>Why</em> es más importante que <em>how</em></td><td>Cualquier senior mira un sistema y explica <em>cómo</em> funciona; lo valioso e irrecuperable es <em>por qué</em> se eligió esa opción sobre otra. De ahí la necesidad de ADRs + diagramas.</td></tr>
+    <tr><td><strong>3ª Ley</strong></td><td>La mayoría de las decisiones no son binarias, viven en un espectro</td><td>&laquo;Una decisión es arquitectónica cuando cada opción tiene trade-offs significativos.&raquo; No fuerces todo a un binario: por eso siempre &laquo;it depends&raquo;.</td></tr>
+  </table>
+  <p><strong>Dos corolarios de la 1ª Ley.</strong> (a) <em>Missing trade-offs</em>: si no ves el trade-off, seguí buscando. Ej.: el code reuse parece puro beneficio, pero su trade-off oculto es que reusar bien exige <em>buena abstracción</em> y <em>baja volatilidad</em>; reusar dominio (que cambia rápido) genera churn en todo el sistema. (b) <em>You can't do it just once</em>: hay decenas de variables por decisión, sutiles diferencias empujan el análisis en direcciones distintas &mdash; hay que rehacer el análisis una y otra vez, incluso en situaciones parecidas. &laquo;No podemos tener decoupling <em>y</em> alto reuse: el reuse se implementa vía coupling; son fundamentalmente incompatibles.&raquo;</p>
+
+  <h3>El proceso de trade-off analysis (The Hard Parts)</h3>
+  <p>Proceso de tres pasos para cualquier decisión en arquitectura distribuida: <strong>(1)</strong> encontrar qué dimensiones están entrelazadas (entangled), <strong>(2)</strong> analizar cómo están acopladas (si cambio X, ¿fuerzo a cambiar Y?), <strong>(3)</strong> evaluar trade-offs modelando el impacto del cambio. Técnicas concretas:</p>
+  <h4>Cualitativo &gt; cuantitativo</h4>
+  <p>Casi ninguna tabla de trade-offs es cuantitativa: dos arquitecturas nunca son idénticas, así que la comparación numérica exacta es imposible. Se hace <strong>análisis cualitativo</strong> (calidad, no cantidad) sobre múltiples implementaciones. El testing con outcomes objetivos es lo que permite pasar de cualitativo a cuantitativo &mdash; &laquo;testing es el rigor ingenieril del software&raquo;.</p>
+  <h4>Listas MECE</h4>
+  <div class="key-concept">
+    <strong>MECE = Mutually Exclusive, Collectively Exhaustive.</strong> Asegurate de comparar <em>lo mismo</em>. No es válido comparar una simple message queue contra un ESB entero (el ESB <em>contiene</em> una queue y decenas de componentes más) &mdash; eso viola <em>mutually exclusive</em>. Y si evaluás high-performance queues considerando solo ESB y queue simple pero olvidás Kafka, violás <em>collectively exhaustive</em>. Cubrí el espacio completo, sin huecos ni solapes.
+  </div>
+  <h4>La trampa &laquo;out-of-context&raquo;</h4>
+  <p>El antipatrón más común: entender los trade-offs pero no saber <strong>ponderarlos</strong> según el contexto. Ejemplo canónico &mdash; <em>shared library vs shared service</em>:</p>
+  <table>
+    <tr><th>Criterio</th><th>Shared Library (compile-time)</th><th>Shared Service (runtime)</th></tr>
+    <tr><td>Código heterogéneo (multi-plataforma)</td><td class="bad">&minus; (una versión por stack)</td><td class="good">+ (irrelevante la plataforma)</td></tr>
+    <tr><td>Alta volatilidad de código</td><td class="bad">&minus; (recompilar y redeployar todo)</td><td class="good">+ (nueva func. al deployar el service)</td></tr>
+    <tr><td>Versionar cambios</td><td class="good">+ (resuelto en compile-time)</td><td class="bad">&minus; (versión en runtime)</td></tr>
+    <tr><td>Change risk</td><td class="good">+ (verificación en compilación)</td><td class="bad">&minus; (fault en runtime)</td></tr>
+    <tr><td>Performance</td><td class="good">+ (in-process call)</td><td class="bad">&minus; (network latency)</td></tr>
+    <tr><td>Fault tolerance</td><td class="good">+</td><td class="bad">&minus; (problemas de red)</td></tr>
+    <tr><td>Scalability</td><td class="good">+</td><td class="bad">&minus;</td></tr>
+  </table>
+  <p>La matriz &laquo;objetivamente&raquo; favorece la library (más positivos). <strong>Pero</strong> si el equipo tiene código en varias plataformas y no le importan performance ni scale, los dos primeros criterios pesan muchísimo más &rarr; la respuesta correcta pasa a ser el <em>shared service</em>. El análisis genérico no sirve: solo tiene valor aplicado a un contexto específico. <em>Prefer bottom line over overwhelming evidence</em>: no ahogues a los stakeholders no técnicos en detalles; reducí a 2-3 puntos clave (a menudo agregados).</p>
+
+  <h3>ADRs — Architecture Decision Records</h3>
+  <div class="key-concept">
+    Un ADR es un archivo de texto corto (1-2 páginas) que documenta <strong>una</strong> decisión arquitectónica. Evangelizados por Michael Nygard (2011), marcados &laquo;adopt&raquo; en el Thoughtworks Technology Radar (2017). Estructura de 5 secciones + 2 recomendadas:
+  </div>
+  <table>
+    <tr><th>Sección</th><th>Qué contiene</th></tr>
+    <tr><td><strong>Title</strong></td><td>Numerado secuencialmente + frase corta. Ej.: &laquo;42. Use of Asynchronous Messaging Between Order and Payment Services.&raquo;</td></tr>
+    <tr><td><strong>Status</strong></td><td>Uno de: <em>Proposed</em> / <em>Accepted</em> / <em>Superseded</em>. (Extra útil: <em>RFC</em> con deadline para feedback.) Superseded siempre asume que el previo estaba Accepted; se cruza-referencia (ADR 42 &laquo;Superseded by 68&raquo;, ADR 68 &laquo;supersedes 42&raquo;) para mantener el historial.</td></tr>
+    <tr><td><strong>Context</strong></td><td>Las fuerzas en juego: &laquo;¿qué situación me obliga a decidir?&raquo; + las alternativas consideradas. Al describir el contexto describís la arquitectura.</td></tr>
+    <tr><td><strong>Decision</strong></td><td>La decisión + su <strong>justificación</strong>. En voz afirmativa y de mando: <em>&laquo;We will use async messaging&raquo;</em>, no &laquo;creo que sería mejor&raquo;. Entender el <em>por qué</em> importa más que el cómo.</td></tr>
+    <tr><td><strong>Consequences</strong></td><td>El impacto (bueno y malo) y el trade-off analysis. Obliga a pensar si los negativos superan a los beneficios.</td></tr>
+    <tr><td><strong>Compliance</strong> (recomendada)</td><td>Cómo se gobierna/mide la decisión: ¿manual o fitness function automatizada (ArchUnit, NetArchTest)?</td></tr>
+    <tr><td><strong>Notes</strong> (recomendada)</td><td>Metadata: autor, aprobado por, fechas de creación/modificación/supersede.</td></tr>
+  </table>
+
+  <h4>Los 3 antipatrones de decisión arquitectónica</h4>
+  <p>Forman un flujo progresivo: superar cada uno lleva al siguiente.</p>
+  <table>
+    <tr><th>Antipatrón</th><th>Qué es</th><th>Antídoto</th></tr>
+    <tr><td><strong>Covering Your Assets</strong></td><td>Evitar o diferir la decisión por miedo a equivocarse (y caer en Analysis Paralysis).</td><td>Esperar al <em>last responsible moment</em> + colaborar con los devs para validar factibilidad.</td></tr>
+    <tr><td><strong>Groundhog Day</strong></td><td>Nadie sabe <em>por qué</em> se decidió, así que se rediscute infinitamente sin cerrar.</td><td>Justificar con razones <strong>técnicas y de negocio</strong> (cost, time-to-market, user satisfaction, strategic positioning).</td></tr>
+    <tr><td><strong>Email-Driven Architecture</strong></td><td>La gente pierde/olvida la decisión, o ni sabe que existe.</td><td>Un único system of record. El email solo menciona contexto + link al ADR; nunca el cuerpo de la decisión.</td></tr>
+  </table>
+
+  <div class="key-concept">
+    <strong>Last Responsible Moment.</strong> El momento de decidir es donde el <em>costo</em> de diferir (que sube con el tiempo) supera al <em>riesgo</em> de decidir (que baja a medida que se conoce más). Diferir demasiado te mete en Analysis Paralysis; diferir de menos decide con información incompleta. Buen litmus test: &laquo;¿cuándo el costo de esperar excede el riesgo de decidir?&raquo;
+  </div>
+
+  <p><strong>Architecturally significant</strong> (Nygard): una decisión es arquitectónica &mdash; aunque involucre una tecnología concreta &mdash; si afecta la <em>structure</em>, las <em>non-functional characteristics</em>, las <em>dependencies</em>, las <em>interfaces</em> o las <em>construction techniques</em>. Elegir gRPC por latencia (a costa de acoplar servicios) <em>es</em> una decisión arquitectónica.</p>
+
+  <h4>Generative AI y decisiones arquitectónicas</h4>
+  <p>Los LLMs basan sus respuestas en <em>probabilidad</em> y &laquo;best practices&raquo; &mdash; y ni la probabilidad ni las best practices tienen lugar en decisiones estructurales, porque cada contexto es único. El mejor uso actual: pedirle al LLM que <em>enumere los posibles trade-offs</em> para no perder ninguno. Tienen <strong>knowledge</strong> pero les falta <strong>wisdom</strong>: el contexto necesario es tanto que suele ser más rápido decidir uno mismo.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Declarar &laquo;microservices es la mejor arquitectura&raquo; o cualquier absoluto. En arquitectura no hay respuestas correctas, solo trade-offs. Evangelizar es peligroso: la best practice de hoy es el antipatrón de mañana, y atás tu credibilidad a una decisión que envejecerá mal.</li>
+      <li>Presentar la matriz de trade-offs como veredicto sin ponderar por contexto (trampa <em>out-of-context</em>). Todos los criterios <em>no</em> pesan igual.</li>
+      <li>Prometerle a un stakeholder &laquo;decoupling <em>y</em> máximo reuse&raquo;. Son incompatibles.</li>
+      <li>Meter la decisión en el cuerpo de un email en vez de un ADR (Email-Driven Architecture).</li>
+      <li>Confundir un ADR con documentación pasiva: su valor es capturar el <em>why</em> y el trade-off analysis, que es lo que se pierde para siempre.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> ante cualquier decisión enumera pros <em>y</em> contras, dice &laquo;it depends&raquo; y explica de qué depende, propone un ADR con Context/Decision/Consequences y justificación técnica.</li>
+      <li><strong>Señal staff:</strong> se posiciona como <em>árbitro objetivo de trade-offs</em> en vez de evangelista; pondera los criterios según el contexto de negocio (traduce &laquo;time-to-market&raquo; a &laquo;maintainability &gt; performance&raquo;); construye listas MECE; reconoce el trade-off <em>oculto</em> (reuse exige baja volatilidad); rechaza que le impongan un rol de evangelista y devuelve la conversación a trade-offs; entiende que el análisis hay que rehacerlo (2º corolario) y agrega justificación de negocio para matar el Groundhog Day.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. &laquo;Un dev propone reusar todo el código de dominio en una shared library para no duplicar. ¿Qué le decís?&raquo;</p>
+    <p>Le mostraría el trade-off oculto de la 1ª Ley: el reuse se implementa vía coupling, y reusar código efectivamente exige <strong>buena abstracción</strong> y <strong>baja volatilidad</strong>. El dominio es justamente la parte que cambia más rápido, así que es un pésimo candidato a reuse &mdash; cada cambio de la library fuerza recompilar y coordinar a todos los consumidores, generando churn en todo el sistema (la lección que la industria aprendió del SOA orquestado). Por eso los mejores blancos de reuse son la &laquo;plomería&raquo;: frameworks, libs de infraestructura, plataformas &mdash; cosas estables. Y esto subyace al bounded context de DDD: ningún context reusa detalles de implementación de otro. Si el equipo igual quiere compartir dominio, evaluaría shared service vs library con una tabla de trade-offs ponderada por su contexto (volatilidad, plataformas, performance), no por defecto.</p>
+
+    <p class="q">2. &laquo;¿Para qué sirve realmente un ADR si el sistema ya está en producción y las decisiones ya se tomaron?&raquo;</p>
+    <p>El ADR no es documentación pasiva: captura el <em>why</em>, que es lo único irrecuperable (2ª Ley: why &gt; how). En un sistema existente escribiría ADRs para las decisiones más significativas y cuestionaría si siguen siendo correctas &mdash; &laquo;¿por qué estos servicios comparten una base? ¿Hay una buena razón?&raquo;. Esto mata dos antipatrones: el <em>Groundhog Day</em> (dejar de rediscutir infinitamente porque la justificación quedó escrita) y previene que un architect nuevo revierta gRPC a REST sin saber que se eligió por latencia y termine causando timeouts upstream. Aunque el autor original ya no esté, el ejercicio de reconstruir el <em>por qué</em> destapa ineficiencias y diseño incorrecto.</p>
+
+    <p class="q">3. &laquo;Tu matriz de trade-offs favorece claramente la opción A. ¿Ya está, elegís A?&raquo;</p>
+    <p>No automáticamente &mdash; eso sería caer en la trampa <em>out-of-context</em>. La matriz cuenta positivos y negativos como si todos los criterios pesaran igual, y casi nunca pesan igual. Volvería a los objetivos de negocio para <strong>ponderar</strong>: si el negocio prioriza multi-plataforma y no le importa performance, dos criterios &laquo;menores&raquo; de la tabla se vuelven dominantes y la decisión se invierte. Además recordaría el 2º corolario: este análisis no se hace una sola vez; variables sutiles del próximo proyecto pueden empujarlo en otra dirección. Y para presentarlo a stakeholders no técnicos reduciría todo a un <em>bottom line</em> de 2-3 puntos (&laquo;¿qué es más importante, garantizar que el proceso de crédito arranca ya, o responsiveness y fault-tolerance?&raquo;), no la matriz completa.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: fundamentals-of-software-architecture/chapters/04-2-architectural-thinking.md &bull; fundamentals-of-software-architecture/chapters/25-21-architectural-decisions.md &bull; fundamentals-of-software-architecture/chapters/31-27-the-laws-of-software-architecture-revisited.md &bull; software-architecture-the-hard-parts/chapters/02-1-what-happens-when-there-are-no-best-practices.md &bull; software-architecture-the-hard-parts/chapters/18-15-build-your-own-trade-off-analysis.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 73 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l73">Lección 73: Descomposición de monolitos y service granularity</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Descomponer un monolito con un enfoque <strong>métrico y metódico</strong> (no &laquo;comiendo el elefante bocado a bocado&raquo;) y dimensionar servicios balanceando <strong>disintegradores</strong> (cuándo partir) contra <strong>integradores</strong> (cuándo volver a juntar), con drivers concretos en ambos lados.</p>
+  </div>
+
+  <h3>¿El monolito es siquiera descomponible?</h3>
+  <div class="key-concept">
+    Antes de partir nada, el paso cero es determinar si el codebase <strong>tiene estructura interna</strong>. Un <em>Big Ball of Mud</em> (Brian Foote, 1999) &mdash; event handlers cableados directo a llamadas de base, sin modularidad &mdash; carece de la característica que define a la arquitectura: estructura interna. La pregunta clave: <em>&laquo;¿es salvable este codebase?&raquo;</em>
+  </div>
+
+  <h4>Métricas de coupling para evaluar estructura</h4>
+  <table>
+    <tr><th>Métrica</th><th>Definición</th><th>Fórmula / interpretación</th></tr>
+    <tr><td><strong>Afferent coupling (C<sub>a</sub>)</strong></td><td>Conexiones <em>entrantes</em> a un artefacto (quién depende de él)</td><td>Yourdon &amp; Constantine, 1979. Al partir un monolito, medir cuántas partes usan una clase compartida como <code>Address</code>.</td></tr>
+    <tr><td><strong>Efferent coupling (C<sub>e</sub>)</strong></td><td>Conexiones <em>salientes</em> (de quién depende él)</td><td>Coupling total C<sub>t</sub> = C<sub>a</sub> + C<sub>e</sub>.</td></tr>
+    <tr><td><strong>Abstractness (A)</strong></td><td>Ratio de artefactos abstractos vs concretos</td><td>A = m<sub>a</sub> / (m<sub>a</sub> + m<sub>c</sub>). Un <code>main()</code> con 10.000 líneas puntúa ~0.</td></tr>
+    <tr><td><strong>Instability (I)</strong></td><td>Volatilidad: qué tan fácil se rompe al cambiar</td><td>I = C<sub>e</sub> / (C<sub>e</sub> + C<sub>a</sub>). I&asymp;1 = muy inestable; I&asymp;0 = estable <em>o</em> rígido.</td></tr>
+    <tr><td><strong>Distance from Main Sequence</strong></td><td>Métrica holística: balance A vs I</td><td>D = |A + I &minus; 1|. Cerca de la línea ideal = balanceado.</td></tr>
+  </table>
+  <p>Componentes en la esquina superior-derecha caen en la <strong>zone of uselessness</strong> (demasiado abstracto, imposible de usar); en la inferior-izquierda, la <strong>zone of pain</strong> (demasiada implementación, poca abstracción &rarr; frágil y difícil de mantener). Si muchos componentes caen en esas zonas, quizás no valga la pena reforzar la estructura para poder moverla &mdash; como mover una estructura pesada con mal cimiento.</p>
+
+  <h3>El árbol de decisión: ¿qué enfoque de descomposición?</h3>
+  <pre><code>¿Es descomponible el codebase?
+        │
+   ┌────┴────┐
+   NO        SÍ
+   │          │
+ (otro    ¿Tiene componentes bien definidos
+  enfoque)  en namespaces/directorios?
+              │
+        ┌─────┴─────┐
+        NO           SÍ
+        │             │
+  TACTICAL      COMPONENT-BASED
+  FORKING       DECOMPOSITION</code></pre>
+
+  <table>
+    <tr><th></th><th>Tactical Forking</th><th>Component-Based Decomposition</th></tr>
+    <tr><td>Cuándo</td><td>Big ball of mud, sin componentes observables</td><td>Codebase estructurado por namespaces/directorios</td></tr>
+    <tr><td>Idea</td><td>Clonar el monolito completo por equipo y <em>borrar</em> lo que no se necesita (como escultor quitando mármol)</td><td>Refactorizar incrementalmente para extraer componentes bien definidos que se vuelven servicios</td></tr>
+    <tr><td>Por qué borrar &gt; extraer</td><td>En código muy acoplado, extraer arrastra dependencias sin fin; borrar se verifica con compilación/tests</td><td>N/A</td></tr>
+    <tr><td>Trade-off</td><td class="bad">Rápido de arrancar, pero deja mucho código latente/duplicado; el código interno sigue igual de caótico (solo hay menos)</td><td class="good">Más lento, pero controlado; los boundaries de servicio emergen naturalmente del agrupamiento</td></tr>
+  </table>
+
+  <div class="warning">
+    <strong>Elephant Migration Anti-Pattern.</strong> &laquo;¿Cómo se come un elefante? Un bocado a la vez&raquo; suena bien, pero extraer funcionalidad ad hoc (&laquo;empecemos por reporting, después survey&raquo;) sin visión holística lleva a un <em>big ball of distributed mud</em> &mdash; un distributed monolith. Siempre tomá un enfoque metódico.
+  </div>
+
+  <h3>Los 6 patrones de component-based decomposition (The Hard Parts)</h3>
+  <p>Se aplican en secuencia para preparar el monolito, y cada uno trae fitness functions de gobernanza:</p>
+  <ol>
+    <li><strong>Identify and Size Components</strong> &mdash; catalogar componentes y dimensionarlos por <em>número de statements</em> (no líneas ni clases: cada dev codea distinto). Regla: los componentes deben caer dentro de 1-2 desviaciones estándar del tamaño medio; ninguno debe superar cierto % del codebase. (En Sysops Squad, Reporting era 33% &rarr; se partió en 4.)</li>
+    <li><strong>Gather Common Domain Components</strong> &mdash; consolidar lógica de dominio duplicada (ej.: 3 componentes de notificación &rarr; 1). Ojo: verificar que el coupling afferent resultante no se dispare.</li>
+    <li><strong>Flatten Components</strong> &mdash; que los componentes vivan solo en <em>leaf nodes</em> del namespace; eliminar <em>orphaned classes</em> en root namespaces (que pasan a ser subdominios).</li>
+    <li><strong>Determine Component Dependencies</strong> &mdash; grafo de dependencias entre componentes. Responde: ¿es factible? ¿nivel de esfuerzo? ¿rewrite o refactor? Métrica coloquial: <em>golf ball</em> (fácil), <em>basketball</em> (difícil), <em>airliner</em> (correr en dirección contraria).</li>
+    <li><strong>Create Component Domains</strong> &mdash; agrupar componentes en dominios lógicos vía namespaces (<code>ss.customer.billing.payment</code>).</li>
+    <li><strong>Create Domain Services</strong> &mdash; extraer cada dominio a un service-based architecture: servicios coarse-grained separadamente deployables, compartiendo aún una base monolítica.</li>
+  </ol>
+  <div class="key-concept">
+    <strong>Service-based architecture como stepping stone.</strong> Al migrar a microservices, considerá primero moverte a service-based: es un cambio <em>técnico</em> (no involucra stakeholders de negocio ni reestructura la org), no requiere partir la base de datos ni automatización operacional/containerización, y usa el mismo artefacto de deploy. Te deja aprender qué dominios necesitan granularidad fina y cuáles pueden quedar coarse-grained. <strong>Construí servicios desde componentes, no desde clases individuales.</strong>
+  </div>
+
+  <h3>Service Granularity: disintegradores vs integradores</h3>
+  <p><strong>Modularity</strong> = partir el sistema en partes; <strong>granularity</strong> = el <em>tamaño</em> de esas partes. La mayoría de los problemas en sistemas distribuidos son de granularidad, no de modularidad. El secreto es el <em>equilibrio</em> entre las dos fuerzas opuestas &mdash; el error clásico es enfocarse solo en los disintegradores.</p>
+
+  <table>
+    <tr><th>Disintegradores (¿cuándo PARTIR?)</th><th>Driver / justificación</th></tr>
+    <tr><td><strong>Service scope &amp; function</strong></td><td>¿Hace cosas no relacionadas? Cohesión débil (profile + preferences + comments = &laquo;customer&raquo;, muy amplio) &rarr; partir. SRP, pero es subjetivo.</td></tr>
+    <tr><td><strong>Code volatility</strong></td><td>¿El cambio está aislado a una parte? Si el postal-letter cambia semanalmente y SMS/email cada 6 meses &rarr; aislar lo volátil reduce testing scope y deploy risk.</td></tr>
+    <tr><td><strong>Scalability / throughput</strong></td><td>¿Escalan distinto? SMS 220.000/min vs postal 1/min &rarr; separar para escalar independiente (costo, elasticidad/MTTS).</td></tr>
+    <tr><td><strong>Fault tolerance</strong></td><td>¿Un crash tumba funciones críticas? Si email tiene OOM y tumba SMS+postal &rarr; separar. (Ojo naming: dividir debe dejar cohesión fuerte en el remanente.)</td></tr>
+    <tr><td><strong>Security</strong></td><td>¿Partes con distinto nivel de seguridad? Separar credit-card de profile controla el <em>acceso</em> a nivel servicio, no solo el storage.</td></tr>
+    <tr><td><strong>Extensibility</strong></td><td>¿El contexto crece? Payment con muchos tipos futuros &rarr; separar por tipo. <em>Advertencia:</em> aplicar solo si la expansión está confirmada/planeada.</td></tr>
+  </table>
+
+  <table>
+    <tr><th>Integradores (¿cuándo JUNTAR?)</th><th>Driver / justificación</th></tr>
+    <tr><td><strong>Database transactions</strong></td><td>¿Se requiere una ACID transaction? Registrar un cliente (profile + password) atómico &rarr; un solo servicio. Servicios separados no dan ACID (data inconsistente, error handling complejo/error-prone).</td></tr>
+    <tr><td><strong>Workflow / choreography</strong></td><td>¿Los servicios necesitan hablarse mucho? Demasiada comunicación síncrona mata fault tolerance (dependencia transitiva), performance (5 hops &times; 300ms = 1500ms de latencia) y reliability. Regla: si &gt;70% de requests requieren workflow, considerar juntar.</td></tr>
+    <tr><td><strong>Shared code</strong></td><td>¿Comparten código de <em>dominio</em>? Si el shared domain code es alto (&gt;40%) o cambia seguido &rarr; consolidar. (Infra cross-cutting como logging/auth <em>no</em> es driver de integración.)</td></tr>
+    <tr><td><strong>Data relationships</strong></td><td>¿Los datos se pueden partir en bounded contexts? Si Service B necesita siempre tabla de C y viceversa &rarr; back-and-forth constante; mejor consolidar. (El driver con menos trade-offs, pero rara vez se reorganizan tablas solo para partir un servicio.)</td></tr>
+  </table>
+
+  <p><strong>Cómo se usa en la práctica:</strong> el architect convierte los drivers en un <em>trade-off statement</em> para negociar con el product owner. Ejemplo real de Sysops Squad: <em>&laquo;Queremos aislar cambios frecuentes (disintegrador code volatility), pero perderíamos la ACID transaction (integrador database transactions). ¿Qué importa más: agilidad/time-to-market o integridad de datos?&raquo;</em> &mdash; y el sponsor decide. En el caso de ticket assignment+routing, quedaron en <em>un</em> servicio (están síncronamente acopladas, un routing fallido debe re-asignar) pero con 3 namespaces distintos para aislar el código del algoritmo &mdash; separando <strong>diseño</strong> (namespaces) de <strong>arquitectura</strong> (deployment units).</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>&laquo;Micro significa pequeño, así que hacé todo lo más chico posible&raquo;. No toda la app tiene que ser microservices; ese es el pitfall #1 del estilo. Empezá coarse-grained.</li>
+      <li>Invocar SRP como justificación única. &laquo;Single responsibility&raquo; es subjetivo (¿notificar es una cosa, o notificar-por-email es una cosa?) &mdash; por eso hacen falta los otros disintegradores objetivos.</li>
+      <li>Ignorar los integradores. Partir un servicio que necesita ACID transactions o que va a tener 5 hops de workflow síncrono es un error clásico.</li>
+      <li>Medir tamaño por líneas de código o número de clases. Usá <em>número de statements</em>.</li>
+      <li>Partir por fault tolerance sin chequear el naming del remanente (&laquo;Email Service&raquo; y... &laquo;Non-Email Service&raquo;? mal nombre &rarr; señal de que la división rompe cohesión).</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> conoce disintegradores y da razones concretas (volatilidad, escalabilidad, seguridad) en vez de gut feeling; sabe que service-based es un buen primer paso; usa métricas de coupling.</li>
+      <li><strong>Señal staff:</strong> balancea <em>ambas</em> fuerzas &mdash; siempre pregunta &laquo;¿cuándo los junto de nuevo?&raquo;; convierte drivers en trade-off statements negociables con el negocio; distingue modularity de granularity; usa distance-from-main-sequence para evaluar factibilidad antes de tocar nada; elige tactical forking vs component-based por evidencia (mucho shared code &rarr; component-based); y separa diseño de arquitectura (namespaces vs deployment units) para satisfacer a todos.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. &laquo;Tenemos un monolito grande y el CTO quiere microservices. ¿Por dónde empezás?&raquo;</p>
+    <p>Primero determino si es descomponible: corro métricas de coupling (afferent/efferent) y grafico distance-from-main-sequence. Si muchos componentes caen en zone of pain/uselessness, quizás no valga la pena. Si es descomponible, decido el enfoque con el árbol: ¿hay componentes bien definidos en namespaces? Si sí, component-based decomposition (más lento pero controlado); si es un big ball of mud, tactical forking. Evito el Elephant Migration antipattern &mdash; nada de extraer ad hoc. Y crucialmente, propongo <strong>service-based architecture como stepping stone</strong>: es un cambio solo técnico, no requiere partir la base ni containerización, y me deja descubrir qué dominios realmente necesitan granularidad fina antes de asumir todo el peso de microservices. Empezar demasiado fine-grained es el error más caro.</p>
+
+    <p class="q">2. &laquo;Un service de notificación manda SMS, email y cartas. ¿Lo partís en tres?&raquo;</p>
+    <p>Depende del balance de drivers, no de la intuición. Por <em>cohesión</em> sola no: las tres notifican al cliente, cohesión fuerte. Pero aplico disintegradores objetivos: si el postal-letter cambia semanalmente y SMS/email cada 6 meses, <em>code volatility</em> justifica aislar lo volátil (menos testing scope, menos deploy risk). Si SMS hace 220.000/min y postal 1/min, <em>scalability</em> justifica separar para escalar independiente. Si email tiene OOM crashes que tumban todo, <em>fault tolerance</em>. Pero antes de partir chequeo integradores: ¿comparten mucho código de dominio? ¿necesitan hablarse (workflow)? Y valido el naming del remanente &mdash; si al sacar email me queda &laquo;Non-Email Service&raquo;, es señal de que rompí cohesión y en realidad debería ser SMS/Email/Letter, no dos servicios raros.</p>
+
+    <p class="q">3. &laquo;El registro de cliente toca profile, credit-card, password y products. Seguridad quiere separar lo sensible. ¿Cómo lo resolvés?&raquo;</p>
+    <p>Es un clásico choque disintegrador-vs-integrador: <em>security</em> (separar sensible) contra <em>database transaction</em> (el registro debe ser all-or-nothing: nunca un cliente sin su password). Lo llevo a un trade-off statement y facilito la conversación con el product owner y el security expert, sin controlarla. La clave staff: reconocer que la seguridad se puede resolver por <strong>diseño</strong> (una library de encriptación/tokenización que controla acceso en el API gateway y el service mesh) en vez de por <strong>arquitectura</strong> (partir en deployment units). Si el credit-card ya está tokenizado y encriptado y la library asegura el acceso a nivel request, puedo mantener un único servicio consolidado que satisface el requisito ACID <em>y</em> la seguridad. Registro la decisión y su trade-off (transactionality vs security, mitigado por la library) en un ADR.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: software-architecture-the-hard-parts/chapters/06-4-architectural-decomposition.md &bull; software-architecture-the-hard-parts/chapters/07-5-component-based-decomposition-patterns.md &bull; software-architecture-the-hard-parts/chapters/09-7-service-granularity.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 74 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l74">Lección 74: Evolución del diseño, migración y brownfield (strangler fig)</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Modernizar un legacy monolith con <strong>pasos incrementales seguros</strong> &mdash; nunca el &laquo;big rewrite&raquo; &mdash; usando el patrón strangler fig, migración incremental de patrones tácticos, y bounded contexts que empiezan anchos y se dividen después. La habilidad staff: tratar el <em>cambio</em> como elemento de primera clase del diseño.</p>
+  </div>
+
+  <h3>Los subdominios evolucionan de tipo</h3>
+  <p>DDD reconoce 3 tipos de subdominio &mdash; <strong>core</strong> (ventaja competitiva, complejo, volátil), <strong>generic</strong> (comprable off-the-shelf) y <strong>supporting</strong> (simple, CRUD/ETL). Lo clave para la evolución: <em>mutan de un tipo a otro</em>, y ese cambio dispara cambios de diseño estratégico y táctico.</p>
+  <table>
+    <tr><th>Transición</th><th>Ejemplo / disparador</th><th>Consecuencia de diseño</th></tr>
+    <tr><td><strong>Core &rarr; Generic</strong></td><td>BuyIT tenía algoritmo propio de rutas; DeliverIT lo ofrece como servicio barato</td><td>La ventaja se vuelve commodity; se puede outsourcear/comprar</td></tr>
+    <tr><td><strong>Generic &rarr; Core</strong></td><td>Amazon reinventó su infra &rarr; AWS. Inventory off-the-shelf &rarr; predicción in-house</td><td>Mover implementación in-house, cerca del domain knowledge</td></tr>
+    <tr><td><strong>Supporting &rarr; Core</strong></td><td>La lógica de soporte se complejiza y genera profit (síntoma: complejidad creciente <em>justificada</em>)</td><td>Migrar de transaction script/active record a domain model</td></tr>
+    <tr><td><strong>Core &rarr; Supporting</strong></td><td>La complejidad del core no se justifica (no es rentable)</td><td>Recortar complejidad extra; posible outsource</td></tr>
+  </table>
+  <div class="key-concept">
+    <strong>El &laquo;dolor&raquo; es la señal.</strong> El indicador principal de cambio de tipo es que el diseño técnico existente ya no soporta las necesidades de negocio. Si a un supporting subdomain (implementado con transaction script) se le agregan reglas e invariantes complejas y se vuelve doloroso agregar features, ese dolor es un <em>call to action</em>: reevaluá el subdominio. El cambio de estrategia de implementación no es para temer &mdash; es normal, no podemos prever cómo evolucionará el negocio.
+  </div>
+
+  <h3>Migración incremental de patrones tácticos</h3>
+  <p>Los patrones de business logic forman una escalera de complejidad creciente. Se migra <strong>un escalón a la vez</strong>, nunca saltando directo al más avanzado:</p>
+  <pre><code>Transaction Script  →  Active Record  →  Domain Model  →  Event-Sourced Domain Model
+(script procedural)   (encapsula        (value objects   (eventos representan
+                       data structures)   + aggregates)     el lifecycle)</code></pre>
+  <table>
+    <tr><th>Migración</th><th>Cómo</th></tr>
+    <tr><td>TS &rarr; Active Record</td><td>Cuando trabajar con los datos se complica: encapsulá las data structures complejas en active records; abstraé el modelo de la base.</td></tr>
+    <tr><td>Active Record &rarr; Domain Model</td><td>Ante inconsistencias/duplicación: identificá value objects (inmutables) primero; hacé privados los setters &mdash; los errores de compilación revelan dónde vive la lógica que muta estado; movela adentro; descomponé por transactional boundaries mínimos (aggregates); identificá el root de cada aggregate.</td></tr>
+    <tr><td>Domain Model &rarr; Event-Sourced</td><td>Lo más difícil es migrar el estado &laquo;timeless&raquo; existente: o generás past events best-effort (perdés el conteo real de transiciones) o modelás un <em>migration event</em> explícito (deja trazas del legacy para siempre).</td></tr>
+  </table>
+  <div class="warning">
+    <strong>Regla de oro brownfield:</strong> no refactorices de transaction script/active record <em>directo</em> a event-sourced domain model. Tomá el paso intermedio de aggregates state-based. Descubrir boundaries transaccionales equivocados en un modelo state-based es órdenes de magnitud más seguro que descubrirlos en uno event-sourced.
+  </div>
+
+  <h3>Bounded context sizing: empezá ancho, dividí después</h3>
+  <div class="key-concept">
+    <strong>El tamaño es la peor heurística para definir boundaries</strong> (Nick Tune). No optimices para bounded contexts chicos; hacé el tamaño <em>función del modelo</em> que encapsula. Refactorizar boundaries <em>lógicos</em> (namespaces, módulos) es barato; refactorizar boundaries <em>físicos</em> (servicios separados) es caro. Por eso: <strong>empezá con boundaries anchos, dividí a medida que ganás domain knowledge.</strong> Esto aplica sobre todo a core subdomains (volátiles e inciertos al inicio); podés incluir subdominios con los que el core interactúa seguido para protegerte de cambios imprevistos.
+  </div>
+
+  <h3>Los 4 vectores de cambio y el crecimiento</h3>
+  <p>El diseño evoluciona por cambios en: <strong>(1) business domain</strong> (subdominios mutan de tipo), <strong>(2) estructura organizacional</strong> (un bounded context lo implementa un solo equipo; crecer equipos obliga a partir contexts anchos; distancia geográfica degrada partnership &rarr; customer-supplier &rarr; separate ways), <strong>(3) domain knowledge</strong> (se descubre &mdash; o se pierde; recuperalo con EventStorming), <strong>(4) growth</strong>.</p>
+  <p><strong>El crecimiento tiene lado oscuro:</strong> extender funcionalidad sin re-evaluar decisiones convierte el sistema en un big ball of mud. La regla es eliminar <strong>accidental complexity</strong> (causada por decisiones de diseño obsoletas) y gestionar la <strong>essential complexity</strong> (inherente al dominio) con herramientas DDD:</p>
+  <ul>
+    <li><strong>Subdomains:</strong> el crecimiento difumina boundaries; buscá &laquo;coherent use cases&raquo; (sets de use cases sobre los mismos datos) para partir. Destilá los core lo más posible.</li>
+    <li><strong>Bounded contexts:</strong> no dejes que se vuelvan &laquo;jack of all trades&raquo;. Señal de mal modelo: contexts cada vez más <em>chatty</em> (no completan nada sin llamar a otro) &rarr; rediseñar boundaries para más autonomía.</li>
+    <li><strong>Aggregates:</strong> el <em>aggregate creep</em> &mdash; distribuir nueva funcionalidad en aggregates existentes sin revisar &mdash; agrega accidental complexity. Mantenelos lo más chicos posible; solo objetos que deben ser strongly consistent.</li>
+  </ul>
+
+  <h3>EventStorming: recuperar y compartir domain knowledge</h3>
+  <p>Workshop low-tech (papel y sticky notes) para modelar un business process colaborativamente. Su valor real <em>no</em> es el modelo resultante sino el <strong>proceso</strong>: compartir conocimiento, alinear mental models, descubrir modelos conflictivos y formar el ubiquitous language. Los 10 pasos, resumidos:</p>
+  <table>
+    <tr><th>Paso</th><th>Qué</th><th>Sticky note</th></tr>
+    <tr><td>1. Unstructured exploration</td><td>Brainstorm de domain events en <em>pasado</em></td><td>naranja</td></tr>
+    <tr><td>2. Timelines</td><td>Ordenar; happy path primero, luego alternativas</td><td>&mdash;</td></tr>
+    <tr><td>3. Pain points</td><td>Cuellos de botella, pasos manuales, knowledge faltante</td><td>rosa (diamante)</td></tr>
+    <tr><td>4. Pivotal events</td><td>Cambios de contexto/fase &rarr; <strong>candidatos a boundaries de bounded context</strong></td><td>barra vertical</td></tr>
+    <tr><td>5. Commands</td><td>Lo que dispara el evento, en imperativo</td><td>azul + actor amarillo</td></tr>
+    <tr><td>6. Policies</td><td>Automatización: evento dispara command</td><td>violeta</td></tr>
+    <tr><td>7. Read models</td><td>Vista que el actor usa para decidir</td><td>verde</td></tr>
+    <tr><td>8. External systems</td><td>Fuera del dominio explorado</td><td>rosa</td></tr>
+    <tr><td>9. Aggregates</td><td>Reciben commands, producen events</td><td>amarillo grande</td></tr>
+    <tr><td>10. Bounded contexts</td><td>Grupos de aggregates relacionados</td><td>&mdash;</td></tr>
+  </table>
+  <p>Grupo diverso (ingenieros, domain experts, QA, PO), &le;10 personas presencial / &le;5 remoto. <em>No</em> usar si el proceso es trivial/secuencial sin lógica interesante.</p>
+
+  <h3>DDD en el mundo real: undercover y brownfield</h3>
+  <div class="key-concept">
+    DDD <strong>no es all-or-nothing</strong> y no es solo para greenfield. Irónicamente, los proyectos que más se benefician son los <em>brownfield</em>: los que ya probaron viabilidad de negocio y necesitan pelear technical debt. DDD no es sobre aggregates ni value objects &mdash; es sobre <strong>dejar que el business domain maneje las decisiones de diseño</strong>.
+  </div>
+  <p><strong>Estrategia de modernización: &laquo;think big, start small&raquo;.</strong> El big rewrite rara vez tiene éxito (y el management rara vez lo apoya). Pasos:</p>
+  <ol>
+    <li><strong>Análisis estratégico:</strong> entendé el business domain (¿core? mirá el peor big ball of mud que el negocio no se anima a reescribir &mdash; suele ser un core). Alineá los boundaries <em>lógicos</em> (namespaces/módulos) con los subdominios &mdash; refactor barato y seguro.</li>
+    <li><strong>Modernización estratégica:</strong> convertí boundaries lógicos en físicos (bounded contexts) solo donde hay más valor (múltiples equipos en el mismo código, modelos conflictivos).</li>
+    <li><strong>Modernización táctica:</strong> atacá los mismatches más dolorosos (core subdomain implementado con transaction script).</li>
+  </ol>
+
+  <h4>Strangler fig pattern</h4>
+  <p>El strangler es un árbol tropical que crece <em>sobre</em> un host, hasta cubrirlo y matarlo. El patrón: crear un nuevo bounded context (el strangler), implementar los <em>nuevos</em> requisitos ahí y migrar gradualmente la funcionalidad del legacy; el legacy solo recibe hotfixes. Eventualmente todo migra y el host (legacy) &laquo;muere&raquo;. Se usa con un <strong>façade</strong>: capa fina que rutea cada request al legacy o al modernizado según el estado de migración; cuando termina, façade y legacy se remueven.</p>
+  <pre><code>          ┌─────────┐
+Request → │ Façade  │ ──┬──→ Legacy Context (solo hotfixes)
+          └─────────┘   └──→ Strangler Context (nuevos requisitos)
+                              ↓ (migración gradual)
+          ┌─────────┐
+Request → │ Façade  │ ──────→ Strangler Context (todo migrado)
+          └─────────┘         [legacy muerto → remover façade]</code></pre>
+  <p>El strangler <em>rompe deliberadamente</em> dos principios DDD durante la migración: legacy y modernizado comparten la <em>misma base de datos</em> (para evitar integración compleja/distributed transactions), condicionado a que el legacy se retire pronto.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Proponer un big rewrite. Rara vez funciona; el management no lo apoya; los unknown unknowns lo hunden.</li>
+      <li>Refactorizar directo a event-sourced sin el paso intermedio de aggregates state-based.</li>
+      <li>Optimizar para bounded contexts chicos desde el día uno. Empezá ancho (refactor lógico barato) y dividí con conocimiento.</li>
+      <li>Creer que DDD es all-or-nothing o solo greenfield.</li>
+      <li>Confundir accidental complexity (decisiones obsoletas, eliminable) con essential complexity (inherente al dominio, gestionable pero no eliminable).</li>
+      <li>Justificar patrones DDD por autoridad (&laquo;el libro dice aggregate&raquo;) en vez de por lógica (&laquo;para proteger la consistencia de datos&raquo;).</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> conoce el strangler fig, migra patrones incrementalmente, sabe que hay que empezar con boundaries lógicos antes que físicos, usa EventStorming para recuperar conocimiento.</li>
+      <li><strong>Señal staff:</strong> trata el cambio como elemento de primera clase; reconoce que los subdominios <em>mutan</em> de tipo y que el &laquo;dolor&raquo; de mantener es la señal diagnóstica; hace &laquo;think big, start small&raquo;; distingue accidental de essential complexity; aplica DDD undercover (por lógica, no por autoridad) sin necesitar buy-in organizacional; identifica el core subdomain como el big ball of mud que el negocio teme reescribir; y acepta bendir reglas (base compartida en strangler) con condiciones explícitas de salida.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. &laquo;Tenés un monolito legacy de 10 años que nadie entiende del todo. El negocio quiere modernizarlo. ¿Plan?&raquo;</p>
+    <p>Nunca un big rewrite &mdash; rara vez tiene éxito y los unknown unknowns lo hunden. Voy con &laquo;think big, start small&raquo;. Primero análisis estratégico: entiendo el business domain e identifico subdominios (el org chart ayuda; el peor big ball of mud que el negocio teme reescribir suele ser un core subdomain). Si nadie entiende el código, facilito EventStorming para recuperar domain knowledge y cultivar el ubiquitous language. Luego alineo boundaries <em>lógicos</em> (namespaces/módulos) con subdominios &mdash; refactor barato y seguro, no toco lógica. Solo donde hay más valor (múltiples equipos pisándose, modelos conflictivos) convierto lógico en físico. Para la funcionalidad nueva uso strangler fig con un façade que rutea legacy vs modernizado, migrando gradual hasta que el legacy muere. Todo incremental: pasos chicos son más seguros que grandes.</p>
+
+    <p class="q">2. &laquo;¿Por qué no arrancás directo con microservices bien chiquitos si sabés que ahí querés llegar?&raquo;</p>
+    <p>Porque el tamaño es la peor heurística para boundaries. Refactorizar boundaries lógicos es barato, pero físicos (servicios separados) es caro &mdash; y al inicio, sobre todo en core subdomains, hay mucha volatilidad e incertidumbre: es muy probable que me equivoque en dónde van las líneas. Si me equivoco con contexts chicos ya físicos, pago carísimo el rework. Por eso empiezo con bounded contexts <em>anchos</em> (que pueden abarcar varios subdominios que interactúan seguido), y los divido a medida que gano domain knowledge y el negocio se estabiliza. Es &laquo;think big, start small&raquo;: la meta puede ser microservices, pero el camino es incremental y guiado por conocimiento, no por un ideal de granularidad.</p>
+
+    <p class="q">3. &laquo;Un supporting subdomain implementado con transaction script se está volviendo doloroso de mantener. ¿Qué te dice eso?&raquo;</p>
+    <p>Ese dolor es la señal diagnóstica más importante: el diseño técnico ya no soporta las necesidades de negocio. Si a un supporting subdomain (que por definición es simple, CRUD-ish) se le agregan reglas e invariantes complejas <em>justificadas por el negocio</em> y agregar features se vuelve doloroso, es fuerte indicio de que <strong>mutó de supporting a core</strong> &mdash; la complejidad creciente está generando ventaja competitiva. Reacciono en dos frentes: estratégicamente, si es core hay que traer la implementación in-house cerca del domain knowledge (nada de outsourcear); tácticamente, migro de transaction script hacia domain model, pero <em>incrementalmente</em> &mdash; primero value objects, luego aggregates state-based con boundaries transaccionales mínimos, y recién si hace falta a event-sourced. Saltar directo a event-sourced sería arriesgadísimo.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: learning-domain-driven-design/chapters/16-10-design-heuristics.md &bull; learning-domain-driven-design/chapters/17-11-evolving-design-decisions.md &bull; learning-domain-driven-design/chapters/18-12-eventstorming.md &bull; learning-domain-driven-design/chapters/19-13-domain-driven-design-in-the-real-world.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 75 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l75">Lección 75: Boundaries, independencia, reversibilidad y tracer bullets</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Ubicar los límites arquitectónicos en los <strong>ejes de cambio</strong>, elegir el <em>modo</em> de decoupling correcto según el costo, y diferir las decisiones irreversibles al <em>last responsible moment</em> &mdash; usando tracer bullets y prototipos para explorar sin comprometerse prematuramente.</p>
+  </div>
+
+  <h3>Qué es arquitectura: mantener opciones abiertas</h3>
+  <div class="key-concept">
+    <strong>La estrategia de la arquitectura es dejar tantas opciones abiertas como sea posible, por el mayor tiempo posible.</strong> (Robert C. Martin). La arquitectura tiene <em>poca</em> influencia sobre si el sistema <em>funciona</em> &mdash; hay sistemas con arquitecturas terribles que funcionan bien. Su propósito primario es soportar el <strong>ciclo de vida</strong>: desarrollo, deployment, operación y mantenimiento (el más costoso, por <em>spelunking</em> y <em>risk</em>). El objetivo último: minimizar el costo de por vida y maximizar la productividad del programador. <strong>Un buen architect maximiza el número de decisiones NO tomadas.</strong>
+  </div>
+  <p><strong>Policy vs Details.</strong> Todo sistema se descompone en <em>policy</em> (business rules, donde vive el valor) y <em>details</em> (IO devices, bases, web, frameworks, protocolos &mdash; necesarios para comunicarse con la policy pero que no afectan su comportamiento). El architect da forma al sistema para que la policy sea lo esencial y los details sean <em>irrelevantes</em> para ella, permitiendo diferirlos. Ejemplos: no hace falta elegir la base, el web server, REST, ni el DI framework temprano &mdash; la high-level policy no debería saber de esas cosas. <em>Device independence</em> (la lección histórica de los 60): no atar el código al IO device; abstraerlo. Así nació el Open-Closed Principle.</p>
+
+  <h3>Independencia: un buen arquitectura soporta 4 cosas</h3>
+  <p>Use cases, operation, development, deployment. Se logran <strong>desacoplando</strong> lo que cambia por razones distintas (SRP + Common Closure):</p>
+  <ul>
+    <li><strong>Decoupling layers (horizontal):</strong> UI cambia por razones ajenas a las business rules; app-specific rules (validación de inputs) vs app-independent rules (cálculo de interés) cambian a ritmos distintos; la base/query/schema son detalles técnicos. Separalos.</li>
+    <li><strong>Decoupling use cases (vertical):</strong> add-order y delete-order cambian a distinto ritmo. Cada use case es un slice vertical que cruza las capas. Desacoplarlos permite agregar use cases sin interferir con los viejos &rarr; independent developability + deployability (hot-swap).</li>
+  </ul>
+
+  <h4>Los 3 modos de decoupling y el costo de cruzar</h4>
+  <table>
+    <tr><th>Modo</th><th>Qué es</th><th>Costo de cruzar boundary</th></tr>
+    <tr><td><strong>Source level (Monolith)</strong></td><td>Segregación disciplinada de funciones en un mismo address space; function calls; polimorfismo dinámico para invertir dependencias</td><td class="good">Muy barato (function call). Puede ser <em>chatty</em>.</td></tr>
+    <tr><td><strong>Deployment level</strong></td><td>Componentes deployables independientes: jar, DLL, Gem, shared lib. Deploy = juntarlos (WAR file, directorio)</td><td class="good">Barato (function call); hit único al linkear. Chatty OK.</td></tr>
+    <tr><td><strong>Local process</strong></td><td>Procesos en el mismo procesador, address spaces separados; sockets, message queues, shared memory</td><td class="bad">Moderado (OS calls, marshaling, context switch). Limitar chattiness.</td></tr>
+    <tr><td><strong>Service level</strong></td><td>El boundary más fuerte; comunicación siempre por red; independiente de ubicación física</td><td class="bad">Muy caro (10ms&ndash;segundos, latencia alta). Evitar chatting.</td></tr>
+  </table>
+  <div class="key-concept">
+    <strong>La preferencia de Martin:</strong> empujar el decoupling hasta el punto donde <em>podría</em> formarse un servicio, pero mantener los componentes en el mismo address space el mayor tiempo posible. Un buen arquitectura permite nacer como monolito (un archivo), crecer a deployment units, luego a servicios/microservices &mdash; y <strong>revertir</strong> todo el camino de vuelta a monolito si las necesidades operacionales bajan. El decoupling mode es una de las opciones que hay que dejar abierta. Decoupling a service-level por defecto es caro (dev time + recursos) y fuerza granularidad gruesa.
+  </div>
+
+  <h3>Boundaries: dibujar líneas en los ejes de cambio</h3>
+  <p>Arquitectura es el arte de dibujar <strong>boundaries</strong> que separan elementos y restringen qué sabe cada lado del otro. Se dibujan temprano para <em>diferir decisiones</em> y evitar que contaminen la business logic. <strong>Lo que agota people-power es el coupling &mdash; especialmente a decisiones prematuras.</strong> Decisiones prematuras = las que no tienen nada que ver con los business requirements: frameworks, bases, web servers, DI. Un buen arquitectura las vuelve accesorias y diferibles.</p>
+  <p>Los boundaries se dibujan donde hay un <strong>axis of change</strong> &mdash; los componentes de un lado cambian a distinto ritmo y por distintas razones que los del otro. Es SRP otra vez: el SRP nos dice dónde dibujar las líneas. La dirección de la flecha apunta <em>hacia el core business</em> (Dependency Inversion + Stable Abstractions). Ejemplo canónico: la <code>Database</code> conoce a las <code>BusinessRules</code>, pero las BusinessRules NO conocen a la Database &rarr; se puede reemplazar Oracle/MySQL/Couch/flat-files sin que el core se entere. IO es irrelevante: el modelo de un videojuego correría sin la interfaz. Esto crea una <strong>plugin architecture</strong>: firewalls que impiden que los cambios se propaguen (como ReSharper que depende de Visual Studio, no al revés).</p>
+
+  <h4>Historias de decisiones prematuras (Clean Architecture)</h4>
+  <table>
+    <tr><th>Caso</th><th>Error</th><th>Costo</th></tr>
+    <tr><td>Company P</td><td>Adoptar arquitectura de 3 tiers &laquo;por si hace falta un server farm&raquo;, con 3 instanciaciones de cada objeto, serialización y marshaling</td><td>Nunca vendieron un sistema que requiriera server farm; multiplicaron enormemente el esfuerzo de desarrollo</td></tr>
+    <tr><td>Company W</td><td>Adoptar prematuramente un suite SoA masivo de domain object services</td><td>Agregar un contact requería ServiceRegistry, mensajes con decenas de campos, message bus... person-hours &laquo;flushed down the SoA vortex&raquo;</td></tr>
+    <tr><td><strong>FitNesse</strong> (éxito)</td><td>Dibujaron un boundary entre business rules y base de datos (interfaz <code>WikiPage</code>); escribieron su propio web server minimal</td><td>Difirieron la decisión de base &gt;18 meses (Mock&rarr;InMemory&rarr;FileSystem); nunca necesitaron MySQL; tests rápidos, sin issues de schema/conexión</td></tr>
+  </table>
+
+  <h4>Full vs partial boundaries</h4>
+  <p>Los boundaries full-fledged son <strong>caros</strong>: interfaces polimórficas recíprocas, estructuras input/output, componentes compilables/deployables por separado. A veces el architect juzga que el costo es demasiado pero quiere reservar el lugar por si acaso (contra el YAGNI: &laquo;sí, pero <em>podría</em> necesitarlo&raquo;). Tres partial boundaries:</p>
+  <ul>
+    <li><strong>Skip the last step:</strong> hacer todo el trabajo de un boundary full (interfaces recíprocas, I/O) pero compilar/deployar como <em>un solo componente</em>. Mismo código, sin la carga de administrar múltiples componentes/versiones. (Riesgo: si el segundo componente nunca aparece, la separación se degrada y las deps cruzan la línea &mdash; le pasó a FitNesse.)</li>
+    <li><strong>One-dimensional (Strategy pattern):</strong> una <code>ServiceBoundary</code> interface usada por clients e implementada por <code>ServiceImpl</code>. Dependency inversion en su lugar, pero sin interfaces recíprocas nada impide un backchannel salvo disciplina.</li>
+    <li><strong>Facade:</strong> aún más simple; se sacrifica hasta el dependency inversion. El Facade lista los servicios como métodos. El client tiene dependencia transitiva a todas las service classes (recompila si cambian).</li>
+  </ul>
+  <p>Es función del architect decidir <em>dónde</em> podría existir un boundary algún día y si implementarlo full o partial.</p>
+
+  <h3>Reversibilidad y las técnicas de exploración (Pragmatic)</h3>
+  <div class="key-concept">
+    <strong>Tip 14: There Are No Final Decisions.</strong> Nada es para siempre; si dependés fuerte de un hecho, casi garantizás que cambiará. Las decisiones críticas no son fácilmente reversibles &mdash; una vez que elegís este vendor de base, ese patrón arquitectónico, cierto deployment model, quedás comprometido a un curso caro de deshacer. En vez de tallar decisiones en piedra, pensalas escritas en la arena de la playa: una ola puede borrarlas. La flexibilidad viene de DRY, decoupling y metadata &mdash; y de abstraer al vendor detrás de una interfaz (cambiar de caballo a mitad del río).
+  </div>
+
+  <table>
+    <tr><th></th><th>Tracer Bullets</th><th>Prototypes</th></tr>
+    <tr><td><strong>Tip</strong></td><td>15: Use Tracer Bullets to Find the Target</td><td>16: Prototype to Learn</td></tr>
+    <tr><td><strong>Qué es</strong></td><td>Código lean pero <em>completo</em>, end-to-end, que conecta todos los componentes con implementación trivial</td><td>Código <em>desechable</em> para explorar un aspecto específico de riesgo</td></tr>
+    <tr><td><strong>Se descarta?</strong></td><td class="good">No: es el esqueleto del sistema final; tiene error checking, estructura, docs</td><td class="bad">Sí: su valor son las lecciones aprendidas, no el código</td></tr>
+    <tr><td><strong>Cuándo</strong></td><td>No estás 100% seguro de a dónde vas; querés feedback inmediato y una plataforma de integración</td><td>Cualquier cosa con riesgo: arquitectura, nueva func., datos externos, tools de terceros, performance, UI</td></tr>
+    <tr><td><strong>Ventaja clave</strong></td><td>Users ven algo funcionando temprano; devs tienen un esqueleto donde colgar código; integración diaria; siempre hay algo para demostrar</td><td>Ignora correctness, completeness, robustness, style; usa lenguajes high-level; barato y rápido</td></tr>
+  </table>
+  <p>Analogía: el prototyping es el reconocimiento/inteligencia que ocurre <em>antes</em> de disparar un solo tracer bullet. Prototyping genera código desechable; tracer code es lean pero completo y forma parte del esqueleto final. <strong>Peligro del prototype:</strong> puede ser engañosamente atractivo &mdash; dejá <em>clarísimo</em> que es desechable, o management insistirá en deployarlo (&laquo;podés hacer un gran prototipo de auto con balsa y cinta, pero no lo manejes en hora pico&raquo;). El prototype de arquitectura busca: ¿responsabilidades de los componentes bien definidas? ¿colaboraciones claras? ¿coupling minimizado? ¿fuentes de duplicación? ¿cada módulo tiene acceso a los datos que necesita cuando los necesita? (esto último da las sorpresas más valiosas).</p>
+
+  <h4>True vs accidental duplication</h4>
+  <p>No toda duplicación es real. <strong>True duplication:</strong> cada cambio a una instancia obliga el mismo cambio en todas. <strong>False/accidental duplication:</strong> dos secciones parecidas que evolucionan por caminos distintos, a distintos ritmos y por distintas razones &mdash; en unos años serán muy diferentes. Al separar use cases verticalmente vas a tentarte de acoplarlos por estructuras de pantalla o queries similares: <em>resistí el impulso de eliminación knee-jerk</em>. Y no pases un database record directo a la UI para ahorrar un view model: esa duplicación es casi seguro accidental, y el view model separado mantiene las capas desacopladas.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Decoupling a service-level por defecto &laquo;porque microservices&raquo;. Es caro y fuerza granularidad gruesa; empujá el decoupling hasta donde podría formarse un servicio pero mantenelo in-process lo más posible.</li>
+      <li>Adoptar frameworks/bases/web server temprano (decisiones prematuras). Son details diferibles; el coupling a ellos agota people-power.</li>
+      <li>Eliminar duplicación knee-jerk sin distinguir true de accidental; acoplar use cases por pantallas similares que van a divergir.</li>
+      <li>Confundir tracer bullets con prototypes: los tracer bullets NO se descartan.</li>
+      <li>Mostrar un prototype sin dejar claro que es desechable &rarr; termina en producción.</li>
+      <li>Tratar el 3-tier como &laquo;arquitectura&raquo;. Es una topología &mdash; justamente el tipo de decisión que una buena arquitectura difiere.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> pone la base detrás de una interfaz, dibuja boundaries entre UI/rules/DB, difiere el framework, usa prototipos para explorar riesgo.</li>
+      <li><strong>Señal staff:</strong> articula que arquitectura = maximizar decisiones no tomadas; ubica boundaries en ejes de cambio (SRP) con la flecha hacia el core; elige el <em>modo</em> de decoupling por costo y lo deja reversible (monolito&harr;servicios); usa partial boundaries como placeholder deliberado contra YAGNI; distingue true de accidental duplication; y separa tracer bullets (esqueleto permanente) de prototypes (desechables) según si el entorno confunde uno con otro.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. &laquo;Arrancamos un producto nuevo. ¿Monolito o microservices?&raquo;</p>
+    <p>Es una decisión que un buen arquitectura <em>difiere</em>, no una que tallo en piedra el día uno. Empujaría el decoupling hasta el punto donde un servicio <em>podría</em> formarse &mdash; boundaries claros en los ejes de cambio, con las flechas de dependencia apuntando al core business &mdash; pero mantendría los componentes en el mismo address space (source-level decoupling) el mayor tiempo posible. Cruzar un boundary in-process es un function call barato; cruzar uno service-level cuesta 10ms a segundos de latencia y fuerza granularidad gruesa. Así el sistema nace monolito (un archivo, deploy inmediato) y puede crecer a deployment units y luego servicios cuando las necesidades operacionales lo justifiquen &mdash; y revertir si bajan. El decoupling mode es una opción que dejo abierta, no un compromiso irreversible. Historia de aviso: Company P armó 3-tier &laquo;por si hacía falta un server farm&raquo; que nunca existió, y multiplicó el esfuerzo de desarrollo.</p>
+
+    <p class="q">2. &laquo;El PM quiere ver algo funcionando ya, pero el sistema tiene muchos unknowns. ¿Prototype o tracer bullet?&raquo;</p>
+    <p>Depende de qué necesito y del entorno. Si necesito explorar un aspecto de <em>riesgo</em> puntual (¿este algoritmo de packing es lo bastante rápido? ¿esta UI es intuitiva?), un <strong>prototype</strong>: código desechable en un lenguaje high-level, ignorando correctness/robustness/style, cuyo valor son las lecciones. Pero si necesito mostrar cómo <em>cuelga todo junto</em> el sistema y darle a los devs un esqueleto donde colgar código, uso <strong>tracer bullets</strong>: código lean pero completo, end-to-end, que conecta todos los componentes con implementación trivial &mdash; y que NO se descarta, es parte del sistema final. Da feedback inmediato, integración diaria y siempre algo para demostrar. Clave staff: si en esta cultura hay riesgo de que confundan el prototype con producto terminado y lo quieran deployar, prefiero directamente tracer bullets para no terminar con balsa y cinta en hora pico.</p>
+
+    <p class="q">3. &laquo;Veo dos use cases con pantallas casi idénticas. ¿Los unifico para no duplicar?&raquo;</p>
+    <p>Cuidado con la eliminación knee-jerk de duplicación. Primero determino si es <em>true</em> o <em>accidental</em>: la true duplication obliga el mismo cambio en ambas instancias siempre; la accidental son dos secciones que hoy se parecen pero evolucionan por caminos, ritmos y razones distintas &mdash; en unos años se verán muy diferentes. Dos use cases (add-order, delete-order) con pantallas similares casi seguro divergen: si los acoplo ahora, separarlos después será un dolor. Los mantengo verticalmente separados. Lo mismo aplica a pasar un database record directo a la UI &laquo;para ahorrar el view model&raquo;: esa duplicación es accidental, y el view model separado es poco esfuerzo que mantiene las capas desacopladas en su eje de cambio. La regla: asegurate de que la duplicación es <em>real</em> antes de eliminarla.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: clean-architecture-a-craftsman-s-guide-to-software-structure/chapters/29-chapter-15-what-is-architecture.md &bull; clean-architecture-a-craftsman-s-guide-to-software-structure/chapters/30-chapter-16-independence.md &bull; clean-architecture-a-craftsman-s-guide-to-software-structure/chapters/31-chapter-17-boundaries-drawing-lines.md &bull; clean-architecture-a-craftsman-s-guide-to-software-structure/chapters/32-chapter-18-boundary-anatomy.md &bull; clean-architecture-a-craftsman-s-guide-to-software-structure/chapters/38-chapter-24-partial-boundaries.md &bull; the-pragmatic-programmer-from-journeyman-to-master/chapters/13-9-reversibility.md &bull; the-pragmatic-programmer-from-journeyman-to-master/chapters/14-10-tracer-bullets.md &bull; the-pragmatic-programmer-from-journeyman-to-master/chapters/15-11-prototypes-and-post-it-notes.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 76 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l76">Lección 76: Risk analysis, risk storming y diagramming</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Evaluar el riesgo arquitectónico de forma <strong>cuantificable y colaborativa</strong> (risk matrix + risk storming), medir su dirección/tendencia, y comunicarlo con diagramas efectivos (C4) evitando el apego irracional a artefactos.</p>
+  </div>
+
+  <h3>Risk Matrix: hacer objetivo lo subjetivo</h3>
+  <div class="key-concept">
+    El riesgo es subjetivo (un architect lo ve high, otro medium). La <strong>risk matrix</strong> lo hace medible con dos dimensiones: <strong>impact</strong> &times; <strong>likelihood</strong>, cada una rateada low(1)/medium(2)/high(3). Se multiplican: <span class="good">1&ndash;2 = low (verde)</span>, <span class="score-badge badge-diff-mid">3&ndash;4 = medium (amarillo)</span>, <span class="bad">6&ndash;9 = high (rojo)</span>. <strong>Considerá impact primero, likelihood segundo</strong>; si no estás seguro del likelihood, usá high (3) hasta confirmar.
+  </div>
+  <pre><code>            Likelihood
+           LOW   MED   HIGH
+Impact  ┌──────┬──────┬──────┐
+  HIGH  │  3   │  6   │  9   │
+        ├──────┼──────┼──────┤
+  MED   │  2   │  4   │  6   │
+        ├──────┼──────┼──────┤
+  LOW   │  1   │  2   │  3   │
+        └──────┴──────┴──────┘</code></pre>
+  <p>Ejemplo: base central con impact alto (3) si cae, pero likelihood bajo por clustering (1) &rarr; 3&times;1 = 3 (medium risk de availability).</p>
+
+  <h3>Risk Assessment: reporte con contexto, criterios y dirección</h3>
+  <p>Se construye un reporte donde los <strong>criterios de riesgo</strong> (las architectural characteristics críticas &mdash; scalability, elasticity, data integrity, security, availability) van en las filas y el <strong>contexto</strong> (dominios/subdominios) en las columnas. Analizar a nivel de dominio, no de servicios individuales (demasiado fino, ignora el riesgo de comunicación entre servicios). Ventajas:</p>
+  <ul>
+    <li><strong>Considera criterio y contexto:</strong> podés sumar por fila (data integrity = 17, el criterio de mayor riesgo) y por columna (customer registration = el contexto de mayor riesgo).</li>
+    <li><strong>Signal-to-noise:</strong> filtrá los low/medium para presentar solo lo high a stakeholders.</li>
+    <li><strong>Dirección del riesgo:</strong> un snapshot no dice si mejora o empeora. Con fitness functions continuas se mide la <em>tendencia</em>: triángulo hacia arriba (empeorando), invertido (mejorando), círculo (estable). Siempre incluí una key.</li>
+  </ul>
+
+  <h3>Risk Storming: identificar riesgo colaborativamente</h3>
+  <div class="key-concept">
+    Ningún architect solo puede determinar el riesgo de un sistema: puede pasar por alto áreas, y casi nadie conoce cada parte. El <strong>risk storming</strong> es un ejercicio colaborativo (architects + senior devs + tech leads &mdash; que aportan la perspectiva de implementación) en <strong>3 fases</strong>.
+  </div>
+  <table>
+    <tr><th>Fase</th><th>Qué pasa</th><th>Clave</th></tr>
+    <tr><td><strong>1. Identification</strong></td><td>Cada participante, <em>solo</em>, usa la risk matrix para asignar riesgo a áreas del diagrama; escribe números en stickies verde/amarillo/rojo</td><td><strong>Individual</strong>: nadie influye ni desvía la atención de otro. Es esencial que sea sin sesgo.</td></tr>
+    <tr><td><strong>2. Consensus</strong></td><td>Todos pegan sus stickies en un diagrama grande; se discuten las discrepancias hasta consenso</td><td>Colaborativa. Donde todos coinciden, no se discute. Las discrepancias son el valor.</td></tr>
+    <tr><td><strong>3. Mitigation</strong></td><td>Buscar formas de reducir/eliminar el riesgo; puede requerir cambiar la arquitectura</td><td>Involucrar a <strong>business stakeholders con autoridad</strong>: la mitigación cuesta plata (¿$50k de clustering, o $16k partiendo la base?).</td></tr>
+  </table>
+  <p><strong>Reglas de oro:</strong> restringí cada sesión a <em>un</em> criterio o contexto (foco). Y la más importante:</p>
+  <div class="warning">
+    <strong>Tecnología desconocida/no probada = riesgo máximo (9) automático.</strong> Cuando Devon identificó el Redis cache como high risk y le preguntaron por qué, respondió &laquo;¿qué es un Redis cache?&raquo;. Si un participante no conoce una tecnología, esa área recibe 9 automáticamente &mdash; la risk matrix no aplica. Por eso hay que traer devs a las sesiones: que no conozcan algo es información valiosa (cambiar la tech o incurrir en costos de training).
+  </div>
+  <p>El risk storming también sirve para user-story risk analysis (impact si no se completa &times; likelihood de no completarla en la iteración) y no es un proceso de una sola vez: continúa a lo largo del ciclo de vida, típicamente tras agregar un feature grande o al fin de cada iteración. En el caso de la nursing-hotline diagnostics, tres sesiones (availability, elasticity, security) transformaron una arquitectura que Logan creía lista: separaron la base en dos, agregaron queues async + Ambulance pattern + un outbreak cache server, y crearon API Gateways separados por tipo de usuario para HIPAA &mdash; riesgos que no se habrían visto hasta producción.</p>
+
+  <h3>Diagramming: comunicar la arquitectura</h3>
+  <p>La comunicación efectiva es crítica: por más brillante que sea tu idea, si no convencés a managers de financiarla ni a devs de construirla, nunca se materializa.</p>
+  <h4>Representational consistency</h4>
+  <div class="key-concept">
+    <strong>Siempre mostrá la relación entre las partes antes de cambiar de vista.</strong> Al hacer drill-down en una parte del sistema, primero mostrá el topology completo, luego la relación con esa parte, y recién después el detalle. Mostrar una porción sin indicar su lugar en el todo confunde.
+  </div>
+  <h4>Irrational Artifact Attachment</h4>
+  <p>Antipatrón: el apego irracional a un artefacto es proporcional al tiempo que llevó producirlo. Si pasás 4 horas en un diagrama hermoso en Visio, te vas a resistir más a cambiarlo que si invertiste 2. Por eso, temprano en el diseño usá artefactos <em>efímeros</em> y low-fidelity (index cards, sticky notes, foto de pizarra, tablet) &mdash; la ventaja Agile de crear artefactos &laquo;just-in-time&raquo; es que podés tirarlos y dejar que la verdadera naturaleza del artefacto emerja por revisión y colaboración. Solo iterá lo suficiente antes de invertir en el diagrama lindo.</p>
+  <h4>Usar layers semánticamente, no decorativamente</h4>
+  <p>La capa base = el topology (containers, bases, brokers) &mdash; enfocada en arquitectura, no implementación (&laquo;comunicación síncrona&raquo;, no el protocolo). La siguiente capa = detalles de implementación (qué base, qué protocolo). Así los diagramas son extensibles (agregar layers de DDD boundaries, transactional scope, etc.).</p>
+
+  <h4>Estándares: UML, C4, ArchiMate</h4>
+  <table>
+    <tr><th>Estándar</th><th>Notas</th></tr>
+    <tr><td><strong>UML</strong></td><td>Booch/Jacobson/Rumbaugh (1980s). Pensado para unificar, pero &laquo;diseñado por comité&raquo; no impactó fuera de orgs que lo mandaban. Sobreviven los class y sequence diagrams; el resto cayó en desuso.</td></tr>
+    <tr><td><strong>C4</strong></td><td>Simon Brown (2006&ndash;2011), para modernizar UML. Los 4 C: <em>Context</em> (usuarios + deps externas), <em>Containers</em> (deployment boundaries; buen punto de encuentro con ops), <em>Components</em> (la vista del architect), <em>Code</em> (usa los class diagrams de UML). Se mantuvo al día con el ecosistema; muchos tools tienen templates C4.</td></tr>
+    <tr><td><strong>ArchiMate</strong></td><td>The Open Group. Portmanteau de <em>architecture</em> + <em>animate</em>. Lenguaje liviano de enterprise-architecture; meta: ser &laquo;lo más chico posible&raquo;, no cubrir cada edge case.</td></tr>
+  </table>
+  <p><strong>Guidelines:</strong> titulá todo; líneas gruesas y visibles; <strong>sólida = síncrona, punteada = asíncrona</strong> (uno de los pocos estándares universales); shapes propios consistentes; usá color pero <em>además</em> iconografía única (colorblind); incluí una key si hay ambigüedad &mdash; un diagrama fácil de malinterpretar es peor que ningún diagrama.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Evaluar riesgo &laquo;a ojo&raquo; sin risk matrix (impact&times;likelihood), o ratearlo solo como architect sin colaboración.</li>
+      <li>En la fase de identification, dejar que la gente se influya mutuamente. Debe ser individual y sin sesgo.</li>
+      <li>Ratear una tecnología desconocida como low/medium. Va 9 automático.</li>
+      <li>Hacer risk storming sin business stakeholders en la fase de mitigation (que cuesta plata).</li>
+      <li>Analizar riesgo a nivel de servicios individuales (demasiado fino; ignora comunicación entre servicios). Usá dominios.</li>
+      <li>Enamorarse de un diagrama caro y no querer cambiarlo (Irrational Artifact Attachment).</li>
+      <li>Usar sólida/punteada al revés o sin key; drill-down sin representational consistency.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> cuantifica riesgo con la matrix impact&times;likelihood, conoce C4, usa sólida=sync/punteada=async, diagrama con representational consistency.</li>
+      <li><strong>Señal staff:</strong> facilita risk storming en 3 fases (individual&rarr;consenso&rarr;mitigation) trayendo devs y stakeholders; usa las architectural characteristics críticas como criterios; mide la <em>dirección</em> del riesgo con fitness functions continuas; asigna 9 a tech desconocida; restringe cada sesión a un criterio; y evita el Irrational Artifact Attachment usando artefactos efímeros temprano y layers semánticos.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. &laquo;¿Cómo evaluás si una arquitectura es riesgosa, más allá de tu opinión?&raquo;</p>
+    <p>Uso la risk matrix para hacer objetivo lo subjetivo: cada área se ratea por impact&times;likelihood (low/medium/high &rarr; 1&ndash;9), considerando impact primero y, si no estoy seguro del likelihood, asumiendo high hasta confirmar. Con eso armo un risk assessment con los criterios en filas (las architectural characteristics críticas del sistema) y el contexto en columnas (dominios, no servicios individuales &mdash; eso es demasiado fino e ignora el riesgo de comunicación). Pero un architect solo tiene puntos ciegos, así que facilito un <strong>risk storming</strong>: fase 1 cada uno identifica riesgo individualmente y sin sesgo, fase 2 consenso sobre las discrepancias, fase 3 mitigación con stakeholders que tienen autoridad de presupuesto. Y mido la <em>dirección</em> del riesgo con fitness functions continuas &mdash; un snapshot no dice si data integrity está empeorando.</p>
+
+    <p class="q">2. &laquo;En un risk storming, un dev marca un componente como riesgo máximo pero nadie más lo ve. ¿Qué hacés?&raquo;</p>
+    <p>Lo tomo muy en serio &mdash; ese es justamente el valor del ejercicio colaborativo. Le pregunto su razón. Puede ser experiencia real (&laquo;tuve Push Expansion Servers que crasheaban bajo carga como esta&raquo;) &mdash; un riesgo alto que nadie más vio y que no habríamos detectado hasta producción. O puede responder &laquo;¿qué es un Redis cache?&raquo;, y ahí aplico la regla: <strong>toda tecnología desconocida o no probada recibe 9 automático</strong>, porque la risk matrix no se puede aplicar sobre lo que no se conoce. Que un dev no conozca una tech es información valiosísima para mí como architect: quizás cambio la tecnología o incurro en costos de training. Por eso traigo devs a estas sesiones, no solo architects.</p>
+
+    <p class="q">3. &laquo;¿Por qué preferís una foto de pizarra a un diagrama pulido en Visio, al menos al principio?&raquo;</p>
+    <p>Por el antipatrón <em>Irrational Artifact Attachment</em>: mi apego a un artefacto es proporcional al tiempo que me llevó producirlo. Si paso 4 horas en un diagrama hermoso, me voy a resistir mucho más a tirarlo cuando el diseño necesite cambiar &mdash; y temprano en el diseño <em>va</em> a cambiar mucho. Los artefactos efímeros y low-fidelity (index cards, sticky notes, tablet, foto de pizarra) me liberan para experimentar, tirar lo que no sirve y dejar que la verdadera naturaleza del diseño emerja por revisión y colaboración. Solo cuando el equipo iteró lo suficiente invierto en el diagrama lindo &mdash; probablemente en C4, usando layers semánticos (topology en la base, implementación arriba) y los estándares universales como sólida=síncrona / punteada=asíncrona.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: fundamentals-of-software-architecture/chapters/26-22-analyzing-architecture-risk.md &bull; fundamentals-of-software-architecture/chapters/27-23-diagramming-architecture.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 77 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l77">Lección 77: Architectural intersections y alineación holística</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Diagnosticar por qué una arquitectura bien diseñada <strong>igual falla en producción</strong>: analizando la alineación (o desalineación) entre las 9 <em>intersecciones</em> arquitectónicas. La visión staff de que la arquitectura es una actividad <strong>holística</strong>, no solo elegir un estilo y avanzar.</p>
+  </div>
+
+  <h3>La premisa: &laquo;that's an implementation detail&raquo;</h3>
+  <div class="key-concept">
+    Si &laquo;it depends&raquo; es la respuesta #1 del architect, &laquo;<em>that's an implementation detail</em>&raquo; es la #2 &mdash; y cuando una arquitectura falla en alcanzar sus metas, esa segunda respuesta suele ser la culpable. Para que una arquitectura funcione, debe estar <strong>alineada</strong> con otras facetas del entorno técnico y de negocio. Richards &amp; Ford llaman a estas alineaciones las <strong>intersecciones de la arquitectura</strong>: 9 puntos donde una arquitectura por lo demás correcta se rompe.
+  </div>
+
+  <h3>Las 9 intersecciones</h3>
+  <table>
+    <tr><th>Intersección</th><th>Pregunta / desalineación típica</th></tr>
+    <tr><td><strong>1. Implementation</strong></td><td>¿El código está alineado con los operational concerns, la estructura interna y las constraints?</td></tr>
+    <tr><td><strong>2. Infrastructure</strong></td><td>¿El deployment soporta scalability, responsiveness, fault tolerance, availability?</td></tr>
+    <tr><td><strong>3. Data topologies</strong></td><td>¿La topología de datos (monolítica / domain / per-service) alinea con el estilo?</td></tr>
+    <tr><td><strong>4. Engineering practices</strong></td><td>¿Cómo se crea/mantiene/testea/deploya matchea la arquitectura?</td></tr>
+    <tr><td><strong>5. Team topology</strong></td><td>¿La organización de equipos alinea con la arquitectura?</td></tr>
+    <tr><td><strong>6. Systems integration</strong></td><td>¿Con qué otros sistemas se comunica? Impacta maintenance, reliability, operational chars.</td></tr>
+    <tr><td><strong>7. Enterprise standards</strong></td><td>¿Alineada con frameworks, principios y estándares de la organización?</td></tr>
+    <tr><td><strong>8. Business environment</strong></td><td>¿Alineada con el entorno de negocio y el problem domain?</td></tr>
+    <tr><td><strong>9. Generative AI</strong></td><td>¿Cómo impacta el uso creciente de LLMs a la arquitectura?</td></tr>
+  </table>
+
+  <h4>1. Implementation: 3 sub-alineaciones</h4>
+  <ul>
+    <li><strong>Operational concerns:</strong> el caso clásico &mdash; una arquitectura microservices elegida por scalability/elasticity, pero el equipo, para mejorar responsiveness y decoupling, usó un in-memory replicated cache entre servicios. Ambos tomaron buenas decisiones, pero <em>en servicio de metas distintas</em>: a 80.000 usuarios concurrentes las VMs sufren out-of-memory y el sistema crashea. Arquitectura y implementación desalineadas.</li>
+    <li><strong>Structural integrity:</strong> la estructura del código (directorios/namespaces) debe matchear la arquitectura lógica. Sin gobernanza, los devs crean estructuras a su antojo &rarr; sistema difícil de mantener/testear/deployar. Solución: fitness functions (ArchUnit, NetArchTest, PyTestArch, TSArch).</li>
+    <li><strong>Architectural constraints:</strong> una constraint es una regla de gobierno (ej.: &laquo;toda lógica de base en la Persistence layer&raquo;, &laquo;la Presentation no accede a Persistence directo&raquo;). Si los devs las ignoran (&laquo;es más rápido llamar la base directo&raquo;), la arquitectura falla.</li>
+  </ul>
+
+  <h4>2. Infrastructure: la lección de Pets.com</h4>
+  <p>Pets.com (1998) gastó todo en su mascota (un calcetín con micrófono, superstar) y nada en infraestructura. Cuando llegaron los pedidos, el sitio era lento, transacciones perdidas, entregas demoradas &mdash; cerró tras un Christmas rush desastroso. Le faltaba <strong>elastic scale</strong>. Que una arquitectura <em>pueda</em> soportar alta scalability no significa que lo <em>haga</em>: si la infra no la soporta, no ocurre. Esta desalineación (falta de comunicación entre architects y ops) dio origen a <strong>DevOps</strong>: los creadores de microservices se dieron cuenta de que los operational concerns los maneja mejor operations. Aún hoy, co-locar servicios en la misma VM sube performance pero mata scalability/fault-tolerance/elasticity; desplegar cross-region cancela los beneficios de los caches replicados.</p>
+
+  <h4>8. Business environment: domain-to-architecture isomorphism</h4>
+  <div class="key-concept">
+    <strong>Domain-to-architecture isomorphism.</strong> El entorno de negocio influye directamente en la arquitectura y nunca deja de cambiar. Una empresa en cost-cutting extremo no alinea con microservices/space-based (caros de crear/mantener); una que se expande agresivamente por M&amp;A no se sirve de estilos monolíticos que no evolucionan. El architect efectivo entiende la posición y dirección de la empresa y alinea las arquitecturas críticas.
+  </div>
+  <p><strong>Unknown unknowns</strong> (Rumsfeld): además de known unknowns (cosas que sabemos que vamos a aprender), están las que nadie sabía que iban a aparecer &mdash; el némesis de los sistemas, y por qué todo &laquo;Big Design Up Front&raquo; sufre. Mark: <em>&laquo;Todas las arquitecturas se vuelven iterativas por los unknown unknowns. Agile solo lo reconoce y lo hace antes.&raquo;</em> Ayudan las evolutionary architecture practices y características como portability, scalability, evolvability, adaptability. <strong>Residuality theory</strong> (Barry O'Reilly): tratá el cambio de negocio como <em>stressors</em> y los cambios arquitectónicos como <em>residues</em>; al aplicar más y más residues, eventualmente empiezan a atender cambios que el architect no podía predecir, alcanzando un estado crítico de la complexity theory.</p>
+
+  <h4>9. Generative AI: modularidad para swap de LLM</h4>
+  <p>Al incorporar Gen AI: <strong>abstracción y modularidad</strong>, para poder reemplazar un LLM por otro rápido y permitir guardrails (rails) y evaluar resultados (evals). Ej.: anonimizar résumés &mdash; ¿el LLM es preciso? ¿saca demasiado/muy poco? Hacen falta observability tools (Langfuse) para muestrear, medir y comparar engines. Como <em>architect assistant</em>: los LLMs sirven para problemas específicos y deterministas, pero preguntarle si microservices o space-based es apropiado rara vez da la respuesta correcta &mdash; porque todo en arquitectura es un trade-off, y aunque los LLMs tienen <strong>knowledge</strong>, les falta la <strong>wisdom</strong> con todo el contexto necesario. El hecho de que existan 8 intersecciones más a considerar es evidencia de lo daunting de la tarea.</p>
+
+  <h4>Por qué una arquitectura bien diseñada falla en producción</h4>
+  <p>La síntesis de la lección: se puede elegir el estilo perfecto para las características correctas, tomar excelentes decisiones y aun así fracasar &mdash; porque cualquiera de las 9 intersecciones estaba desalineada. Ejemplos: microservices con un ops group anticuado, procesos manuales y poco testing (falla por engineering practices); microservices con team topology técnicamente particionada cuando debería ser domain-partitioned (los equipos luchan hasta con el cambio más simple); una solución técnicamente efectiva pero que ignora enterprise standards (deemed &laquo;one-off&raquo; y scrapped); Waterfall intentando construir microservices (fricción enorme). <strong>La arquitectura es holística: crear y mantenerla es mucho más que elegir un estilo y avanzar &mdash; es asegurar la alineación con todo el entorno, usando comunicación y colaboración.</strong></p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Descartar problemas con &laquo;that's an implementation detail&raquo;. Esa respuesta es justamente la culpable de muchos fracasos.</li>
+      <li>Creer que elegir el estilo correcto garantiza el éxito. Puede fallar por cualquiera de las 9 intersecciones.</li>
+      <li>Ignorar la infraestructura (pensar que scalability es solo del diseño). Pets.com pudo soportarla en el papel pero no en la infra.</li>
+      <li>Diseñar una arquitectura técnicamente brillante que viola enterprise standards &rarr; scrapped como &laquo;one-off&raquo;.</li>
+      <li>Construir microservices con team topology técnicamente particionada, ops manual y poco testing.</li>
+      <li>Esperar que un LLM tome la decisión arquitectónica. Tiene knowledge, no wisdom; no maneja el contexto de las 9 intersecciones.</li>
+      <li>Big Design Up Front, ignorando que los unknown unknowns vuelven iterativa toda arquitectura.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> reconoce que la implementación debe alinear con la arquitectura, usa fitness functions para gobernar structural integrity, entiende que la infra habilita las operational characteristics.</li>
+      <li><strong>Señal staff:</strong> ve la arquitectura como holística y diagnostica fallas de producción mapeándolas a las 9 intersecciones; entiende domain-to-architecture isomorphism (alinear el estilo con la posición/dirección del negocio); acepta que los unknown unknowns vuelven iterativa toda arquitectura; diseña para swap de LLM con modularidad + evals/rails; y sabe que su rol incluye comunicación y colaboración (DevOps, team topology, enterprise standards), no solo decisiones técnicas.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. &laquo;Diseñamos una arquitectura microservices impecable para escalar, y en producción se cae a 80k usuarios. ¿Qué pasó?&raquo;</p>
+    <p>Es el caso canónico de desalineación en la intersección de <strong>arquitectura e implementación</strong>, sub-tipo operational concerns. Probablemente el equipo, buscando mejorar responsiveness y decoupling entre servicios (por ejemplo, para que Order Placement no tenga que llamar síncrono a Inventory), metió un in-memory replicated cache. Buena decisión &mdash; <em>pero en servicio de una meta distinta</em> (responsiveness) a la de la arquitectura (scalability/elasticity). Al escalar instancias, los requisitos de memoria del cache disparan out-of-memory en las VMs y el sistema crashea. Ambos equipos hicieron bien; el problema fue la falta de alineación entre arquitectura e implementación. La lección staff: &laquo;that's an implementation detail&raquo; es la respuesta que suele explicar por qué una arquitectura correcta falla. Lo prevengo con comunicación estrecha y fitness functions que gobiernen que la implementación no traicione los operational concerns del diseño.</p>
+
+    <p class="q">2. &laquo;¿Cómo puede fallar en producción una arquitectura que elegiste correctamente para las características correctas?&raquo;</p>
+    <p>Porque la arquitectura es holística: elegir el estilo correcto es necesario pero no suficiente. Hay 9 intersecciones que deben estar alineadas, y cualquiera desalineada la hunde. Ejemplos: la infra no soporta el scale que el diseño promete (Pets.com pudo escalar en el papel, no en la infra &mdash; de ahí nació DevOps); la data topology no matchea (microservices necesita database-per-service para el bounded context); las engineering practices no acompañan (microservices con ops manual, poco testing, Waterfall); la team topology está técnicamente particionada cuando debería ser domain-partitioned (los equipos luchan con el cambio más simple); viola enterprise standards y termina scrapped como &laquo;one-off&raquo;; o no alinea con el business environment (microservices carísimo en una empresa en cost-cutting). Mi trabajo no es solo la decisión técnica &mdash; es asegurar la alineación en las 9, con comunicación y colaboración.</p>
+
+    <p class="q">3. &laquo;Vamos a meter un LLM en el producto. ¿Consideraciones arquitectónicas?&raquo;</p>
+    <p>Dos frentes. Primero, <em>incorporar</em> el LLM: lo hago con abstracción y modularidad para poder swappear un LLM por otro rápido &mdash; los modelos cambian constantemente y no quiero acoplarme &mdash; y para insertar guardrails (rails) y evaluar resultados (evals). Si el caso es sensible (anonimizar résumés para reducir bias), necesito observability (tipo Langfuse) para muestrear, medir y comparar engines: ¿saca demasiada info? ¿muy poca? Segundo, sobre <em>usar</em> el LLM como asistente de decisiones arquitectónicas: sirve para problemas específicos y deterministas, pero no le delegaría &laquo;¿microservices o space-based?&raquo;, porque todo en arquitectura es un trade-off y el LLM tiene knowledge pero no wisdom &mdash; no maneja el contexto de las 9 intersecciones y del negocio. Es más rápido que decida yo. A lo sumo le pido que enumere trade-offs para no perder ninguno.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: fundamentals-of-software-architecture/chapters/30-26-architectural-intersections.md</p>
+
+  <hr>
+  <p class="source-ref" style="text-align:center;">Fase 8 &mdash; <em>Descomposición, trade-offs y evolución arquitectónica</em>. La meta-habilidad staff que integra todas las fases anteriores. Destilado de <em>Fundamentals of Software Architecture</em> y <em>Software Architecture: The Hard Parts</em> (Mark Richards &amp; Neal Ford), <em>Learning Domain-Driven Design</em> (Vlad Khononov), <em>Clean Architecture</em> (Robert C. Martin) y <em>The Pragmatic Programmer</em> (Andrew Hunt &amp; David Thomas).</p>
+
+</body>
+</html>

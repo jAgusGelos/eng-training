@@ -1,0 +1,982 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fase 5 — Datos y almacenamiento (senior→staff)</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --card: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --green: #3fb950;
+      --yellow: #d29922;
+      --red: #f85149;
+      --purple: #bc8cff;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+      padding: 2rem;
+      max-width: 960px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      font-size: 2rem;
+      margin-bottom: 0.5rem;
+      color: var(--accent);
+    }
+
+    h2 {
+      font-size: 1.5rem;
+      margin-top: 3rem;
+      margin-bottom: 1rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 2px solid var(--accent);
+      color: var(--accent);
+    }
+
+    h3 {
+      font-size: 1.2rem;
+      margin-top: 1.5rem;
+      margin-bottom: 0.5rem;
+      color: var(--purple);
+    }
+
+    h4 {
+      font-size: 1rem;
+      margin-top: 1.2rem;
+      margin-bottom: 0.4rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    p { margin-bottom: 1rem; }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 1rem;
+      margin-bottom: 2rem;
+    }
+
+    .score-badge {
+      display: inline-block;
+      padding: 0.2rem 0.6rem;
+      border-radius: 12px;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+
+    .score-pass { background: rgba(63, 185, 80, 0.2); color: var(--green); }
+    .score-retry { background: rgba(210, 153, 34, 0.2); color: var(--yellow); }
+    .score-fail { background: rgba(248, 81, 73, 0.2); color: var(--red); }
+
+    /* Badges de tipo/dificultad (nuevas, reusan la estetica de score-badge) */
+    .badge-coding { background: rgba(88, 166, 255, 0.2); color: var(--accent); }
+    .badge-sd { background: rgba(188, 140, 255, 0.2); color: var(--purple); }
+    .badge-diff-mid { background: rgba(210, 153, 34, 0.2); color: var(--yellow); }
+    .badge-diff-hard { background: rgba(248, 81, 73, 0.2); color: var(--red); }
+    .badge-diff-core { background: rgba(63, 185, 80, 0.2); color: var(--green); }
+
+    .lesson-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .lesson-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1rem;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .key-concept {
+      background: rgba(88, 166, 255, 0.1);
+      border-left: 3px solid var(--accent);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    .warning {
+      background: rgba(248, 81, 73, 0.1);
+      border-left: 3px solid var(--red);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    .tip {
+      background: rgba(63, 185, 80, 0.1);
+      border-left: 3px solid var(--green);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1rem 0;
+      font-size: 0.9rem;
+    }
+
+    th, td {
+      padding: 0.6rem 0.8rem;
+      text-align: left;
+      border: 1px solid var(--border);
+    }
+
+    th {
+      background: rgba(88, 166, 255, 0.1);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    td { background: var(--card); }
+
+    code {
+      background: rgba(110, 118, 129, 0.2);
+      padding: 0.15rem 0.4rem;
+      border-radius: 4px;
+      font-size: 0.9em;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+    }
+
+    pre {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 1rem;
+      overflow-x: auto;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+      font-size: 0.85rem;
+      line-height: 1.5;
+      margin: 1rem 0;
+    }
+
+    pre code { background: none; padding: 0; }
+
+    ul, ol {
+      margin-left: 1.5rem;
+      margin-bottom: 1rem;
+    }
+
+    li { margin-bottom: 0.4rem; }
+
+    .toc {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 2rem;
+    }
+
+    .toc a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    .toc a:hover { text-decoration: underline; }
+
+    .interview-answer {
+      background: rgba(63, 185, 80, 0.05);
+      border: 1px solid rgba(63, 185, 80, 0.3);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin: 1rem 0;
+    }
+
+    .interview-answer h4 {
+      color: var(--green);
+      margin-bottom: 0.8rem;
+    }
+
+    .q { color: var(--yellow); font-weight: 600; }
+
+    hr {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 2rem 0;
+    }
+
+    .source-ref {
+      color: var(--muted);
+      font-size: 0.85rem;
+      font-style: italic;
+    }
+
+    .bad { color: var(--red); font-weight: 600; }
+    .good { color: var(--green); font-weight: 600; }
+  </style>
+</head>
+<body>
+
+  <h1>Fase 5 — Datos y almacenamiento</h1>
+  <p class="subtitle">Curso de preparación de entrevistas senior&rarr;staff &mdash; Destilado de <em>Designing Data-Intensive Applications</em> (Martin Kleppmann), <em>Software Architecture: The Hard Parts</em> (Ford, Richards, Sadalage, Dehghani) y <em>Learning Domain-Driven Design</em> (Vlad Khononov).</p>
+
+  <div class="toc">
+    <h3>Tabla de Contenidos</h3>
+    <ol>
+      <li><a href="#l42">Modelos de datos: relacional, documento y grafo</a></li>
+      <li><a href="#l43">Motores de almacenamiento: LSM-trees, B-trees e índices</a></li>
+      <li><a href="#l44">Selección de base de datos y polyglot persistence</a></li>
+      <li><a href="#l45">OLTP vs OLAP, column storage y warehouse/lake/mesh</a></li>
+      <li><a href="#l46">Encoding y evolución de esquemas</a></li>
+      <li><a href="#l47">Data ownership y descomposición de datos</a></li>
+      <li><a href="#l48">Patrones de acceso a datos distribuidos</a></li>
+    </ol>
+    <p style="margin:0.8rem 0 0; font-size:0.85rem; color:var(--muted);">Cada lección: resumen conceptual denso &bull; diagramas y tablas de trade-offs &bull; trampas de entrevista &bull; qué busca el entrevistador (senior vs staff) &bull; preguntas reales con respuesta modelo 10/10.</p>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 42 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l42">Lección 42: Modelos de datos: relacional, documento y grafo</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-core">Fundamento</span>
+      </span>
+    </div>
+    <p>Elegir el modelo de datos correcto según la forma de las relaciones (one-to-many, many-to-one, many-to-many) y saber articular por qué los lenguajes declarativos evolucionan y paralelizan mejor que los imperativos. El modelo de datos, dice Kleppmann, es "quizás la parte más importante del desarrollo de software" porque afecta no solo cómo se escribe el software, sino cómo pensamos el problema.</p>
+  </div>
+
+  <h3>Los tres modelos generales de propósito (DDIA, cap. 2)</h3>
+  <div class="key-concept">
+    <strong>La pregunta que decide el modelo es: ¿qué forma tienen las relaciones en tus datos?</strong> El modelo <strong>documento</strong> gana cuando los datos son árboles auto-contenidos de relaciones one-to-many que se cargan enteros de una vez. El modelo <strong>relacional</strong> gana con many-to-one y many-to-many, porque los joins son fáciles. El modelo <strong>grafo</strong> gana cuando "cualquier cosa está potencialmente relacionada con todo": many-to-many muy denso y traversal de profundidad variable.
+  </div>
+
+  <table>
+    <tr><th>Eje</th><th>Relacional</th><th>Documento</th><th>Grafo</th></tr>
+    <tr><td>Unidad</td><td>tuplas en tablas (relaciones)</td><td>documento JSON/XML/BSON auto-contenido</td><td>vértices (nodos) + aristas (edges) con label y propiedades</td></tr>
+    <tr><td>Relación natural</td><td>many-to-one, many-to-many</td><td>one-to-many (árbol)</td><td>many-to-many arbitraria</td></tr>
+    <tr><td>Joins</td><td>fuertes, en el optimizador</td><td>débiles o inexistentes (se emulan en app)</td><td>traversal declarativo de largo variable</td></tr>
+    <tr><td>Schema</td><td>schema-on-write (explícito)</td><td>schema-on-read (implícito)</td><td>sin schema de estructura fija</td></tr>
+    <tr><td>Localidad</td><td>datos repartidos entre tablas</td><td>alta: todo el documento junto</td><td>storage optimizado para recorrer relaciones</td></tr>
+    <tr><td>Ejemplos</td><td>PostgreSQL, MySQL, Oracle</td><td>MongoDB, CouchDB, RethinkDB, Espresso</td><td>Neo4j, Titan, Datomic, AllegroGraph</td></tr>
+  </table>
+
+  <h3>Impedance mismatch y normalización</h3>
+  <p>El <strong>object-relational mismatch</strong> (término tomado de la electrónica) es la fricción entre los objetos del código y el modelo de tablas/filas/columnas. Los ORM (ActiveRecord, Hibernate) reducen el boilerplate pero no eliminan la diferencia. Para un CV de LinkedIn &mdash; que es en su mayoría un documento auto-contenido con listas de posiciones, educación y contacto (one-to-many) &mdash; una representación JSON es apropiada y tiene mejor <strong>locality</strong>: una sola query trae todo, en vez de un multi-way join o varias queries por <code>user_id</code>.</p>
+  <div class="key-concept">
+    <strong>Normalización = deduplicación vía IDs.</strong> Guardar <code>region_id</code> en vez de <code>"Greater Seattle Area"</code> pone la información significativa para humanos en un solo lugar. Un ID no tiene significado para humanos, así que <em>nunca necesita cambiar</em>; cualquier cosa significativa para humanos puede cambiar en el futuro, y si está duplicada hay que actualizar todas las copias (write overhead + riesgo de inconsistencia). Normalizar requiere many-to-one (muchas personas viven en una región), que <strong>no encaja bien en el modelo documento</strong> porque los joins son débiles.</div>
+
+  <h3>schema-on-read vs schema-on-write</h3>
+  <p>Las bases documento no son realmente "schemaless": el código que lee <em>asume</em> una estructura, así que hay un schema implícito no impuesto por la base. El término preciso es <strong>schema-on-read</strong> (la estructura es implícita, se interpreta al leer) versus <strong>schema-on-write</strong> (la base garantiza que todo lo escrito cumple el schema explícito). Es análogo a tipado dinámico (runtime) vs estático (compile-time). schema-on-read es ventajoso cuando los datos son heterogéneos (muchos tipos de objetos, o estructura determinada por sistemas externos fuera de tu control).</p>
+  <pre><code>// Cambiar "un solo full_name" a "first_name + last_name":
+
+// schema-on-read (documento): escribís los nuevos con la forma nueva,
+// y el código maneja el caso viejo al leer
+if (user.name &amp;&amp; !user.first_name) {
+  [user.first_name, user.last_name] = user.name.split(" ");
+}
+
+// schema-on-write (relacional): migración explícita
+ALTER TABLE users ADD COLUMN first_name text;
+UPDATE users SET first_name = split_part(name, ' ', 1);  // lento en tablas grandes</code></pre>
+
+  <h3>Query declarativo vs imperativo</h3>
+  <div class="key-concept">
+    <strong>Un lenguaje imperativo dice al computador qué operaciones hacer y en qué orden.</strong> Un lenguaje <strong>declarativo</strong> (SQL, álgebra relacional, CSS, Cypher, SPARQL) especifica solo el <em>patrón</em> de los datos que querés &mdash; qué condiciones deben cumplir, cómo transformarlos &mdash; pero no <em>cómo</em> lograrlo. El query optimizer decide los índices, los métodos de join y el orden.
+  </div>
+  <p>Tres razones por las que declarativo evoluciona y paraleliza mejor:</p>
+  <ul>
+    <li><strong>Esconde detalles de implementación:</strong> la base puede mejorar performance (reordenar registros en disco para reclamar espacio) sin romper queries, porque SQL no garantiza ordenamiento. Con código imperativo la base nunca sabe si dependés del orden.</li>
+    <li><strong>Paraleliza:</strong> el código imperativo especifica instrucciones en un orden fijo, difícil de repartir entre cores. Hoy los CPU crecen agregando cores, no clock. Declarativo especifica solo el patrón del resultado, no el algoritmo, así que la base es libre de usar una implementación paralela.</li>
+    <li><strong>Analogía CSS vs JavaScript DOM:</strong> <code>li.selected &gt; p { color: blue }</code> declara el patrón; el browser detecta cuándo la regla deja de aplicar y quita el estilo solo. En JS imperativo hay que reescribir el código para aprovechar una API nueva, y si sacás la clase <code>selected</code> el color no se limpia.</li>
+  </ul>
+
+  <h3>Modelos grafo: property graph, triple-stores y lenguajes</h3>
+  <table>
+    <tr><th>Modelo</th><th>Estructura</th><th>Lenguaje declarativo</th></tr>
+    <tr><td><strong>Property graph</strong> (Neo4j, Titan)</td><td>vértice = id + edges in/out + props; edge = id + tail + head + label + props</td><td><strong>Cypher</strong>: <code>(person)-[:BORN_IN]-&gt;()</code>, <code>:WITHIN*0..</code> = seguir edge 0+ veces</td></tr>
+    <tr><td><strong>Triple-store</strong> (Datomic, AllegroGraph)</td><td>hechos de 3 partes: (subject, predicate, object); object = literal o vértice</td><td><strong>SPARQL</strong> (RDF); Turtle/N3 como formato; predates Cypher</td></tr>
+    <tr><td><strong>Datalog</strong> (Datomic, Cascalog)</td><td><code>predicate(subject, object)</code>; reglas derivadas recursivas</td><td><strong>Datalog</strong> (subset de Prolog): reglas combinables y reutilizables</td></tr>
+  </table>
+  <p>La misma query &mdash; "gente que emigró de EE.UU. a Europa" &mdash; toma 4 líneas en Cypher y 29 en SQL con <code>WITH RECURSIVE</code> (recursive common table expressions, SQL:1999). El grafo permite traversal de <strong>largo variable</strong> de edges (número de joins no fijado de antemano), lo que en SQL es clumsy. Los grafos son excelentes para <strong>evolvability</strong>: agregar un tipo de vértice/edge (p.ej. alergias) no requiere migración de schema.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Decir "documento es sin schema" &mdash; el término correcto es schema-on-read; siempre hay un schema implícito que el lector asume.</li>
+      <li>Elegir documento y después necesitar many-to-many: "los datos tienden a interconectarse más a medida que se agregan features". Empezar join-free no garantiza quedarse join-free.</li>
+      <li>Confundir el grafo moderno con el network model de CODASYL (los 70). El grafo no tiene access paths rígidos, permite referir a cualquier vértice por ID, no ordena hijos, y soporta lenguajes declarativos.</li>
+      <li>Defender documento "porque reduce impedance mismatch" sin mencionar el costo: en updates hay que reescribir el documento entero; conviene mantenerlos chicos.</li>
+      <li>Creer que MapReduce es declarativo. Es intermedio: map/reduce son snippets de código (funciones puras) llamados por el framework. MongoDB después agregó el aggregation pipeline declarativo &mdash; "un sistema NoSQL puede terminar reinventando SQL, disfrazado".</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> mapea la forma de las relaciones al modelo correcto; explica normalización como deduplicación vía IDs; sabe que schema-on-read es análogo a tipado dinámico; reconoce que relacional y documento convergen (Postgres/MySQL con JSON, RethinkDB con joins).</li>
+      <li><strong>Señal staff:</strong> articula que la ventaja del declarativo es estratégica &mdash; "solo construís el query optimizer una vez y todas las apps se benefician"; conecta paralelismo con el fin del free lunch (cores en vez de clock); distingue property graph de triple-store como el mismo modelo con distinto vocabulario; y sostiene que no hay un modelo universal: "por eso tenemos sistemas distintos para propósitos distintos, no un one-size-fits-all".</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Cuándo elegirías una base documento sobre una relacional, y cuándo te arrepentirías?"</p>
+    <p>Elijo documento cuando los datos tienen estructura de árbol de relaciones one-to-many que típicamente cargo entero de una vez &mdash; un CV, un formulario, un post con sus comentarios embebidos. Ahí gano <strong>locality</strong> (una query trae todo, sin multi-way join) y el modelo se acerca a las estructuras de la app, reduciendo el impedance mismatch. Me arrepiento apenas aparecen <strong>many-to-many</strong>: para entonces tengo que denormalizar (y la app carga con mantener la consistencia) o emular joins con múltiples requests (más lento y más complejo que un join hecho por código especializado dentro de la base). Kleppmann es explícito: para datos muy interconectados, "el modelo documento es awkward, el relacional es aceptable, y el grafo es el más natural". Y el shredding &mdash; partir un documento en tablas &mdash; produce schemas engorrosos. La decisión es sobre la <em>forma de las relaciones</em>, no sobre moda.</p>
+
+    <p class="q">2. "¿Por qué SQL, siendo un lenguaje 'más limitado', terminó ganando sobre las APIs imperativas de IMS y CODASYL?"</p>
+    <p>Precisamente porque es más limitado. Al ser declarativo, SQL especifica <em>qué</em> querés, no <em>cómo</em> obtenerlo, lo que le da a la base enorme libertad. Tres consecuencias: (1) el query optimizer elige access paths automáticamente &mdash; agregás un índice y las queries lo usan sin reescribirse, mientras que en CODASYL cambiar un access path obligaba a reescribir código a mano; (2) la base puede introducir mejoras de performance sin romper queries, porque SQL no garantiza orden ni expone internals; (3) declarativo paraleliza mejor, algo crítico cuando los CPU crecen por cores. El insight de fondo: "solo construís el optimizer una vez, y todas las apps se benefician". El caso general gana a largo plazo sobre handcodear access paths por query.</p>
+
+    <p class="q">3. "Modelás una red social donde cualquier entidad puede relacionarse con cualquier otra y necesitás queries de shortest-path. ¿Qué modelo, y por qué no relacional?"</p>
+    <p>Un modelo grafo, property graph con Cypher o triple-store con SPARQL. La razón: las queries requieren <strong>traversal de largo variable</strong> &mdash; una persona puede vivir en una ciudad que está en una región, en un estado, en un país, y no sé de antemano cuántos edges tengo que seguir. En SQL eso exige <code>WITH RECURSIVE</code>, que es clumsy: la misma query que en Cypher son 4 líneas en SQL son 29. En un grafo escribo <code>()-[:WITHIN*0..]-&gt;()</code> &mdash; "seguí el edge WITHIN cero o más veces", como el <code>*</code> de una regex. Además el grafo da <strong>evolvability</strong>: no hay schema que restrinja qué se conecta con qué, así que agregar un tipo nuevo de relación (alergias, checkins) es trivial, sin migración. Aclaro que esto no es el network model de CODASYL revivido: el grafo permite referir a cualquier vértice por ID o índice, no obliga a access paths, y soporta lenguajes declarativos con optimizer.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: designing-data-intensive-applications-the-big-ideas-behind-r/chapters/04-2-data-models-and-query-languages.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 43 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l43">Lección 43: Motores de almacenamiento: LSM-trees, B-trees e índices</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Explicar cómo almacenan datos en disco RocksDB/Cassandra (log-structured) frente a las bases relacionales (page-oriented), qué trade-offs los separan, y cómo elegir índices para acelerar queries. No vas a implementar un storage engine, pero necesitás una idea de qué hace bajo el capó para tunearlo a tu workload.</p>
+  </div>
+
+  <h3>El principio base: índice = metadata derivada que acelera reads pero frena writes</h3>
+  <div class="key-concept">
+    <strong>Trade-off fundamental de storage:</strong> un índice bien elegido acelera las read queries, pero <em>todo</em> índice frena las writes, porque hay que actualizarlo en cada escritura. Por eso las bases no indexan todo por default: te obligan a elegir índices a mano según los patrones de query. Para writes puras, nada supera a <em>appendear a un archivo</em> (log), que es la operación de escritura más simple posible.
+  </div>
+
+  <h3>Familia 1: Hash index + log (Bitcask)</h3>
+  <p>La estrategia más simple: un log append-only en disco + un <strong>hash map en memoria</strong> que mapea cada key a un byte offset en el archivo. Escribir = appendear + actualizar el offset; leer = buscar offset en el hash map, seek, leer. Es esencialmente lo que hace <strong>Bitcask</strong> (motor default de Riak). Ventaja: reads y writes de alta performance, siempre que todas las keys quepan en RAM. Ideal cuando hay muchas writes por key pero pocas keys distintas (p.ej. contador de reproducciones de un video).</p>
+  <ul>
+    <li><strong>Compaction:</strong> se parte el log en segments de tamaño fijo; se descartan las keys duplicadas quedándose con el valor más reciente. Se puede mergear varios segments a la vez, en un thread de background, sirviendo reads/writes con los segments viejos mientras tanto.</li>
+    <li><strong>Tombstones:</strong> para borrar una key se appendea un registro especial de borrado; al mergear, el tombstone le dice al proceso que descarte los valores previos.</li>
+    <li><strong>Limitaciones:</strong> el hash map debe caber en memoria (mal para muchísimas keys); las <strong>range queries</strong> son ineficientes (hay que buscar cada key una por una).</li>
+  </ul>
+
+  <h3>Familia 2: SSTables + LSM-trees</h3>
+  <div class="key-concept">
+    <strong>SSTable (Sorted String Table):</strong> como el segment del log, pero con los pares key-value <em>ordenados por key</em>, y cada key aparece una sola vez por segment. Esto habilita: (1) merge eficiente estilo mergesort aunque los archivos superen la RAM; (2) índice en memoria <strong>sparse</strong> (una key cada pocos KB alcanza, porque se escanea rápido); (3) compresión por bloques.
+  </div>
+  <p>El motor <strong>LSM-tree</strong> (Log-Structured Merge-Tree) funciona así:</p>
+  <ol>
+    <li>Una write entra a un árbol balanceado en memoria (red-black/AVL) llamado <strong>memtable</strong>.</li>
+    <li>Cuando la memtable supera un umbral (unos MB), se vuelca a disco como SSTable (el segment más reciente). Mientras se vuelca, las writes van a una memtable nueva.</li>
+    <li>Un read busca en la memtable, después en el SSTable más reciente, después en el siguiente, etc.</li>
+    <li>Un proceso de background hace merge + compaction para combinar segments y descartar valores sobreescritos/borrados.</li>
+    <li><strong>WAL (write-ahead log):</strong> un log separado en disco al que cada write se appendea inmediatamente, para restaurar la memtable si la base crashea antes de volcarla.</li>
+  </ol>
+  <p>Es lo que usan <strong>LevelDB, RocksDB, Cassandra y HBase</strong> (inspirados en el paper de Bigtable, que acuñó "SSTable" y "memtable"). Lucene (Elasticsearch/Solr) usa una estructura SSTable-like para su term dictionary de full-text.</p>
+  <h4>Optimizaciones de LSM</h4>
+  <ul>
+    <li><strong>Bloom filters:</strong> buscar una key inexistente es lento (hay que chequear memtable + todos los segments hasta el más viejo). Un Bloom filter es una estructura memory-efficient que aproxima el contenido de un set: dice si una key <em>no</em> está, ahorrando reads de disco inútiles.</li>
+    <li><strong>Estrategias de compaction:</strong> <em>size-tiered</em> (SSTables nuevos y chicos se mergean en viejos y grandes; HBase) vs <em>leveled</em> (el key range se parte en SSTables chicos organizados en "niveles"; LevelDB, RocksDB). Cassandra soporta ambas.</li>
+  </ul>
+
+  <h3>Familia 3: B-trees</h3>
+  <p>El índice más usado. A diferencia del LSM (segments de tamaño variable escritos secuencialmente), el B-tree parte la base en <strong>páginas de tamaño fijo</strong> (tradicionalmente 4 KB) y lee/escribe una página a la vez &mdash; corresponde más de cerca al hardware. Cada página tiene keys y referencias a páginas hijas; cada hijo cubre un rango continuo de keys. El <strong>branching factor</strong> (cantidad de referencias por página) suele ser de varios cientos, así que un árbol de 3-4 niveles cubre TB.</p>
+  <ul>
+    <li><strong>Update:</strong> se busca la leaf page con la key, se cambia el valor <em>in place</em> y se reescribe la página (las referencias siguen válidas). Insertar en una página llena la parte en dos mitades y actualiza el padre.</li>
+    <li><strong>WAL / redo log:</strong> como una operación puede requerir sobreescribir varias páginas (page split reescribe 2 hijos + el padre), un crash a mitad puede corromper el índice. El WAL append-only registra cada modificación <em>antes</em> de aplicarla a las páginas.</li>
+    <li><strong>Latches:</strong> lightweight locks que protegen la estructura del árbol cuando múltiples threads acceden a la vez (el LSM no los necesita: hace el merge en background y swapea segments atómicamente).</li>
+    <li><strong>Copy-on-write:</strong> algunos B-trees (LMDB) no sobreescriben ni usan WAL; escriben la página modificada en otra ubicación y crean una versión nueva de las páginas padre. Útil también para snapshot isolation.</li>
+  </ul>
+
+  <h3>LSM vs B-tree: los trade-offs de entrevista</h3>
+  <table>
+    <tr><th>Aspecto</th><th>LSM-tree</th><th>B-tree</th></tr>
+    <tr><td>Writes</td><td class="good">típicamente más rápido (writes secuenciales)</td><td>más lento (WAL + página, random writes)</td></tr>
+    <tr><td>Reads</td><td>más lento (chequea memtable + varios SSTables)</td><td class="good">típicamente más rápido (key en un solo lugar)</td></tr>
+    <tr><td>Write amplification</td><td class="good">a menudo menor; secuencial</td><td>escribe cada dato 2+ veces (WAL + página)</td></tr>
+    <tr><td>Fragmentación / espacio</td><td class="good">menor; reescribe SSTables periódicamente, mejor compresión</td><td>deja espacio sin usar en páginas</td></tr>
+    <tr><td>Latencia predecible</td><td>peor en percentiles altos (compaction interfiere)</td><td class="good">más predecible</td></tr>
+    <tr><td>Transacciones/locks</td><td>key en varios segments</td><td class="good">key en un lugar: locks de rango sobre el árbol</td></tr>
+  </table>
+  <div class="key-concept">
+    <strong>Write amplification:</strong> una write a la base produce múltiples writes al disco a lo largo del tiempo. En LSM viene de la compaction repetida; en B-tree, de WAL + página + splits. Importa en SSDs (número limitado de sobreescrituras) y en workloads write-heavy, donde el bottleneck es el rate de escritura a disco: cuanto más escribe el motor, menos writes/segundo maneja dentro del ancho de banda disponible. <strong>Regla de oro:</strong> LSM más rápido para writes, B-tree más rápido para reads &mdash; pero los benchmarks son sensibles al workload, hay que testear con el tuyo.
+  </div>
+
+  <h3>Tipos de índices secundarios</h3>
+  <ul>
+    <li><strong>Secondary index:</strong> como el primary pero las keys no son únicas; se resuelve con una postings list de row-ids o appendeando el row-id a la key.</li>
+    <li><strong>Clustered index:</strong> guarda la fila entera dentro del índice (InnoDB: el primary key siempre es clustered; los secondary refieren al primary). Evita el hop extra al heap file.</li>
+    <li><strong>Covering index (with included columns):</strong> compromiso entre clustered y non-clustered; guarda <em>algunas</em> columnas dentro del índice, de modo que ciertas queries se responden solo con el índice (el índice "cubre" la query).</li>
+    <li><strong>Concatenated/compuesto:</strong> combina varios campos en una key (como una guía telefónica de (apellido, nombre)). Sirve para buscar por apellido o por apellido+nombre, pero es inútil para buscar solo por nombre.</li>
+    <li><strong>Multi-dimensional / spatial:</strong> B-tree/LSM no responden bien queries 2D (lat+long simultáneas). Se usan <strong>R-trees</strong> (PostGIS) o space-filling curves. También sirve para no-geográfico: buscar por (fecha, temperatura) a la vez.</li>
+    <li><strong>Full-text / fuzzy:</strong> Lucene usa un finite state automaton sobre los caracteres (trie), transformable en un Levenshtein automaton para buscar dentro de una edit distance (typos).</li>
+  </ul>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Decir "LSM siempre es más rápido" o "B-tree siempre gana en reads" como dogma. Los benchmarks son inconclusos y sensibles al workload; la respuesta correcta incluye "hay que testear empíricamente con tu workload".</li>
+      <li>Olvidar el WAL/redo log al explicar durabilidad, tanto en B-tree (crash a mitad de un split) como en LSM (memtable no volcada).</li>
+      <li>No mencionar Bloom filters cuando el problema son lookups de keys inexistentes en LSM.</li>
+      <li>Poner un índice sobre cada columna "para acelerar todo": cada índice frena las writes. El índice es un trade-off, no gratis.</li>
+      <li>Confundir compaction (descartar duplicados/tombstones) con el merge de segments &mdash; suelen hacerse juntos pero son cosas distintas.</li>
+      <li>Creer que in-memory DBs son rápidas "porque no leen de disco": son rápidas porque evitan el overhead de codificar estructuras in-memory a un formato de disco (el OS ya cachea bloques).</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> distingue log-structured de page-oriented; explica memtable/WAL/SSTable/compaction; sabe que LSM favorece writes y B-tree reads; elige el índice compuesto/covering correcto para una query dada.</li>
+      <li><strong>Señal staff:</strong> razona en términos de <em>write amplification</em> y su costo en SSDs y workloads write-heavy; explica por qué B-trees dominan las bases transaccionales (locks de rango atados al árbol, key en un solo lugar); reconoce el riesgo operacional del LSM (compaction que no alcanza el rate de writes → segments crecen → se agota el disco, requiere monitoring); y cierra con "no hay regla rápida, hay que testear con el workload real".</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Tenés un workload write-heavy de ingesta de eventos con muchos writes por segundo. ¿LSM o B-tree, y por qué?"</p>
+    <p>LSM-tree (RocksDB, Cassandra). En un workload write-heavy el bottleneck es el rate al que la base puede escribir a disco, y ahí LSM gana por dos razones: sostiene mayor write throughput porque escribe SSTables compactas <em>secuencialmente</em> (mucho más rápido que random writes, sobre todo en discos magnéticos) en vez de sobreescribir varias páginas del árbol, y suele tener <strong>menor write amplification</strong>, lo que importa doble en SSDs porque limita el desgaste. El B-tree escribe cada dato al menos dos veces (WAL + página) más los page splits. El costo que acepto: reads algo más lentos (chequear memtable + varios SSTables, mitigado con Bloom filters) y latencia menos predecible en percentiles altos por la compaction. La aclaración staff: hay que vigilar operacionalmente que la compaction alcance el rate de writes; si no, los segments no mergeados crecen hasta agotar el disco y los reads se degradan &mdash; los motores SSTable no suelen throttlear writes, así que hay que monitorear.</p>
+
+    <p class="q">2. "Una query filtra por <code>WHERE last_name = ? AND first_name = ?</code> pero también corrés <code>WHERE first_name = ?</code> sola. ¿Cómo indexás?"</p>
+    <p>Un índice <strong>concatenado</strong> sobre <code>(last_name, first_name)</code> sirve para la primera query y también para <code>WHERE last_name = ?</code> sola, por el orden de sort &mdash; es como la guía telefónica ordenada por apellido y luego nombre. Pero es <strong>inútil</strong> para <code>WHERE first_name = ?</code> sola, porque el prefijo del índice es el apellido: no puedo saltar directo a un nombre sin conocer el apellido. Si esa segunda query es frecuente, necesito un segundo índice que empiece por <code>first_name</code>. Si además la query solo devuelve unas pocas columnas, puedo usar un <strong>covering index</strong> que las incluya, para responder solo con el índice sin ir al heap file. Cada índice extra, eso sí, frena las writes: es el trade-off a nombrar.</p>
+
+    <p class="q">3. "Explicame por qué un B-tree necesita un WAL y qué problema resuelve exactamente."</p>
+    <p>El WAL (write-ahead log, o redo log) es un archivo append-only al que cada modificación del B-tree se escribe <em>antes</em> de aplicarse a las páginas del árbol. Resuelve la corrupción por crash: la operación de write básica del B-tree es sobreescribir una página in-place, y algunas operaciones requieren sobreescribir varias páginas &mdash; un page split reescribe los dos hijos <em>y</em> el padre. Si la base crashea después de escribir solo algunas de esas páginas, quedás con un índice corrupto, por ejemplo una página huérfana que no es hija de ningún padre. Al reiniciar, el WAL se usa para restaurar el B-tree a un estado consistente reaplicando las modificaciones registradas. Es interesante contrastarlo con el LSM, que resuelve durabilidad distinto: también tiene un WAL (para restaurar la memtable no volcada), pero para el resto solo appendea a archivos inmutables y swapea segments atómicamente, por eso no necesita latches ni corre riesgo de páginas parcialmente escritas. Algunos B-trees (LMDB) evitan el WAL con copy-on-write: escriben la página modificada en otra ubicación.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: designing-data-intensive-applications-the-big-ideas-behind-r/chapters/05-3-storage-and-retrieval.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 44 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l44">Lección 44: Selección de base de datos y polyglot persistence</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Aplicar un rubric estructurado de estrellas (Hard Parts, cap. 6) para seleccionar la base de datos correcta por caso de uso, entendiendo que cada producto está optimizado para ciertos trade-offs. Con la explosión de productos post-2005 aparece la "Paradoja de la elección": más opciones, más decisiones de trade-off. Es rol del arquitecto elegir con esos trade-offs en mente.</p>
+  </div>
+
+  <h3>Los siete ejes de evaluación (star ratings)</h3>
+  <table>
+    <tr><th>Eje</th><th>Qué mide</th></tr>
+    <tr><td><strong>Learning curve</strong></td><td>Facilidad para que developers, DBAs y modeladores aprendan y adopten (SQL es ubicuo; Gremlin es nicho).</td></tr>
+    <tr><td><strong>Ease of modeling</strong></td><td>Qué tan bien el modelo representa el dominio y qué tan fácil es cambiarlo después.</td></tr>
+    <tr><td><strong>Scalability / throughput</strong></td><td>Grado y facilidad de escalar. ¿Horizontal, vertical, ambos?</td></tr>
+    <tr><td><strong>Availability / partition tolerance</strong></td><td>Soporte para HA (replica-sets, tunable consistency) y particiones de red.</td></tr>
+    <tr><td><strong>Consistency</strong></td><td>¿"Always consistent" (ACID) o eventual (BASE)? ¿Consistencia tuneable?</td></tr>
+    <tr><td><strong>Programming language support / community</strong></td><td>Cuántos lenguajes, madurez, tamaño de comunidad, facilidad de contratar.</td></tr>
+    <tr><td><strong>Read/write priority</strong></td><td>¿Prioriza reads o writes? No es binario, es una escala.</td></tr>
+  </table>
+
+  <h3>Los ocho tipos de base y sus perfiles</h3>
+  <table>
+    <tr><th>Tipo</th><th>Perfil / cuándo</th><th>Ejemplos</th></tr>
+    <tr><td><strong>Relacional (RDBMS)</strong></td><td>ACID, SQL ubicuo, modelado flexible, escala vertical, favorece consistency sobre availability. Read/write balanceado. Default para negocio.</td><td>PostgreSQL, Oracle, SQL Server, MySQL</td></tr>
+    <tr><td><strong>Key-value</strong></td><td>Hash table persistente; solo get/put/delete por key. Aggregate-oriented, lookups rapidísimos, read priority. Sesiones, cache, prefs.</td><td>DynamoDB, Riak KV, Redis</td></tr>
+    <tr><td><strong>Document</strong></td><td>KV con value legible (JSON/XML); indexa múltiples atributos. Aggregate-oriented, forgiving en diseño, read priority. El NoSQL más popular.</td><td>MongoDB, Couchbase, DocumentDB</td></tr>
+    <tr><td><strong>Column family</strong></td><td>Filas con columnas variables (name-value pairs); SSTables/memtables/commit logs. Muy escalable, ideal para <em>alto write throughput</em> y datos sparse.</td><td>Cassandra, Scylla, SimpleDB</td></tr>
+    <tr><td><strong>Graph</strong></td><td>Nodos + edges explícitos con dirección. Learning curve empinada, traversal rapidísimo, read-heavy. Muchos soportan ACID.</td><td>Neo4j, Infinite Graph, TigerGraph</td></tr>
+    <tr><td><strong>NewSQL</strong></td><td>Escalabilidad NoSQL + ACID relacional; sharding automático, múltiples nodos activos. Alta availability y partition tolerance.</td><td>VoltDB, ClustrixDB, MemSQL, CockroachDB</td></tr>
+    <tr><td><strong>Cloud native</strong></td><td>Reduce carga operacional; learning curve variable. Snowflake/Redshift para warehousing (read priority); Datomic con facts inmutables.</td><td>Snowflake, Datomic, Redshift</td></tr>
+    <tr><td><strong>Time-series</strong></td><td>Append-only con timestamp; nunca update/delete. Read-heavy, no general-purpose. IoT, observabilidad.</td><td>InfluxDB, kdb+, Timestream</td></tr>
+  </table>
+
+  <h3>Conceptos transversales que el entrevistador quiere oír</h3>
+  <div class="key-concept">
+    <strong>Aggregate orientation.</strong> Preferencia por operar sobre datos relacionados con estructura compleja (un ticket o customer con todas sus tablas dependientes). Término de DDD (Eric Evans). Beneficios: distribución fácil en clusters (se copia el aggregate entero), mejor read/write (menos joins), menor impedance mismatch. Costos: es difícil dar con los aggregates correctos, cambiar sus límites es duro, y analizar datos <em>a través</em> de aggregates es difícil. Todos los NoSQL son aggregate-oriented.
+  </div>
+  <ul>
+    <li><strong>Partitioning vs sharding:</strong> partitioning parte los datos de una tabla en sets sobre el <em>mismo</em> servidor; <strong>sharding</strong> es lo mismo pero los datos residen en <em>distintos</em> servidores/nodos, que colaboran para ubicar el dato según un <em>sharding key</em>. Shard = partición horizontal.</li>
+    <li><strong>Tunable consistency / quorum:</strong> KV, document y column-family permiten configurar por operación cuánta consistencia querés. Con quorum <code>one</code> la query devuelve success cuando cualquier nodo responde; con <code>all</code>, todos deben responder. Mayor consistencia se paga con menor availability/partition tolerance y mayor latencia. Un <em>majority quorum</em> es un buen trade-off.</li>
+    <li><strong>Trade-off vía CAP:</strong> como la partición de red es inevitable en distribuido, CAP dice que solo podés elegir entre consistency y availability. Las relacionales favorecen consistency; las NoSQL aggregate-oriented favorecen availability/partition tolerance al correr en cluster.</li>
+    <li><strong>El mito schema-less:</strong> toda base tiene un schema, aunque sea implícito o definido en otro lado. La app debe manejar múltiples versiones del schema devueltas por la base. "La afirmación de que NoSQL es enteramente schema-less es engañosa."</li>
+  </ul>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Elegir "MongoDB porque es moderno" sin justificar contra los siete ejes. La respuesta se construye con trade-offs, no con moda.</li>
+      <li>Tratar todos los KV como iguales: "asumir que todos los key-value stores son lo mismo es un error" &mdash; difieren en persistencia (DynamoDB persistente, MemcacheDB no, Redis configurable) y en quorum.</li>
+      <li>Prometer ACID fuerte en un NoSQL aggregate-oriented sin mencionar que ganás consistencia a costa de availability/partition tolerance.</li>
+      <li>Ignorar el eje learning curve / hiring: elegir Datomic (que usa Clojure en todo) o un graph con Gremlin puede ser correcto técnicamente pero caro en talento.</li>
+      <li>Confundir partitioning con sharding, o creer que "schema-less" significa "sin schema".</li>
+      <li>Meter datos key-value (country codes, product codes) en una relacional: es un caso claro de database type optimization hacia KV.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> mapea el caso de uso al tipo correcto usando los siete ejes; conoce ejemplos concretos por tipo; explica aggregate orientation y tunable consistency; distingue sharding de partitioning.</li>
+      <li><strong>Señal staff:</strong> encuadra la decisión como análisis de trade-offs bajo la Paradoja de la elección; conecta la elección con CAP y con las características operacionales del quantum; incluye ejes no-técnicos (hiring, madurez, comunidad, licenciamiento cloud); y sabe que polyglot persistence es la consecuencia natural de romper el monolito de datos &mdash; distintos servicios, distintos tipos de base según su workload.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Tu equipo mantiene surveys de clientes que cambian de forma constantemente y son un dolor renderizar desde tablas relacionales. ¿Qué base y cómo lo justificás?"</p>
+    <p>Una base <strong>document</strong> (JSON), y lo justifico contra los ejes que importan acá: <em>ease of modeling</em> y <em>change control</em>. El survey es un aggregate auto-contenido; guardarlo como un solo documento permite traerlo con un <code>get</code> y renderizarlo directo en la UI, en vez de reconstruirlo con joins. El driver real es de negocio: marketing pide flexibilidad y rapidez para cambiar preguntas, y con relacional cada cambio de pregunta es días de trabajo de UI. En Hard Parts esto es exactamente el caso Sysops Squad: modelan las dos opciones &mdash; single aggregate (documento con las preguntas embebidas) vs multiple aggregates con referencias &mdash; y eligen el single aggregate aceptando la duplicación de preguntas a cambio de facilidad de cambio y render, porque solo hay cinco tipos de survey y los cambios son agregar/quitar preguntas. La decisión se documenta en un ADR con contexto, decisión y consecuencias (hay que apagar el survey durante la migración). Lección staff: la justificación mezcla trade-off técnico <em>y</em> valor de negocio, y trae al equipo de datos temprano.</p>
+
+    <p class="q">2. "¿Qué significa 'tunable consistency' y cuándo la subirías o bajarías?"</p>
+    <p>Es la capacidad, en KV/document/column-family, de decidir <em>por operación</em> cuánta consistencia querés, vía quorum. En una write con nivel <code>ANY</code> alcanza con que un nodo acepte; con <code>ALL</code>, todos los nodos deben aceptar y responder success. Subo la consistencia (majority o all) cuando el dato es crítico y no tolero divergencia &mdash; lo pago con mayor latencia y menor availability/partition tolerance. La bajo (one/any) en escenarios de alto write throughput donde puedo tolerar algo de pérdida o divergencia temporal &mdash; gano availability y throughput. Un <em>majority quorum</em> suele ser el buen punto medio. La clave es que no es una propiedad fija de la base sino una palanca por request, y que siempre es un trade-off CAP: más consistencia, menos disponibilidad bajo partición.</p>
+
+    <p class="q">3. "¿Cuándo introducir un segundo tipo de base (polyglot) vale la pena, y qué costo ocultás si no lo nombrás?"</p>
+    <p>Vale la pena cuando romper el monolito de datos permite mover cierto dominio a un tipo <em>óptimo</em> para su workload: reference data key-value que sufría en una relacional; surveys que encajan en document; series temporales de cambios de un ticket que encajan en time-series; analítica que encaja en Snowflake/Redshift. Es el driver "database type optimization" del capítulo 6. El costo que no hay que ocultar es doble: operacional &mdash; cada tipo nuevo agrega carga de mantenimiento, monitoreo y expertise para el equipo de datos (por eso Dana, la data architect del caso, exige justificación antes de sumar un tipo) &mdash; y de <em>hiring/learning curve</em>: un graph con Gremlin o un Datomic con Clojure puede ser técnicamente ideal pero difícil de dotar de talento. La regla staff: polyglot no es "usá la base que te guste por servicio"; es una decisión de trade-off que se paga en superficie operacional, y solo se justifica cuando la ganancia de modelado/performance supera ese costo.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: software-architecture-the-hard-parts/chapters/08-6-pulling-apart-operational-data.md &bull; designing-data-intensive-applications-the-big-ideas-behind-r/chapters/04-2-data-models-and-query-languages.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 45 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l45">Lección 45: OLTP vs OLAP, column storage y warehouse/lake/mesh</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Diseñar plataformas analíticas eligiendo entre data warehouse, data lake y data mesh, y entender por qué el storage columnar acelera las queries analíticas. Es una lección de arco largo: del storage físico (columnas, bitmaps) a la arquitectura organizacional (mesh como "DDD para datos analíticos").</p>
+  </div>
+
+  <h3>OLTP vs OLAP: dos mundos con acceso opuesto</h3>
+  <table>
+    <tr><th>Característica</th><th>OLTP (transaccional)</th><th>OLAP (analítico)</th></tr>
+    <tr><td>Read pattern</td><td>pocos registros por query, buscados por key/índice</td><td>agrega sobre gran cantidad de registros</td></tr>
+    <tr><td>Write pattern</td><td>random-access, baja latencia, input de usuario</td><td>bulk import (ETL) o event stream</td></tr>
+    <tr><td>Usado por</td><td>usuario final vía web app</td><td>analista interno, para decisiones</td></tr>
+    <tr><td>Qué representa</td><td>estado actual (punto en el tiempo)</td><td>historia de eventos a lo largo del tiempo</td></tr>
+    <tr><td>Tamaño</td><td>GB a TB</td><td>TB a PB</td></tr>
+  </table>
+  <p>Al principio se usaba la misma base para ambos, pero a fines de los 80 las empresas empezaron a correr la analítica en una base separada &mdash; el <strong>data warehouse</strong> &mdash; para no dañar la performance de los sistemas OLTP críticos con queries analíticas caras que escanean medio dataset. El proceso de cargar el warehouse es <strong>ETL (Extract-Transform-Load)</strong>.</p>
+
+  <h3>Star schema y snowflake schema</h3>
+  <div class="key-concept">
+    <strong>Star schema (dimensional modeling).</strong> En el centro, una <strong>fact table</strong> donde cada fila es un evento (una compra, un click). Las columnas son atributos (precio, costo) o foreign keys a <strong>dimension tables</strong> que representan el <em>who, what, where, when, how, why</em> del evento. Las fact tables son enormes (PB); las dimension tables, chicas. El <strong>snowflake schema</strong> normaliza más las dimensiones en subdimensiones &mdash; usa menos espacio pero requiere más joins; el star suele preferirse por ser más simple para analistas.
+  </div>
+  <p>DDD (cap. 16) lo enmarca así: un <strong>fact</strong> es una actividad de negocio que ya pasó (append-only, nunca se borra ni modifica; para expresar dato obsoleto se appendea un registro nuevo con el estado actual), análogo a un domain event pero sin la obligación de nombrarse en pasado. Una <strong>dimension</strong> describe el fact (si el fact es un verbo, la dimension es un adjetivo). Las dimensiones se normalizan mucho porque los patrones de query analítico <em>no son predecibles</em>: los analistas necesitan formas flexibles de mirar los datos.</p>
+
+  <h3>Column-oriented storage: por qué acelera la analítica</h3>
+  <p>Una fact table tiene 100+ columnas, pero una query analítica típica accede solo 4-5. En storage <strong>row-oriented</strong> (OLTP), todos los valores de una fila están juntos, así que la query igual carga las 100 columnas de cada fila y filtra. La idea del <strong>column-oriented storage</strong>: guardar todos los valores de <em>cada columna</em> juntos, en archivos separados. Una query solo lee las columnas que usa. Cada archivo de columna tiene las filas en el mismo orden, así que la fila 23 se reconstruye tomando la entrada 23 de cada archivo.</p>
+  <pre><code>Row-oriented (OLTP): fila entera contigua
+ [id1,fecha1,prod1,precio1,...100cols] [id2,fecha2,prod2,...] ...
+   → query de 3 columnas igual carga las 100 por fila
+
+Column-oriented (OLAP): cada columna en su archivo
+ fecha:  [f1, f2, f3, f4, ...]   ← se lee solo esta
+ prod:   [p1, p2, p3, p4, ...]   ← y esta
+ precio: [pr1, pr2, pr3, ...]    ← y esta
+   → se leen 3 archivos, no 100 columnas</code></pre>
+  <h4>Compresión columnar</h4>
+  <ul>
+    <li><strong>Bitmap encoding:</strong> si una columna tiene pocos valores distintos (n) frente a muchas filas, se convierte en n bitmaps (uno por valor, un bit por fila). Queries como <code>product_sk IN (30,68,69)</code> se resuelven con OR bitwise de tres bitmaps &mdash; muy eficiente.</li>
+    <li><strong>Run-length encoding (RLE):</strong> si los bitmaps son sparse (muchos ceros), se comprimen por corridas. Sobre la primera sort key ordenada, comprime una columna de miles de millones de filas a pocos KB.</li>
+    <li><strong>Vectorized processing:</strong> un chunk de columna comprimida cabe en la L1 cache del CPU y se itera en un tight loop sin function calls; los operadores (AND/OR) operan directo sobre chunks comprimidos, aprovechando SIMD.</li>
+  </ul>
+  <p>Como no se puede hacer update-in-place sobre columnas comprimidas, las writes usan un LSM-tree: van a un store en memoria ordenado y se mergean con los archivos de columna en bulk (así hace Vertica). Las <strong>materialized views / data cubes (OLAP cubes)</strong> cachean agregados (COUNT/SUM/AVG) por dimensiones para no recalcular sobre datos crudos cada vez.</p>
+
+  <h3>Las tres plataformas analíticas: warehouse → lake → mesh</h3>
+  <table>
+    <tr><th></th><th>Data Warehouse</th><th>Data Lake</th><th>Data Mesh</th></tr>
+    <tr><td>Modelo</td><td>transform-and-load (ETL) a un schema analítico centralizado</td><td>load-and-transform: dato en forma cruda, transformación reactiva/on-demand</td><td>descentralizado por dominio, dato como producto</td></tr>
+    <tr><td>Partición</td><td>técnica (ingest/transform/load/serve)</td><td>técnica</td><td>por dominio (bounded contexts)</td></tr>
+    <tr><td>Fortaleza</td><td>consolidación central, silo analítico aislado</td><td>menos transformación up-front, mejor para ML y distribuido</td><td>alineado a límites de dominio, ownership claro, escala organizacional</td></tr>
+    <tr><td>Debilidad</td><td>brittleness de integración, partición extrema del conocimiento de dominio, complejidad, funcionalidad limitada</td><td>se vuelve "data swamp"; relaciones difíciles de entender; PII; staleness</td><td>requiere coordinación de contratos, async + eventual consistency</td></tr>
+  </table>
+  <div class="key-concept">
+    <strong>Por qué fallan warehouse y lake (según Hard Parts y DDD):</strong> ambos particionan por <em>capacidad técnica</em>, no por dominio, separando el dato de su contexto de dominio. Los ETL scripts crean acoplamiento fuerte entre OLAP y OLTP &mdash; a menudo fetchean directo del schema interno de la base operacional (que no es una interfaz pública), así que un cambio de schema rompe el ETL. Y los data analysts, en una unidad organizacional separada, carecen del conocimiento profundo de dominio. En proyectos DDD, donde el modelo evoluciona constantemente, esto es especialmente doloroso.
+  </div>
+
+  <h3>Data mesh: DDD para datos analíticos, cuatro principios</h3>
+  <ol>
+    <li><strong>Decompose data around domains:</strong> en vez de un modelo analítico monolítico, múltiples modelos analíticos alineados con los bounded contexts. Cada BC posee su OLTP <em>y</em> su OLAP; el mismo equipo que posee el modelo operacional lo transforma en analítico.</li>
+    <li><strong>Data as a product (DPQ):</strong> el dato analítico es ciudadano de primera clase, servido por <em>output ports</em> bien definidos, tratado como cualquier API pública (descubrible, con schema, con SLAs, versionado). En Hard Parts esto se materializa como el <strong>data product quantum (DPQ)</strong>: un quantum operacionalmente independiente pero altamente acoplado, adyacente al servicio (como un sidecar), con code + data para analítica. Tipos: source-aligned (sirve datos de su servicio), aggregator (combina múltiples inputs), fit-for-purpose (a medida de un requerimiento).</li>
+    <li><strong>Enable autonomy:</strong> un data infrastructure platform team abstrae la complejidad de construir/operar DPQs interoperables (blueprints, access patterns, polyglot storage, monitoreo de SLAs).</li>
+    <li><strong>Build an ecosystem (federated governance):</strong> un cuerpo federado de data/product owners de los BC + platform team define reglas de interoperabilidad, automatizadas y embebidas como <em>policy-as-code</em> en el sidecar de cada DPQ (compliance, security, PII, quality).</li>
+  </ol>
+  <p>Patrones DDD que soportan mesh: <strong>open-host + published language</strong> (exponer el dato en un modelo distinto al operacional) y <strong>CQRS</strong> (generar múltiples modelos/versiones del mismo dato). El DPQ debe comunicarse con eventual consistency y async (nunca un requisito transaccional que mantenga OLTP y OLAP en sync &mdash; eso anularía el desacople ortogonal).</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Proponer un data warehouse para una arquitectura de microservicios: encaja con monolitos, no con distribuido; su ETL acopla al schema interno y rompe con cada cambio.</li>
+      <li>Vender el data lake como solución final: sin governance ni schema se vuelve <em>data swamp</em>, con problemas de PII y staleness, y empuja el data quality a pipelines downstream.</li>
+      <li>Explicar columnar como "más rápido porque comprime" sin mencionar que la clave es <em>leer solo las columnas de la query</em> y el vectorized processing en L1 cache.</li>
+      <li>Olvidar que en column store no se puede sortear cada columna independiente &mdash; se sortea la fila entera (aunque se guarde por columna), porque la fila k se reconstruye por posición.</li>
+      <li>Presentar mesh como pura tecnología: es "sociotechnical", cambia el ownership organizacional (dominios poseen su OLAP), no solo el stack.</li>
+      <li>Confundir fact con dimension: fact = verbo/actividad (append-only), dimension = adjetivo/descripción (normalizada).</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> distingue OLTP de OLAP por patrón de acceso; explica star schema (fact + dimensions) y por qué columnar acelera queries de pocas columnas; conoce ETL y materialized views/cubes.</li>
+      <li><strong>Señal staff:</strong> encuadra la evolución warehouse→lake→mesh como el paso de partición técnica a partición por dominio; explica que warehouse y lake fallan porque separan el dato de su contexto de dominio y acoplan al schema interno; articula los 4 principios de mesh y el DPQ como sidecar con async + eventual consistency + policy-as-code; y conecta mesh con DDD (open-host, published language, CQRS) y con el problema de PII/governance federada.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Por qué el storage columnar es tan superior para queries analíticas, si al final guarda los mismos datos?"</p>
+    <p>Porque cambia lo que hay que leer de disco. Una fact table tiene 100+ columnas pero una query analítica típica toca 4-5. En storage row-oriented la fila entera está contigua, así que aunque tengas índice sobre <code>date_key</code>, el motor igual carga las 100 columnas de cada fila que matchea, las parsea y filtra &mdash; puro desperdicio. En columnar, cada columna vive en su archivo, así que la query lee solo los 4-5 archivos que usa. Encima el dato columnar comprime muchísimo (bitmap encoding cuando hay pocos valores distintos, más run-length sobre la primera sort key ordenada), lo que reduce el I/O de disco, y habilita <strong>vectorized processing</strong>: un chunk comprimido cabe en la L1 cache del CPU y se itera en un tight loop sin function calls, con operadores AND/OR bitwise que operan directo sobre los chunks usando SIMD. El detalle fino: no se puede sortear cada columna por separado &mdash; se sortea la fila entera aunque se almacene por columna, porque la fila k se reconstruye tomando la posición k de cada archivo. El costo: writes más difíciles, que se resuelven con un LSM (memtable en memoria + merge en bulk).</p>
+
+    <p class="q">2. "Estás en una empresa con 200 microservicios y necesitás una plataforma analítica. ¿Warehouse, lake o mesh? Justificá."</p>
+    <p>Data mesh. Warehouse queda descartado: encaja con monolitos, y su ETL fetchea del schema interno de cada base operacional &mdash; que no es interfaz pública &mdash; así que cada cambio de schema en cualquiera de los 200 servicios rompe los scripts, generando fricción constante entre el equipo operacional y el de datos. El lake mejora algo (load-and-transform, mejor para ML) pero sigue centralizado y particionando por capacidad técnica: sin governance se vuelve data swamp, con PII stitchable y staleness. El mesh resuelve el problema de raíz porque aplica DDD al dato analítico: <strong>descompone por dominio</strong>, cada bounded context posee su OLTP y su OLAP y expone el dato como <em>producto</em> por output ports versionados con SLAs (el DPQ, un sidecar operacionalmente independiente pero acoplado al servicio, con async y eventual consistency). Un platform team da capacidades self-serve para construir DPQs interoperables, y un cuerpo de <strong>governance federado</strong> embebe policy-as-code (compliance, PII) en cada sidecar. La ventaja clave que nombro: el dominio, que tiene el conocimiento, es quien modela su analítica &mdash; se acaba la partición extrema del conocimiento de dominio que hundía a warehouse y lake. El trade-off: requiere coordinación de contratos y aceptar async + eventual consistency.</p>
+
+    <p class="q">3. "¿Qué es un data product quantum y por qué su comunicación debe ser asíncrona y eventualmente consistente?"</p>
+    <p>El DPQ es el elemento arquitectónico central del data mesh en Hard Parts: un quantum &mdash; code + data &mdash; adyacente pero acoplado a un servicio, como un sidecar en un service mesh, que actúa de interfaz hacia la parte analítica del sistema. El servicio tiene su dato operacional; el DPQ overlaps ese dato y sirve el analítico. Hay tres tipos: source-aligned (sirve el dato de su servicio), aggregator (combina inputs de varios DPQs) y fit-for-purpose (a medida). Debe comunicarse con <strong>eventual consistency y asincronía obligatoriamente</strong> porque el DPQ es un ejemplo de <em>coupling ortogonal</em>: la separación entre dato operacional y analítico es una preocupación transversal que hay que desacoplar. Si le metieras un requisito transaccional para mantener OLTP y OLAP en sync, anularías todo el propósito del sidecar &mdash; volverías a acoplar las dos caras del dato y a arrastrar la analítica dentro de las características operacionales del servicio. Por eso la comunicación al data plane es async (impacto mínimo en el servicio) y se implementa con patrones que garantizan eventual consistency (parallel/anthology saga). El DPQ pertenece al static coupling del quantum (la analítica es un feature requerido) pero es ortogonal a los cambios internos del servicio, con contrato separado.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: designing-data-intensive-applications-the-big-ideas-behind-r/chapters/05-3-storage-and-retrieval.md &bull; software-architecture-the-hard-parts/chapters/17-14-managing-analytical-data.md &bull; learning-domain-driven-design/chapters/23-16-data-mesh.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 46 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l46">Lección 46: Encoding y evolución de esquemas</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Diseñar esquemas que evolucionen sin downtime, garantizando compatibilidad hacia atrás y adelante, para soportar rolling upgrades donde código viejo y nuevo &mdash; y datos viejos y nuevos &mdash; coexisten. La consigna que ancla todo: <strong>data outlives code</strong> (los datos sobreviven al código).</p>
+  </div>
+
+  <h3>Los dos tipos de compatibilidad</h3>
+  <div class="key-concept">
+    <strong>Backward compatibility:</strong> código nuevo puede leer datos escritos por código viejo. Normalmente fácil: como autor del código nuevo, conocés el formato viejo y lo manejás explícitamente.<br>
+    <strong>Forward compatibility:</strong> código viejo puede leer datos escritos por código nuevo. Más difícil: requiere que el código viejo <em>ignore</em> las adiciones que hizo una versión más nueva sin conocerlas.
+  </div>
+  <p>¿Por qué importan las dos a la vez? Porque en un <strong>rolling upgrade</strong> (staged rollout) desplegás la versión nueva a unos pocos nodos por vez, así que código viejo y nuevo corren simultáneamente. Y en el cliente estás a merced del usuario que no actualiza. Resultado: viejo y nuevo, en código y datos, coexisten &mdash; hay que mantener compatibilidad bidireccional.</p>
+
+  <h3>Los pitfalls de JSON/XML/CSV</h3>
+  <ul>
+    <li><strong>Ambigüedad de números:</strong> XML/CSV no distinguen número de string de dígitos. JSON distingue string de número pero no int de float ni precisión &mdash; enteros &gt; 2⁵³ pierden exactitud en lenguajes con floats (JavaScript). Twitter devuelve los tweet IDs dos veces, como número y como string decimal, para esquivar esto.</li>
+    <li><strong>Sin binary strings:</strong> JSON/XML no soportan secuencias de bytes; se hackea con Base64 (usando el schema para indicarlo), lo que infla el tamaño 33%.</li>
+    <li><strong>Schema opcional y complejo:</strong> XML/JSON Schema son potentes pero complicados; muchas herramientas JSON los ignoran.</li>
+    <li><strong>CSV vago:</strong> sin schema; si un valor tiene coma o newline, las reglas de escaping no siempre se implementan bien.</li>
+  </ul>
+  <p>Aun así JSON/XML/CSV son "good enough" como formatos de intercambio <em>entre</em> organizaciones: "la dificultad de que distintas organizaciones se pongan de acuerdo en algo supera cualquier otra preocupación".</p>
+
+  <h3>Formatos binarios schema-driven: Thrift, Protocol Buffers, Avro</h3>
+  <table>
+    <tr><th></th><th>Thrift / Protocol Buffers</th><th>Avro</th></tr>
+    <tr><td>Identificación de campos</td><td><strong>field tags</strong> (números en el schema): 1, 2, 3...</td><td>ninguna: valores concatenados, se parsean en orden del schema</td></tr>
+    <tr><td>Tamaño del ejemplo</td><td>33-34 bytes (CompactProtocol/protobuf)</td><td>32 bytes (el más compacto)</td></tr>
+    <tr><td>Marcadores</td><td><code>required</code> / <code>optional</code> / <code>repeated</code></td><td>union types + default values (sin required/optional)</td></tr>
+    <tr><td>Code generation</td><td>obligatoria (útil en lenguajes tipados)</td><td>opcional (friendly a schemas dinámicos y lenguajes dinámicos)</td></tr>
+    <tr><td>Clave de evolución</td><td>el tag number es crítico y no puede cambiar</td><td>match por <em>nombre</em> de campo entre writer y reader schema</td></tr>
+  </table>
+
+  <h4>Reglas de evolución en Thrift/Protobuf (por field tags)</h4>
+  <p>Un registro codificado es la concatenación de sus campos, cada uno identificado por su <strong>tag number</strong> y anotado con su datatype. Podés cambiar el <em>nombre</em> de un campo (nunca aparece en el dato) pero <strong>nunca su tag</strong>.</p>
+  <ul>
+    <li><strong>Agregar campo (forward compat):</strong> dale un tag nuevo. Código viejo que encuentra un tag desconocido lo ignora (el datatype le dice cuántos bytes saltar). Pero el campo nuevo <strong>no puede ser required</strong> &mdash; debe ser optional o con default, o el código nuevo fallaría al leer datos viejos (backward compat).</li>
+    <li><strong>Remover campo:</strong> solo se puede remover un campo optional, y el tag <em>nunca</em> se reutiliza (puede haber datos viejos con ese tag).</li>
+    <li><strong>Cambiar datatype:</strong> posible pero riesgoso (int32→int64: código viejo trunca el valor de 64 bits que no entra en 32).</li>
+    <li>Protobuf: <code>repeated</code> permite pasar de optional (single) a repeated (multi) sin romper &mdash; código nuevo leyendo dato viejo ve lista de 0-1 elementos; viejo leyendo nuevo ve el último elemento.</li>
+  </ul>
+
+  <h4>Avro: writer's schema vs reader's schema</h4>
+  <div class="key-concept">
+    <strong>La idea central de Avro:</strong> el <em>writer's schema</em> (el que usó quien escribió) y el <em>reader's schema</em> (el que espera quien lee) no tienen que ser iguales, solo <strong>compatibles</strong>. Al leer, la librería resuelve las diferencias mirando ambos lado a lado y traduciendo del writer al reader, matcheando campos <em>por nombre</em>. Campo en writer pero no en reader: se ignora. Campo esperado por reader pero no en writer: se rellena con el default del reader.
+  </div>
+  <ul>
+    <li><strong>Forward compat:</strong> writer nuevo, reader viejo. <strong>Backward compat:</strong> reader nuevo, writer viejo.</li>
+    <li>Para mantener compatibilidad, solo agregás/removés campos <em>con default value</em>. Sin default, agregar rompe backward, remover rompe forward.</li>
+    <li>Para permitir null hay que usar un <strong>union type</strong>: <code>union { null, long, string }</code>. Solo podés usar null como default si es una rama de la union.</li>
+    <li><strong>Schemas dinámicos:</strong> como Avro no tiene tags, es friendly a schemas generados dinámicamente (dumpear una tabla relacional a Avro, regenerando el schema cada vez que cambia el schema de la base &mdash; con Thrift/Protobuf habría que asignar tags a mano).</li>
+    <li>¿Cómo sabe el reader el writer's schema? Depende del contexto: en un archivo grande (Hadoop object container file), se incluye una vez al inicio; en una base, un version number por registro + una tabla de versiones de schema; en una conexión bidireccional, se negocia al setup.</li>
+  </ul>
+
+  <h3>Dataflow: cómo fluye el dato encodeado</h3>
+  <ul>
+    <li><strong>Vía databases:</strong> quien escribe encodea, quien lee decodea. <em>data outlives code</em>: dato de 5 años atrás sigue en su encoding original salvo que lo reescribas. Cuidado con el snag de la <strong>preservación de campos desconocidos</strong>: si código viejo lee un registro escrito por código nuevo, lo actualiza y reescribe, debe mantener intacto el campo nuevo que no entiende &mdash; si decodeás a un objeto de modelo y reencodeás, podés perderlo.</li>
+    <li><strong>Vía servicios (REST/RPC):</strong> asumís que los servidores se actualizan primero y los clientes después → solo necesitás backward compat en requests y forward compat en responses. RPC es fundamentalmente distinto a un llamado local (red impredecible, timeouts con resultado desconocido, retries que requieren idempotencia, latencia variable).</li>
+    <li><strong>Vía message brokers (async):</strong> un mensaje es solo bytes con metadata, se usa cualquier encoding. Si el encoding es back/forward compatible, se despliega publishers y consumers independientemente y en cualquier orden.</li>
+  </ul>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Hacer required un campo nuevo en Protobuf/Thrift: rompe backward compatibility (código nuevo falla al leer datos viejos que no tienen ese campo).</li>
+      <li>Reutilizar un tag number viejo tras remover un campo: datos escritos hace tiempo con ese tag serían malinterpretados.</li>
+      <li>Confundir backward con forward. Regla mnemónica: <em>Back</em>ward = código nuevo lee lo viejo (mirás hacia atrás); <em>Forward</em> = código viejo lee lo nuevo (el viejo mira hacia adelante).</li>
+      <li>Perder campos desconocidos en el ciclo read-modify-write cuando código viejo toca un registro escrito por código nuevo.</li>
+      <li>Usar la serialización nativa del lenguaje (java.io.Serializable, pickle) para algo no transitorio: atada a un lenguaje, insegura (instancia clases arbitrarias → RCE), versionado como afterthought.</li>
+      <li>Creer que un cambio de schema relacional siempre es lento/downtime: la mayoría corre ALTER TABLE en milisegundos (excepto MySQL, que copia la tabla).</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> define back/forward compatibility y las conecta con rolling upgrades; conoce las reglas de tags de Protobuf/Thrift; sabe que un campo agregado debe ser optional/default.</li>
+      <li><strong>Señal staff:</strong> explica el modelo writer/reader schema de Avro y por qué es superior para schemas dinámicos (dump de bases); razona sobre <em>data outlives code</em> y la preservación de campos desconocidos en el read-modify-write; ubica la asimetría de compatibilidad en servicios (backward en requests, forward en responses) y la deriva de "servidores primero, clientes después".</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Necesitás agregar un campo a un mensaje Protobuf que fluye por un broker, con producers y consumers en rolling upgrade. ¿Cómo lo hacés sin romper nada?"</p>
+    <p>Le asigno un <strong>tag number nuevo</strong> (nunca reutilizado) y lo marco <code>optional</code> o con default &mdash; jamás <code>required</code>. Con eso cubro las dos compatibilidades que el rolling upgrade exige. <strong>Forward</strong>: un consumer viejo que aún no conoce el tag lo encuentra, no lo reconoce, y simplemente lo salta &mdash; el datatype anotado le dice cuántos bytes saltar. <strong>Backward</strong>: un consumer nuevo leyendo un mensaje viejo que no trae el campo funciona porque el campo es optional. Si lo hiciera required, el chequeo de runtime fallaría cuando el código nuevo lea datos escritos por producers viejos que nunca lo pusieron. Como el broker solo mueve bytes y el encoding es back/forward compatible, puedo desplegar producers y consumers en cualquier orden e independientemente. Un cuidado extra si algún consumer hace read-modify-republish: debe preservar los campos que no entiende, o los perdería al reencodear.</p>
+
+    <p class="q">2. "¿Qué ventaja tiene el modelo writer-schema/reader-schema de Avro sobre los field tags de Protobuf?"</p>
+    <p>La ventaja grande es que Avro es friendly a <strong>schemas generados dinámicamente</strong>, porque no tiene tag numbers &mdash; matchea campos por nombre resolviendo writer y reader schema lado a lado. El caso canónico: querés dumpear una base relacional a un formato binario. Con Avro generás el schema desde el schema relacional (cada columna → un field cuyo nombre es el de la columna) y si la base cambia (agregás/quitás una columna) regenerás el schema nuevo y exportás; cualquier lector matchea el writer schema nuevo contra su reader schema viejo por nombre, sin intervención. Con Protobuf/Thrift tendrías que asignar los field tags a mano cada vez que cambia el schema, con cuidado de no reusar tags viejos &mdash; nunca fue un design goal. Además Avro es self-describing (el object container file embebe el writer schema, así que lo abrís como un JSON sin code generation) y su code generation es opcional, lo que lo hace cómodo en lenguajes dinámicos. El costo: el reader necesita conocer el writer schema exacto, así que en una base guardás un version number por registro y una tabla de versiones de schema.</p>
+
+    <p class="q">3. "¿Qué significa 'data outlives code' y qué problema práctico introduce en un rolling upgrade?"</p>
+    <p>Significa que cuando desplegás una versión nueva reemplazás el código viejo en minutos, pero el contenido de la base no: dato escrito hace cinco años sigue ahí en su encoding original salvo que lo reescribas explícitamente, cosa que rara vez se hace por caro. Entonces una misma base contiene registros escritos con múltiples versiones históricas del schema, y el schema evolution hace que la base <em>parezca</em> encodeada con un solo schema aunque no lo esté. El problema práctico en rolling upgrade es la <strong>preservación de campos desconocidos</strong>: durante el rollout, un valor puede ser escrito por código nuevo (con un campo nuevo) y luego leído por código viejo que aún no conoce ese campo. Si ese código viejo hace un read-modify-write &mdash; lee el registro, lo actualiza y lo reescribe &mdash; el comportamiento deseado es que mantenga intacto el campo nuevo que no interpreta. Los formatos binarios soportan esta preservación, pero el snag aparece a nivel de aplicación: si decodeás el valor a objetos de modelo y después reencodeás esos objetos, el campo desconocido se pierde en la traducción. No es difícil de resolver, pero hay que ser consciente. Por eso forward compatibility es la mitad crítica: no solo leer lo nuevo sin romperse, sino no <em>destruirlo</em>.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: designing-data-intensive-applications-the-big-ideas-behind-r/chapters/06-4-encoding-and-evolution.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 47 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l47">Lección 47: Data ownership y descomposición de datos</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Decidir si dividir o mantener datos juntos balanceando disintegradores contra integradores, aplicar el proceso de 5 pasos para descomponer una base monolítica, y asignar ownership cuando varios servicios escriben la misma tabla. Romper una base es <em>más difícil</em> que romper funcionalidad: el dato es el activo más importante y está muy acoplado a la funcionalidad.</p>
+  </div>
+
+  <h3>Disintegradores vs integradores: la balanza de la granularidad</h3>
+  <div class="key-concept">
+    <strong>Data disintegrators</strong> justifican <em>romper</em> los datos; <strong>data integrators</strong> justifican <em>mantenerlos juntos</em>. Buscar el balance entre ambos y analizar los trade-offs es la clave para acertar la granularidad de datos.
+  </div>
+  <table>
+    <tr><th>Disintegradores (romper)</th><th>Integradores (juntar)</th></tr>
+    <tr><td><strong>Change control:</strong> ¿cuántos servicios impacta un cambio de tabla? Breaking changes (drop/rename tabla o columna, cambio de tipo) rompen los servicios que la usan; el peligro real son los servicios <em>olvidados</em> que quedan no-operacionales.</td><td rowspan="3"><strong>Data relationships:</strong> foreign keys, triggers, views, stored procedures acoplan tablas. Romperlas exige removerlas (Refactoring Databases). ¿Vale más el change control o preservar las FKs?</td></tr>
+    <tr><td><strong>Connection management:</strong> cada instancia de servicio tiene su pool. 200 conexiones monolíticas → 1000+ al repartir en 50 servicios × 10 × 2 instancias. Se satura → connection waits, timeouts, circuit breakers.</td></tr>
+    <tr><td><strong>Scalability:</strong> para que el sistema escale, la base también debe escalar (conexiones, throughput, capacidad).</td></tr>
+    <tr><td><strong>Fault tolerance:</strong> base compartida = single point of failure; si cae, todos los servicios caen.</td><td rowspan="3"><strong>Database transactions:</strong> escrituras a varias tablas del mismo schema pueden ser una unidad ACID (commit/rollback juntos). Al romper, esa unidad transaccional deja de existir &mdash; insert en una tabla, no en otra por error.</td></tr>
+    <tr><td><strong>Architectural quantum:</strong> una base compartida fuerza un único quantum; romperla deja que cada parte tenga sus propias características operacionales.</td></tr>
+    <tr><td><strong>Database type optimization:</strong> con una base monolítica todo el dato adhiere a un tipo; romperla habilita mover cada dato a su tipo óptimo (polyglot).</td></tr>
+  </table>
+  <p><strong>Connection quota:</strong> técnica de governance para repartir conexiones. Empezás con <em>even distribution</em> (misma cuota a todos) + fitness functions que miden uso concurrente, y ajustás a <em>variable distribution</em> (cuota por necesidad) moviendo conexiones de servicios holgados a los que sufren waits. Las cuotas en config server externo, ajustables manual o por ML.</p>
+
+  <h3>El proceso de 5 pasos (data domains)</h3>
+  <div class="key-concept">
+    <strong>Data domain:</strong> colección de artefactos de base acoplados (tablas, views, FKs, triggers) relacionados a un dominio y usados juntos en un scope funcional limitado. Metáfora del balón de fútbol: cada hexágono blanco es un data domain; las líneas sólidas (dependencias intra-dominio) se preservan, las punteadas (cross-domain) se rompen al extraer.
+  </div>
+  <ol>
+    <li><strong>Analizar la base y crear data domains:</strong> identificar agrupaciones de dominio (p.ej. Sysops Squad: Customer, Survey, Payment, Profile, Knowledge Base, Ticketing).</li>
+    <li><strong>Asignar tablas a data domains (schemas):</strong> mover cada tabla a su schema. Cuando tablas de dominios distintos están muy acopladas, se combinan los data domains. Se pueden usar <em>synonyms</em> (como symlinks) como paso intermedio, pero son coupling points a romper luego.</li>
+    <li><strong>Separar conexiones a data domains:</strong> el paso más difícil. Cada servicio conecta solo a su schema; todo acceso cross-schema se resuelve a nivel de servicio (Service C llama a Service D, no a SchemaD). Se alcanza <strong>data sovereignty per service</strong>: cada servicio posee su dato. "No metas la mano en la base de otro dominio; accedé vía el servicio que lo posee."</li>
+    <li><strong>Mover schemas a servidores de base separados:</strong> backup-and-restore (con downtime) o replication (sin downtime, más coordinación).</li>
+    <li><strong>Switch over a servidores independientes:</strong> cortar conexiones a la base vieja y remover los schemas viejos. Recién ahí se optimiza cada base para availability/scalability y se introduce polyglot.</li>
+  </ol>
+  <p><strong>Data domain vs schema:</strong> el data domain es un concepto arquitectónico; el schema es el constructo de base que lo contiene. Relación usualmente 1:1, pero un domain puede mapear a varios schemas al combinar dominios acoplados.</p>
+
+  <h3>Asignación de ownership: el que escribe es dueño</h3>
+  <div class="key-concept">
+    <strong>Regla de oro:</strong> el servicio que hace <em>write operations</em> sobre una tabla es su dueño (sin importar cuántos otros necesiten read-only). Simple para single ownership; se complica con joint y common ownership.
+  </div>
+  <table>
+    <tr><th>Escenario</th><th>Definición</th><th>Solución</th></tr>
+    <tr><td><strong>Single ownership</strong></td><td>un solo servicio escribe a la tabla</td><td>ese servicio es el dueño. Resolver estos primero para despejar el campo.</td></tr>
+    <tr><td><strong>Common ownership</strong></td><td>la mayoría/todos los servicios escriben (p.ej. tabla Audit)</td><td>servicio dedicado único dueño; los demás le mandan datos (fire-and-forget con cola persistente si no se necesita respuesta; REST/gRPC/request-reply si sí).</td></tr>
+    <tr><td><strong>Joint ownership</strong></td><td>varios servicios del mismo dominio escriben (p.ej. Catalog + Inventory sobre Product)</td><td>cuatro técnicas (abajo).</td></tr>
+  </table>
+
+  <h4>Las cuatro técnicas para joint ownership</h4>
+  <table>
+    <tr><th>Técnica</th><th>Cómo</th><th>Trade-off clave</th></tr>
+    <tr><td><strong>Table split</strong></td><td>partir la tabla para que cada servicio posea su parte (Product → Product + Inventory)</td><td>preserva bounded context y single ownership, pero hay que alterar tablas, sincronizar (CAP: availability vs consistency), sin ACID entre updates</td></tr>
+    <tr><td><strong>Data domain (shared schema)</strong></td><td>poner la tabla compartida en un schema común a ambos servicios (bounded context más amplio)</td><td>buena performance, dato consistente, sin dependencia de servicio; pero cambios de schema involucran más servicios y hay que gobernar quién escribe</td></tr>
+    <tr><td><strong>Delegate</strong></td><td>un servicio es único dueño (delegate); los otros le piden updates. Elección: <em>primary domain priority</em> (quien hace más CRUD) u <em>operational characteristics priority</em> (quien necesita más performance)</td><td>single ownership y control de schema, pero alto acoplamiento, baja performance para writes del no-dueño, sin transacción atómica</td></tr>
+    <tr><td><strong>Service consolidation</strong></td><td>combinar los servicios en uno solo → joint pasa a single</td><td>preserva transacciones atómicas y buena performance, pero servicio más coarse-grained, menos fault tolerance, más deployment risk y testing scope</td></tr>
+  </table>
+  <p>Recomendación del libro: para delegate, preferir <em>domain priority</em> (asignar al que hace el CRUD principal) y usar un replicated/distributed cache para resolver performance y fault tolerance, en vez de operational priority que crea problemas de responsabilidad de dominio.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Definir ownership por "quién lee más" en vez de "quién escribe". El dueño es el que hace writes, punto.</li>
+      <li>Permitir que un servicio conecte a múltiples schemas/bases (el "no-go" de Dana). Si necesita dato de otro dominio, accede vía el servicio dueño.</li>
+      <li>Intentar remover todas las FKs y views de golpe para llegar a database-per-service: hay que usar data domains y el proceso iterativo de 5 pasos.</li>
+      <li>Confundir common ownership (todos escriben, p.ej. Audit) con joint ownership (un par del mismo dominio escriben, p.ej. Product).</li>
+      <li>Elegir service consolidation sin ver que fuerza a escalar todo junto (el Catalog escala innecesariamente al ritmo del Inventory) y aumenta deployment risk.</li>
+      <li>Olvidar que al romper la unidad transaccional ACID hay que resolver la consistencia con sagas/eventual consistency (Fase de transacciones distribuidas).</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> lista los disintegradores/integradores y los usa para justificar romper o no; conoce la regla "el que escribe es dueño"; distingue single/common/joint ownership y elige una técnica razonable.</li>
+      <li><strong>Señal staff:</strong> encuadra la decisión como balance de trade-offs (change control vs FKs, fault tolerance vs materialized views); explica el proceso de 5 pasos con data domains y data sovereignty per service; para joint ownership recomienda delegate con domain priority + replicated cache; y conecta la ruptura de la unidad ACID con la necesidad de eventual consistency, respaldando cada decisión con un ADR.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "El data architect se opone a romper la base monolítica. ¿Cómo lo convencés?"</p>
+    <p>No con dogma "microservicios = database-per-service", sino con <strong>disintegradores concretos y evidencia</strong>, que es exactamente lo que hacen Addison y Devon con Dana. Primero muestro logs: cuando corren los reportes, la funcionalidad de ticketing se congela porque las queries de reporting toman todas las conexiones y las de ticketing timeoutean &mdash; un problema de <em>connection management</em> y <em>scalability</em>. Segundo, proyecto el crecimiento de conexiones: al repartir el monolito en servicios, cada instancia tiene su pool, así que pasamos de cientos a miles de conexiones (necesitábamos 2000 extra), imposible con una base. Tercero, <em>fault tolerance</em>: romper los servicios da algo de tolerancia, pero si la base monolítica cae por mantenimiento o crash, <em>todos</em> los servicios quedan no-operacionales; separando por data domains creamos silos (si cae survey, ticketing sigue). Cuarto, <em>architectural quantum</em>: la base es parte del static coupling, así que separarla hace al ticketing standalone. Y balanceo honestamente contra los integradores (FKs, views, unidad ACID) para mostrar que entiendo el costo. La clave staff: incluir al equipo de datos desde el principio &mdash; el error original fue no colaborar &mdash; y cerrar con un ADR que documente justificación y consecuencias.</p>
+
+    <p class="q">2. "Dos servicios del mismo dominio, Catalog e Inventory, escriben ambos a la tabla Product. ¿Qué hacés?"</p>
+    <p>Es <strong>joint ownership</strong>, y evalúo las cuatro técnicas por trade-off. <em>Table split</em> (partir en Product + Inventory) da single ownership limpio pero introduce sincronización entre tablas con el dilema CAP: si elijo consistency, crear un producto falla cuando Inventory no está disponible; si elijo availability, pueden quedar inconsistentes. <em>Data domain</em> (schema compartido) da buena performance y consistencia sin dependencia, pero amplía el bounded context: cambios de schema tocan ambos servicios. <em>Service consolidation</em> preserva ACID pero fuerza a escalar todo junto &mdash; el Catalog escalaría al ritmo alto del Inventory sin necesidad. Suelo preferir <em>delegate</em> con <strong>primary domain priority</strong>: como el Catalog hace la mayoría del CRUD sobre el producto, es el dueño único, e Inventory le manda updates; para resolver la performance y fault tolerance de los reads frecuentes de Inventory, agrego un <strong>replicated cache</strong>. Evito operational-characteristics priority (dar la tabla a Inventory por su alto rate de writes) porque le carga a Inventory la responsabilidad de manejar el CRUD y los errores de datos estáticos de producto, que no son su dominio. Cada decisión, en un ADR.</p>
+
+    <p class="q">3. "Explicá el paso más difícil del proceso de 5 pasos y qué estado final buscás."</p>
+    <p>El paso 3, <strong>separar las conexiones a data domains</strong>. Es el más duro porque hay que refactorizar la lógica de conexión de cada servicio para que acceda <em>solo</em> a su schema con read/write a sus tablas, y eso obliga a resolver <em>todo</em> acceso cross-schema a nivel de aplicación. Los synonyms que se crearon en el paso 2 como puente (symlinks a tablas de otro schema) se remueven acá, y donde antes había una query cross-schema ahora Service C debe llamar a Service D para pedir el dato &mdash; se mueve el punto de integración de la capa de base a la capa de servicio. El estado final que busco es <strong>data sovereignty per service</strong>: cada servicio posee su propio dato, el nirvana de una arquitectura distribuida. Sus beneficios: cada equipo cambia su schema sin afectar otros dominios, y cada servicio usa el tipo de base óptimo para su caso. Sus costos, que nombro para mostrar equilibrio: performance cuando un servicio necesita gran volumen de dato de otro, imposibilidad de mantener integridad referencial en la base (riesgo de mala calidad de dato), y todo el código de stored procedures que cruzaba dominios debe subir a la capa de servicio. La regla que lo gobierna: no metas la mano en la base de otro dominio, accedé vía el servicio que la posee.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: software-architecture-the-hard-parts/chapters/08-6-pulling-apart-operational-data.md &bull; software-architecture-the-hard-parts/chapters/12-9-data-ownership-and-distributed-transactions.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 48 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l48">Lección 48: Patrones de acceso a datos distribuidos</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Resolver el problema recurrente "Servicio A necesita datos de Servicio B en cada request" comparando las cuatro opciones de acceso a datos que no poseés (fuera de tu bounded context) y sus trade-offs. En un monolito con una sola base, un SQL join trae todo en una llamada; al romper en bases/schemas separados, el acceso de lectura se vuelve difícil.</p>
+  </div>
+
+  <h3>El problema y las cuatro opciones</h3>
+  <p>Caso canónico: el <strong>Wishlist Service</strong> necesita mostrar la descripción de cada item (<code>item_desc</code>), pero esa columna la posee el <strong>Catalog Service</strong> en un bounded context separado. ¿Cómo obtiene el dato sin violar el ownership?</p>
+
+  <h3>Patrón 1: Interservice Communication</h3>
+  <p>El más común: si un servicio necesita dato que no posee, se lo pide al dueño vía remote access (REST, gRPC, messaging). Simple, pero riddled con desventajas:</p>
+  <ul>
+    <li><strong>Latencia acumulada</strong> en cada request: network latency (30-300 ms) + security latency (20-400 ms si el endpoint requiere autorización) + data latency (10-50 ms por la llamada extra a la base). Total: hasta ~1 segundo solo para las descripciones.</li>
+    <li><strong>Service coupling:</strong> Wishlist depende de que Catalog esté disponible (acoplamiento semántico y estático); si Catalog cae, Wishlist también. Y al escalar Wishlist, debe escalar Catalog.</li>
+  </ul>
+
+  <h3>Patrón 2: Column Schema Replication</h3>
+  <p>Se replican columnas entre tablas: se agrega <code>item_desc</code> a la tabla Wishlist, así Wishlist tiene el dato sin pedirlo. Cuando Catalog crea/borra/cambia un producto, notifica a Wishlist (usualmente async: colas, topics, event streaming).</p>
+  <ul>
+    <li><strong>Ventaja:</strong> acceso inmediato con un SQL join local → buena performance, fault tolerance y escalabilidad.</li>
+    <li><strong>Desventaja:</strong> data synchronization y data consistency son los dos grandes problemas; y es difícil gobernar ownership (servicios que replican el dato pueden actualizarlo aunque no lo posean). Recomendado con cautela; sirve para agregación, reporting, o cuando otros patrones no encajan por volumen/responsiveness/fault tolerance.</li>
+  </ul>
+
+  <h3>Patrón 3: Replicated Caching</h3>
+  <div class="key-concept">
+    <strong>Replicated cache:</strong> cada servicio tiene el dato in-memory, continuamente sincronizado, de modo que todos tienen exactamente el mismo dato siempre. No hay cache externo: cada instancia comunica con las otras y propaga updates async detrás de escena. El dueño (Catalog) tiene la copia read-write; los demás (Wishlist) una réplica read-only.
+  </div>
+  <table>
+    <tr><th>Modelo de cache</th><th>Dónde vive</th><th>¿Comparte entre servicios?</th></tr>
+    <tr><td>Single in-memory</td><td>dentro de cada servicio, no sincronizado</td><td>No (dato único por servicio)</td></tr>
+    <tr><td>Distributed cache</td><td>servidor externo de cache</td><td>Sí, pero por remote call (network latency), y solo mueve la dependencia al cache server; permite que otros escriban (rompe ownership)</td></tr>
+    <tr><td>Replicated cache</td><td>in-memory en cada servicio, sincronizado</td><td>Sí, sin dependencia externa (Hazelcast, Ignite, Coherence)</td></tr>
+  </table>
+  <p><strong>Ventajas:</strong> responsiveness (dato in-memory, nanosegundos), fault tolerance (si Catalog cae, Wishlist sigue con el cache poblado) y escalabilidad independiente. <strong>Trade-offs:</strong></p>
+  <ul>
+    <li><strong>Startup dependency:</strong> Catalog debe estar corriendo cuando arranca la <em>primera</em> instancia de Wishlist (poblar el cache). Después, Catalog puede caer sin afectar a Wishlist. Instancias posteriores toman el cache de otra instancia de Wishlist.</li>
+    <li><strong>Volumen de datos:</strong> cada instancia tiene su réplica; 500 MB × 5 instancias = 2.5 GB. Diminuye la viabilidad con datos grandes.</li>
+    <li><strong>Update rate:</strong> no mantiene sync si el dato cambia muy rápido (inventory counts). Bien para dato relativamente estático (descripciones).</li>
+    <li><strong>Config/setup:</strong> los servicios se descubren por TCP/IP broadcasts; difícil en cloud/contenedores por IPs dinámicas.</li>
+  </ul>
+
+  <h3>Patrón 4: Data Domain (shared schema)</h3>
+  <p>Se combinan las tablas Wishlist y Product en un schema compartido, accesible por ambos servicios &mdash; ya no pertenecen a ninguno, forman un bounded context más amplio. Acceder a la descripción es un simple SQL join.</p>
+  <ul>
+    <li><strong>Ventajas:</strong> servicios completamente desacoplados (sin availability/throughput/scalability dependency); responsiveness muy buena; data consistency e integrity altas (FKs, views, stored procedures posibles; sin transferir/replicar/sincronizar). El schema de la tabla <em>es</em> el contrato.</li>
+    <li><strong>Desventajas:</strong> bounded context más amplio → cambios de estructura pueden requerir cambiar varios servicios; y posibles problemas de seguridad (un servicio con acceso al data domain ve <em>todo</em> el dato, aunque no debería).</li>
+  </ul>
+
+  <h3>Tabla comparativa de trade-offs (el corazón de la lección)</h3>
+  <table>
+    <tr><th>Patrón</th><th>Performance</th><th>Coupling / fault tolerance</th><th>Consistencia</th><th>Cuándo</th></tr>
+    <tr><td><strong>Interservice comm</strong></td><td class="bad">baja (latencias apiladas)</td><td class="bad">acoplado; sin fault tolerance</td><td>del dueño</td><td>simple, dato dinámico, sin problemas de volumen</td></tr>
+    <tr><td><strong>Column replication</strong></td><td class="good">buena (join local)</td><td class="good">desacoplado; buena FT</td><td class="bad">issues de consistencia y ownership</td><td>agregación/reporting, altos volúmenes o alta FT</td></tr>
+    <tr><td><strong>Replicated cache</strong></td><td class="good">excelente (in-memory)</td><td class="good">buena FT; ownership preservado</td><td class="good">consistente</td><td>dato estático, bajo volumen, pocas instancias</td></tr>
+    <tr><td><strong>Data domain</strong></td><td class="good">muy buena (SQL join)</td><td class="good">sin dependencia; sin FT issues</td><td class="good">consistente + integridad (FKs)</td><td>altos volúmenes, se requiere integridad; se acepta bounded context amplio</td></tr>
+  </table>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Ir directo a interservice communication porque "es lo simple", sin nombrar la latencia apilada (hasta 1s) ni el acoplamiento que hace a Wishlist caer con Catalog.</li>
+      <li>Proponer un distributed cache creyendo que resuelve fault tolerance: solo mueve la dependencia al cache server, agrega network latency y permite que otros escriban (rompe ownership).</li>
+      <li>Elegir replicated cache para dato muy volátil (inventory counts): no mantiene sync con alto update rate; sirve para dato estático.</li>
+      <li>Olvidar la startup dependency del replicated cache (el dueño debe arrancar antes que el primer consumidor).</li>
+      <li>Recomendar data domain sin ver que fuerza a que Ticket Assignment no pueda conectar a dos schemas, o que amplía el bounded context y abre riesgos de seguridad.</li>
+      <li>No calcular el volumen de memoria del replicated cache (tamaño × número de instancias de todos los servicios que lo usan).</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> conoce los cuatro patrones y sus ventajas/desventajas; sabe que interservice comm es simple pero acoplado y lento; distingue single/distributed/replicated cache.</li>
+      <li><strong>Señal staff:</strong> conduce el análisis como una eliminación por trade-offs (descarta data domain porque el servicio ya conecta a otro schema, descarta column replication por consistencia, descarta interservice por FT/latencia → llega a replicated cache), calcula el volumen de memoria y nombra la startup dependency como el primer trade-off; cierra recordando la primera ley: "todo en arquitectura es un trade-off, y si creés haber encontrado algo sin trade-off, es que todavía no lo identificaste"; y respalda la decisión con un ADR.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "El Ticket Assignment Service consulta constantemente la tabla de perfiles de expertos, que ahora posee otro servicio. ¿Qué patrón elegís y cómo llegás?"</p>
+    <p>Lo resuelvo por eliminación de trade-offs, como en el caso Sysops Squad. <em>Service consolidation</em> queda fuera: los servicios están en dominios distintos. <em>Data domain</em> (shared schema) queda fuera porque Ticket Assignment ya conecta al schema de ticketing, y un servicio no puede conectar a dos schemas. Eso deja <strong>interservice communication</strong> o <strong>replicated cache</strong>. Interservice comm es inviable acá: el algoritmo hace tantísimos reads que una llamada remota por query apila network + security + data latency (hasta ~1s) y acopla &mdash; si el User Management cae, Ticket Assignment cae. Así que analizo replicated cache calculando el <strong>volumen</strong>: ~1.3 KB por experto × 900 expertos ≈ 1.2 MB, dato relativamente estático, con máximo 2 instancias de User Management y 4 de Ticket Assignment &mdash; poca memoria total. Encaja perfecto. El primer trade-off que nombro es la <strong>startup dependency</strong>: al menos una instancia de User Management (dueño read-write) debe estar corriendo cuando arranca la primera de Ticket Assignment, para poblar el cache; pero una vez poblado, User Management puede caer sin afectar a Ticket Assignment &mdash; <em>más</em> fault tolerant que interservice comm, donde una caída lo deja no-operacional. Segundo trade-off: costo de licencia y riesgo por falta de experiencia con el producto de cache. Todo en un ADR.</p>
+
+    <p class="q">2. "¿Por qué un distributed cache no resuelve el problema de fault tolerance del interservice communication?"</p>
+    <p>Porque no elimina la dependencia, solo la <em>desplaza</em>. Con interservice comm dependés de que el servicio dueño esté disponible; con un distributed cache dependés de que el <strong>cache server</strong> esté disponible &mdash; si cae, quedás igual de bloqueado. Además, como el acceso al cache centralizado es por remote call, agregás network latency en cada retrieval, peor responsiveness que un in-memory replicated cache que sirve en nanosegundos. Y hay un problema de ownership: como el cache es centralizado y compartido, cualquier servicio puede actualizar el dato, rompiendo el bounded context de ownership y causando inconsistencias entre el cache y la base dueña. El <strong>replicated</strong> cache, en cambio, mantiene el dato in-memory dentro de cada servicio sin dependencia externa: si el dueño cae y el cache ya está poblado, el consumidor sigue funcionando; el dueño es el único con copia read-write, así que el ownership se preserva. Por eso, para acceso a datos distribuidos, el replicated cache es el modelo correcto y el distributed cache no.</p>
+
+    <p class="q">3. "¿Cuándo elegirías column schema replication a pesar de sus problemas de consistencia?"</p>
+    <p>Cuando los otros patrones no encajan y necesito acceso local performante a alto volumen. Column replication agrega la columna (p.ej. <code>item_desc</code>) a la tabla del servicio consumidor, así que el acceso es un SQL join local &mdash; excelente performance, fault tolerance y escalabilidad, sin dependencia de servicio en tiempo de request. El costo es que el dueño debe notificar cambios (usualmente async por colas/streaming) y aparecen problemas de <strong>data consistency</strong> y de gobernanza de ownership (el servicio que replica puede terminar escribiendo dato que no posee). Por eso, en general se recomienda con cautela para el caso Wishlist/Catalog. Pero sí lo elijo en escenarios de <em>agregación</em> o <em>reporting</em>, o cuando los otros patrones fallan: interservice comm por latencia/fault tolerance, replicated cache por volúmenes demasiado grandes (&gt;500 MB × instancias) o update rate alto, y data domain porque no puedo combinar los schemas. En esos casos el trade-off de aceptar consistencia eventual y sincronización a cambio de performance y desacople es el correcto &mdash; siempre documentado, porque como dice la primera ley de la arquitectura, si no veo el trade-off es que todavía no lo identifiqué.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: software-architecture-the-hard-parts/chapters/13-10-distributed-data-access.md</p>
+
+  <hr>
+
+  <p class="source-ref" style="text-align:center;">Fase 5 &mdash; 7 lecciones destiladas de <em>Designing Data-Intensive Applications</em> (Martin Kleppmann), <em>Software Architecture: The Hard Parts</em> (Ford, Richards, Sadalage &amp; Dehghani) y <em>Learning Domain-Driven Design</em> (Vlad Khononov). Todo el contenido respaldado por los capítulos reales del corpus en <code>coding/books/</code>.</p>
+
+</body>
+</html>

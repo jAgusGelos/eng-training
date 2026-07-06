@@ -1,0 +1,1388 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fase 4 — Estilos y patrones de arquitectura (senior→staff)</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --card: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --green: #3fb950;
+      --yellow: #d29922;
+      --red: #f85149;
+      --purple: #bc8cff;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+      padding: 2rem;
+      max-width: 960px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      font-size: 2rem;
+      margin-bottom: 0.5rem;
+      color: var(--accent);
+    }
+
+    h2 {
+      font-size: 1.5rem;
+      margin-top: 3rem;
+      margin-bottom: 1rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 2px solid var(--accent);
+      color: var(--accent);
+    }
+
+    h3 {
+      font-size: 1.2rem;
+      margin-top: 1.5rem;
+      margin-bottom: 0.5rem;
+      color: var(--purple);
+    }
+
+    h4 {
+      font-size: 1rem;
+      margin-top: 1.2rem;
+      margin-bottom: 0.4rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    p { margin-bottom: 1rem; }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 1rem;
+      margin-bottom: 2rem;
+    }
+
+    .score-badge {
+      display: inline-block;
+      padding: 0.2rem 0.6rem;
+      border-radius: 12px;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+
+    .score-pass { background: rgba(63, 185, 80, 0.2); color: var(--green); }
+    .score-retry { background: rgba(210, 153, 34, 0.2); color: var(--yellow); }
+    .score-fail { background: rgba(248, 81, 73, 0.2); color: var(--red); }
+
+    /* Badges de tipo/dificultad (nuevas, reusan la estetica de score-badge) */
+    .badge-coding { background: rgba(88, 166, 255, 0.2); color: var(--accent); }
+    .badge-sd { background: rgba(188, 140, 255, 0.2); color: var(--purple); }
+    .badge-diff-mid { background: rgba(210, 153, 34, 0.2); color: var(--yellow); }
+    .badge-diff-hard { background: rgba(248, 81, 73, 0.2); color: var(--red); }
+    .badge-diff-core { background: rgba(63, 185, 80, 0.2); color: var(--green); }
+
+    .lesson-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .lesson-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1rem;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .key-concept {
+      background: rgba(88, 166, 255, 0.1);
+      border-left: 3px solid var(--accent);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    .warning {
+      background: rgba(248, 81, 73, 0.1);
+      border-left: 3px solid var(--red);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    .tip {
+      background: rgba(63, 185, 80, 0.1);
+      border-left: 3px solid var(--green);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1rem 0;
+      font-size: 0.9rem;
+    }
+
+    th, td {
+      padding: 0.6rem 0.8rem;
+      text-align: left;
+      border: 1px solid var(--border);
+    }
+
+    th {
+      background: rgba(88, 166, 255, 0.1);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    td { background: var(--card); }
+
+    code {
+      background: rgba(110, 118, 129, 0.2);
+      padding: 0.15rem 0.4rem;
+      border-radius: 4px;
+      font-size: 0.9em;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+    }
+
+    pre {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 1rem;
+      overflow-x: auto;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+      font-size: 0.85rem;
+      line-height: 1.5;
+      margin: 1rem 0;
+    }
+
+    pre code { background: none; padding: 0; }
+
+    ul, ol {
+      margin-left: 1.5rem;
+      margin-bottom: 1rem;
+    }
+
+    li { margin-bottom: 0.4rem; }
+
+    .toc {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 2rem;
+    }
+
+    .toc a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    .toc a:hover { text-decoration: underline; }
+
+    .interview-answer {
+      background: rgba(63, 185, 80, 0.05);
+      border: 1px solid rgba(63, 185, 80, 0.3);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin: 1rem 0;
+    }
+
+    .interview-answer h4 {
+      color: var(--green);
+      margin-bottom: 0.8rem;
+    }
+
+    .q { color: var(--yellow); font-weight: 600; }
+
+    hr {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 2rem 0;
+    }
+
+    .source-ref {
+      color: var(--muted);
+      font-size: 0.85rem;
+      font-style: italic;
+    }
+
+    .bad { color: var(--red); font-weight: 600; }
+    .good { color: var(--green); font-weight: 600; }
+  </style>
+</head>
+<body>
+
+  <h1>Fase 4 — Estilos y patrones de arquitectura</h1>
+  <p class="subtitle">Curso de preparación de entrevistas senior&rarr;staff &mdash; Destilado de <em>Fundamentals of Software Architecture</em> (Richards &amp; Ford), <em>Software Architecture: The Hard Parts</em> (Ford, Richards, Sadalage &amp; Dehghani), <em>Clean Architecture</em> (Robert C. Martin) y <em>Learning Domain-Driven Design</em> (Vlad Khononov).</p>
+
+  <div class="toc">
+    <h3>Tabla de Contenidos</h3>
+    <ol>
+      <li><a href="#l30">Architectural thinking y architectural characteristics (-ilities)</a></li>
+      <li><a href="#l31">Fitness functions y governance</a></li>
+      <li><a href="#l32">Architecture quantum y scope de acoplamiento</a></li>
+      <li><a href="#l33">Layered (n-tier) y modular monolith</a></li>
+      <li><a href="#l34">Clean / Hexagonal / Ports-and-Adapters</a></li>
+      <li><a href="#l35">Pipeline, microkernel y space-based</a></li>
+      <li><a href="#l36">Service-based architecture y lecciones de SOA</a></li>
+      <li><a href="#l37">Microservices: granularidad y boundaries</a></li>
+      <li><a href="#l38">Microservices infra: API gateway, sidecar y service mesh</a></li>
+      <li><a href="#l39">CQRS</a></li>
+      <li><a href="#l40">Framework, DB y Web como detalle; screaming architecture</a></li>
+      <li><a href="#l41">Elegir un estilo de arquitectura</a></li>
+    </ol>
+    <p style="margin:0.8rem 0 0; font-size:0.85rem; color:var(--muted);">Cada lección: resumen conceptual denso &bull; tablas de trade-offs &bull; diagramas y ejemplos &bull; trampas de entrevista &bull; qué busca el entrevistador (senior vs staff) &bull; preguntas reales con respuesta modelo 10/10.</p>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 30 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l30">Lección 30: Architectural thinking y architectural characteristics (-ilities)</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Extraer y priorizar tres características arquitectónicas <em>driver</em> a partir de requerimientos de negocio, distinguiendo arquitectura de diseño y traduciendo el lenguaje del dominio a &ldquo;-ilities&rdquo;. Esta es la habilidad de arranque de todo diseño de sistema en entrevista: antes de dibujar cajas, decidís <strong>qué</strong> tiene que optimizar el sistema.</p>
+  </div>
+
+  <h3>Arquitectura vs diseño: un espectro, no una frontera</h3>
+  <div class="key-concept">
+    <strong>No hay una línea limpia entre arquitectura y diseño.</strong> La mayoría de las decisiones caen en un espectro. Tres ejes de <em>Fundamentals</em> (cap. 2) ubican dónde cae una decisión: <strong>(1)</strong> ¿es estratégica (largo plazo) o táctica (corto plazo)? <strong>(2)</strong> ¿cuánto esfuerzo cuesta cambiarla o construirla? &mdash; Fowler: &ldquo;architecture is the stuff that&rsquo;s hard to change&rdquo;. <strong>(3)</strong> ¿qué tan significativos son los trade-offs? Cuanto más estratégica, más cara de cambiar y con trade-offs más grandes, más <em>arquitectónica</em> es.
+  </div>
+
+  <table>
+    <tr><th>Eje</th><th>Más arquitectura</th><th>Más diseño</th></tr>
+    <tr><td>Naturaleza</td><td>Estratégica, larga vida, muchos stakeholders</td><td>Táctica, cambia pronto, decisión de a uno/dos</td></tr>
+    <tr><td>Esfuerzo de cambio</td><td>Alto (pasar de monolito a microservices)</td><td>Bajo (reordenar campos de una pantalla)</td></tr>
+    <tr><td>Trade-offs</td><td>Significativos (microservices: +escalabilidad, +costo, &minus;consistencia)</td><td>Menores (partir una clase: +legibilidad, &minus;más clases)</td></tr>
+  </table>
+
+  <h3>Qué es una característica arquitectónica</h3>
+  <div class="key-concept">
+    <strong>Un requerimiento es una característica arquitectónica si cumple tres criterios simultáneos (Fundamentals cap. 4):</strong> (1) especifica una consideración de diseño <em>no de dominio</em>; (2) influye en algún aspecto <em>estructural</em> del diseño; y (3) es crítico o importante para el éxito de la aplicación. La seguridad, por ejemplo, sube al nivel de característica arquitectónica solo cuando la arquitectura necesita estructura especial para soportarla; si se resuelve con higiene de código (encryption, hashing, salting) es diseño.
+  </div>
+  <p>El libro rechaza el término <em>non-functional requirements</em> (se auto-denigra: ¿cómo convencés a un equipo de priorizar algo &ldquo;no funcional&rdquo;?) y <em>quality attributes</em> (implica QA post-hoc en vez de diseño). Prefiere <strong>architectural characteristics</strong>: las <em>capabilities</em> del sistema, en contraste con el <em>behavior</em> que aporta el dominio.</p>
+
+  <h4>Las cuatro categorías</h4>
+  <table>
+    <tr><th>Categoría</th><th>Ejemplos</th><th>Nota</th></tr>
+    <tr><td><strong>Operacionales</strong></td><td>performance, scalability, elasticity, availability, reliability, recoverability, robustness, continuity</td><td>Las que más suelen exigir soporte estructural; se solapan con Ops/DevOps</td></tr>
+    <tr><td><strong>Estructurales</strong></td><td>modularity, maintainability, extensibility, portability, configurability, reuse, localization</td><td>Calidad interna del código; responsabilidad del arquitecto</td></tr>
+    <tr><td><strong>Cross-cutting</strong></td><td>security, authentication, authorization, privacy, legal, accessibility, archivability, supportability</td><td>No encajan limpio en una categoría pero son constraints de diseño</td></tr>
+    <tr><td><strong>Cloud</strong></td><td>on-demand scalability/elasticity, zone-based availability, region-based privacy</td><td>Encapsulan características operacionales que antes eran &ldquo;magia&rdquo;</td></tr>
+  </table>
+
+  <h3>Implícitas vs explícitas y características compuestas</h3>
+  <ul>
+    <li><strong>Explícitas:</strong> aparecen en el documento de requerimientos (ej. &ldquo;soportar N usuarios concurrentes&rdquo;).</li>
+    <li><strong>Implícitas:</strong> rara vez se escriben, pero son necesarias &mdash; availability, reliability, security. El arquitecto las descubre con su <em>conocimiento de dominio</em>. Ejemplo del libro: 1.000 estudiantes, 10 horas de inscripción &mdash; ¿asumís distribución uniforme, o sabés que se van a amontonar en los últimos 10 minutos? Eso no está en ningún requerimiento.</li>
+    <li><strong>Compuestas:</strong> <em>agility</em> no tiene medida propia; se descompone en <code>deployability</code> + <code>testability</code> + <code>modularity</code>, todas medibles. La trampa (&ldquo;forgetting the flour in the cake batter&rdquo;) es enfocarse en una sola parte del compuesto por conveniencia.</li>
+  </ul>
+
+  <h3>Traducir dominio a -ilities</h3>
+  <table>
+    <tr><th>Preocupación de negocio</th><th>-ilities que la soportan</th></tr>
+    <tr><td>Mergers &amp; acquisitions</td><td>interoperability, scalability, adaptability, extensibility</td></tr>
+    <tr><td>Time to market</td><td>agility, testability, deployability</td></tr>
+    <tr><td>User satisfaction</td><td>performance, availability, fault tolerance, testability, agility, security</td></tr>
+    <tr><td>Competitive advantage</td><td>agility, scalability, availability, fault tolerance</td></tr>
+    <tr><td>Time and budget</td><td>simplicity, feasibility</td></tr>
+  </table>
+
+  <h3>Least worst architecture y el caso Vasa</h3>
+  <div class="key-concept">
+    <strong>Nunca busques la mejor arquitectura; buscá la <em>least worst</em>.</strong> Cada característica soportada agrega complejidad y las características son <em>sinérgicas</em>: mejorar security casi siempre degrada performance (más encryption, indirección). Como el piloto de helicóptero que aprende que cada control afecta a todos los demás, el arquitecto hace malabares. Sobre-especificar es tan dañino como sub-especificar.
+  </div>
+  <p>El <strong>Vasa</strong> (1628) es la parábola: el rey quiso el barco más magnífico &mdash; dos cubiertas en vez de una, cañones del doble de tamaño &mdash; y al primer saludo de cañón se volcó y se hundió. Sobre-especificar características lo mata. Por eso el worksheet de <em>architecture characteristics</em> tiene 7 slots y se elige un <strong>top-3</strong> en cualquier orden: es mucho más fácil lograr consenso sobre &ldquo;las 3 más importantes&rdquo; que sobre una lista priorizada completa. Las <em>architecture katas</em> (Ted Neward) son el laboratorio para practicar esto.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Saltar a dibujar cajas sin haber extraído las características driver. Sin top-3, no tenés criterio para ningún trade-off posterior.</li>
+      <li>Diseñar una <em>generic architecture</em> que soporte &ldquo;todas&rdquo; las -ilities. Es el antipatrón del Vasa: complejidad que nunca funciona.</li>
+      <li>Confundir un compuesto con una de sus partes (equiparar <em>agility</em> a <em>time to market</em> o a <em>performance</em> solo).</li>
+      <li>Prometer características sin costo. Toda característica cuesta diseño, implementación y a veces estructura; y es sinérgica con las demás.</li>
+      <li>Ignorar las implícitas de dominio (integridad de datos en software médico, baja latencia en trading).</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> traduce requerimientos de negocio a -ilities concretas, separa explícitas de implícitas, y elige un top-3 justificable en vez de una lista larga.</li>
+      <li><strong>Señal staff:</strong> articula el espectro arquitectura&harr;diseño con los tres ejes (estratégico/esfuerzo/trade-offs); descompone características compuestas en partes medibles; verbaliza el trade-off &ldquo;least worst&rdquo; y hace el ejercicio inverso (&ldquo;si tuviera que eliminar una, ¿cuál?&rdquo;) para encontrar el set mínimo; reconoce que sobre-especificar es un riesgo de proyecto (Vasa), no una virtud.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. &ldquo;El cliente dice: &lsquo;esto tiene que ser rápido&rsquo;. ¿Cómo lo convertís en una decisión arquitectónica?&rdquo;</p>
+    <p>&ldquo;Rápido&rdquo; es lenguaje de dominio, no una característica. Primero pregunto qué significa: ¿tiempo de primer render en móvil? ¿throughput de transacciones? ¿percentil 99 de latencia bajo carga? <em>Performance</em> tiene muchos sabores y hay que medir el correcto. Segundo, casi nunca viene solo: si es un pico de tráfico impredecible, necesito también <em>elasticity</em>; si crece de forma sostenida, <em>scalability</em>; y de nada sirve rápido si no está <em>available</em>. Defino performance <em>en relación</em> a scalability (baseline sin carga + nivel aceptable con N usuarios) porque las características interactúan. El error clásico (Fundamentals cap. 5) es responder solo &ldquo;me enfoco en performance&rdquo; a un pedido de negocio que en realidad exige availability, scalability, reliability y recoverability juntas.</p>
+
+    <p class="q">2. &ldquo;¿Cuál es la diferencia entre una decisión de arquitectura y una de diseño?&rdquo;</p>
+    <p>No es binaria, es un espectro con tres criterios. Estratégica vs táctica: elegir microservices lleva semanas y muchos stakeholders (arquitectura); reordenar campos de una pantalla lo decido en minutos (diseño). Esfuerzo de cambio: Fowler define arquitectura como &ldquo;lo que es difícil de cambiar&rdquo;. Significancia de los trade-offs: microservices trae +scalability/+agility pero &minus;consistencia/+costo &mdash; trade-offs enormes, luego arquitectura; partir una clase trae +legibilidad/+más-clases &mdash; menores, luego diseño. La utilidad de pensarlo así es decidir <em>quién es dueño</em> de la decisión y cuánto rigor merece.</p>
+
+    <p class="q">3. &ldquo;¿Por qué limitás la lista de características a tres?&rdquo;</p>
+    <p>Por el caso Vasa: cada característica agrega complejidad y son sinérgicas, así que mejorar una degrada otra (security vs performance es el ejemplo canónico). Si le doy al stakeholder una lista de 20 y le pregunto cuáles quiere, la respuesta siempre es &ldquo;¡todas!&rdquo;, y termino con una arquitectura genérica que no funciona. El worksheet usa 7 slots y pide elegir el top-3 en cualquier orden porque el consenso sobre &ldquo;las 3 más importantes&rdquo; es alcanzable, mientras que priorizar una lista completa es un fool&rsquo;s errand que genera fricción. Un ejercicio staff: intento identificar la <em>menos</em> importante &mdash; si puedo eliminarla, el sistema se simplifica.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: fundamentals-of-software-architecture/chapters/04-2-architectural-thinking.md &bull; fundamentals-of-software-architecture/chapters/06-4-architectural-characteristics-defined.md &bull; fundamentals-of-software-architecture/chapters/07-5-identifying-architectural-characteristics.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 31 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l31">Lección 31: Fitness functions y governance</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Verificar continuamente el cumplimiento <em>arquitectónico</em> de forma automatizada &mdash; no solo la corrección funcional. Un test unitario dice si el código hace lo correcto; una <em>fitness function</em> dice si la arquitectura sigue respetando las decisiones que la sostienen.</p>
+  </div>
+
+  <h3>Medir antes de gobernar</h3>
+  <p>Los arquitectos luchan por definir características porque muchas son vagas (&ldquo;wicked fast performance&rdquo;), los departamentos discrepan en las definiciones, y muchas son compuestas. La solución es descomponerlas en piezas <em>objetivamente medibles</em> y acordar un <em>ubiquitous language</em> de arquitectura.</p>
+
+  <table>
+    <tr><th>Tipo de medida</th><th>Ejemplos concretos</th></tr>
+    <tr><td><strong>Operacional</strong></td><td>response time (medir <em>máximo</em>, no solo promedio, para cazar outliers); modelos estadísticos de scale con alarmas cuando la métrica real sale del modelo; performance budgets (first contentful paint, first CPU idle); <strong>K-weight budgets</strong> (máximo de bytes de libs/frameworks por página)</td></tr>
+    <tr><td><strong>Estructural</strong></td><td><strong>Cyclomatic Complexity</strong>, distance from main sequence, chequeos de ciclos entre paquetes</td></tr>
+    <tr><td><strong>De proceso</strong></td><td>testability (code coverage), deployability (% de deploys exitosos, duración, bugs por deploy)</td></tr>
+  </table>
+
+  <h3>Cyclomatic Complexity (CC)</h3>
+  <div class="key-concept">
+    <strong>CC = E &minus; N + 2</strong> (McCabe, 1976), donde <code>E</code> = edges (decisiones) y <code>N</code> = nodes (líneas). Para fan-out a P componentes conectados: <strong>CC = E &minus; N + 2P</strong>. Sin decisiones, CC=1; con un <code>if</code>, CC=2. La industria tolera &lt;10; <em>Fundamentals</em> prefiere &lt;5 (código cohesivo y bien factorizado). Crap4J combina CC + coverage: con CC&gt;50 ninguna cobertura rescata al código. CC no distingue complejidad <em>esencial</em> (problema difícil) de <em>accidental</em> (mal diseño) &mdash; y la IA generativa tiende a resolver por fuerza bruta, generando complejidad accidental. TDD tiene el efecto lateral de producir métodos más chicos y de menor CC.
+  </div>
+
+  <h3>Fitness functions</h3>
+  <div class="key-concept">
+    <strong>Una architectural fitness function es cualquier mecanismo que provee una evaluación objetiva de integridad de una o más características arquitectónicas.</strong> El término viene de la computación evolutiva (algoritmos genéticos), del libro <em>Building Evolutionary Architectures</em>. No es un framework nuevo: es una perspectiva sobre herramientas que ya existen &mdash; métricas, monitores, unit tests, chaos engineering.
+  </div>
+
+  <h4>Ejemplos concretos por herramienta</h4>
+  <table>
+    <tr><th>Objetivo</th><th>Herramienta / mecanismo</th></tr>
+    <tr><td>Detectar <strong>cyclic dependencies</strong> entre paquetes (antipatrón que lleva al Big Ball of Mud)</td><td>JDepend en el build de CI; falla el test si encuentra un ciclo</td></tr>
+    <tr><td>Gobernar relaciones entre capas (qué capa puede llamar a qué)</td><td><strong>ArchUnit</strong> (Java, sobre JUnit), <strong>NetArchTest</strong> (.NET), PyTestArch, TSArch</td></tr>
+    <tr><td>Distance from the Main Sequence dentro de un umbral</td><td>JDepend / ArchUnit</td></tr>
+    <tr><td>Que todo unit test tenga al menos un assertion (evitar &ldquo;tocar&rdquo; código sin verificar para inflar coverage)</td><td>ArchUnit</td></tr>
+    <tr><td>Resiliencia en producción</td><td>Netflix <strong>Simian Army</strong>: Chaos Monkey (caos general), Latency Monkey, Chaos Kong (falla de un datacenter entero), Conformity/Security/Janitor Monkey</td></tr>
+  </table>
+
+  <pre><code>// Idea de fitness function con ArchUnit (governance de capas)
+layeredArchitecture()
+  .layer("Controller").definedBy("..controller..")
+  .layer("Service").definedBy("..service..")
+  .layer("Persistence").definedBy("..persistence..")
+  .whereLayer("Controller").mayNotBeAccessedByAnyLayer()
+  .whereLayer("Service").mayOnlyBeAccessedByLayers("Controller")
+  .whereLayer("Persistence").mayOnlyBeAccessedByLayers("Service");</code></pre>
+
+  <h3>Governance: importante pero no urgente</h3>
+  <p><em>Governance</em> (del griego <em>kubernan</em>, &ldquo;timonear&rdquo;) cubre cualquier aspecto que el arquitecto quiera influir: calidad, seguridad, modularidad. La modularidad es el ejemplo perfecto de algo <strong>importante pero no urgente</strong>: bajo presión de schedule, el IDE ofrece auto-import y los devs lo aceptan reflexivamente, erosionando la estructura. Los code reviews ayudan pero llegan tarde (una semana de imports salvajes ya hizo daño). La fitness function corre en cada build y protege lo importante sin depender de vigilancia humana. Como el <em>Checklist Manifesto</em> (Gawande): pilotos y cirujanos usan checklists no por ignorancia, sino porque en tareas repetitivas los detalles se escapan.</p>
+
+  <p><strong>Contexto de The Hard Parts:</strong> en arquitecturas distribuidas <em>no hay best practices</em> que apliquen universalmente. El trabajo del arquitecto es hacer <em>trade-off analysis</em> caso por caso, y las fitness functions codifican los guardrails de esos trade-offs (ej. una fitness function que valida que un ESB solo <em>lea</em> de un ERP y solo <em>escriba</em> al sistema de Accounting).</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Confundir fitness function con &ldquo;otro tipo de unit test&rdquo;. El unit test verifica <em>comportamiento de dominio</em>; la fitness function verifica <em>características arquitectónicas</em> (ciclos, capas, CC, latencia, resiliencia).</li>
+      <li>Imponer una fitness function esotérica sin explicarla. La regla del libro: los devs deben entender su propósito antes de imponerla, o la gamearán.</li>
+      <li>Creer que 100% de coverage = testeado. Se puede tener 100% con asserts vacíos; por eso existe la fitness function &ldquo;todo test tiene assertion&rdquo;.</li>
+      <li>Presentar governance como reuniones y code reviews manuales. Eso es la vieja SOA; lo moderno es automatizado y continuo.</li>
+      <li>Medir performance solo por promedio: el &ldquo;long tail&rdquo; (p95&ndash;p99) es lo que mata en distribuido.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> sabe que CC alto es code smell, conoce ArchUnit/NetArchTest, y cablea chequeos de ciclos y capas en el CI.</li>
+      <li><strong>Señal staff:</strong> encuadra la governance como &ldquo;importante-no-urgente&rdquo; y explica por qué el code review llega tarde; descompone características compuestas en métricas objetivas antes de automatizarlas; conoce la analogía evolutiva y el rol de chaos engineering (&ldquo;no es <em>si</em> algo se rompe, sino <em>cuándo</em>&rdquo;); y ubica las fitness functions como el mecanismo que hace <em>ejecutable</em> el trade-off analysis en un mundo sin best practices.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. &ldquo;¿Cómo evitás que una arquitectura por capas se degrade con el tiempo?&rdquo;</p>
+    <p>Con una fitness function de governance de capas en el CI. Defino las capas por namespace/paquete y declaro las relaciones permitidas &mdash; ej. Presentation solo llama a Business, Business solo a Persistence &mdash; y ArchUnit (o NetArchTest en .NET) falla el build si alguien viola la regla. El punto es que la modularidad es importante pero no urgente: bajo presión, los devs aceptan el auto-import del IDE y crean acoplamientos que llevan al Big Ball of Mud. El code review lo detecta, pero llega tarde &mdash; una semana de imports ya hizo daño. La fitness function corre en cada commit y protege la estructura sin depender de que alguien esté mirando por encima del hombro.</p>
+
+    <p class="q">2. &ldquo;¿Qué es Cyclomatic Complexity y qué umbral usás?&rdquo;</p>
+    <p>Es CC = E &minus; N + 2 (para fan-out, +2P), una métrica objetiva de complejidad basada en los puntos de decisión del código. La industria tolera &lt;10; yo prefiero &lt;5, que indica métodos cohesivos y bien factorizados. La sutileza: CC mide complejidad pero no dice si es <em>esencial</em> (el dominio es difícil) o <em>accidental</em> (mal diseño); un dominio algorítmicamente complejo generará funciones de CC alto legítimamente. La pregunta que me hago es si un método grande podría partirse en piezas cohesivas más chicas. Dato relevante hoy: la IA generativa resuelve por fuerza bruta y tiende a inflar la complejidad accidental, así que CC es útil para auditar tanto código humano como generado.</p>
+
+    <p class="q">3. &ldquo;¿En qué se diferencia una fitness function de un test normal, y podés dar un ejemplo de producción?&rdquo;</p>
+    <p>Un test verifica que el código hace lo correcto funcionalmente; una fitness function da una evaluación objetiva de una <em>característica arquitectónica</em>. No es una tecnología nueva &mdash; es una perspectiva sobre herramientas existentes. Ejemplos: JDepend fallando el build ante un ciclo de dependencias; ArchUnit exigiendo que todo unit test tenga al menos un assertion para que nadie gamee el coverage; y en producción, el Chaos Monkey de Netflix, que es una fitness function <em>continua</em> &mdash; simula caos (latencia, caída de instancias, y con Chaos Kong un datacenter entero) para verificar resiliencia. El cambio de mentalidad es que no se trata de <em>si</em> algo se va a romper sino de <em>cuándo</em>, y anticiparlo hace al sistema robusto.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: fundamentals-of-software-architecture/chapters/08-6-measuring-and-governing-architecture-characteristics.md &bull; software-architecture-the-hard-parts/chapters/02-1-what-happens-when-there-are-no-best-practices.md &bull; software-architecture-the-hard-parts/chapters/07-5-component-based-decomposition-patterns.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 32 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l32">Lección 32: Architecture quantum y scope de acoplamiento</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Razonar cuántas unidades independientemente desplegables y escalables tiene <em>realmente</em> un sistema. El <em>architecture quantum</em> es la unidad de medida que reemplaza al &ldquo;una sola arquitectura para todo el sistema&rdquo; y revela por qué una base de datos compartida colapsa varios servicios en uno solo.</p>
+  </div>
+
+  <h3>Definición precisa</h3>
+  <div class="key-concept">
+    <strong>Un architecture quantum es un artefacto desplegable independientemente, con alta cohesión funcional, alto acoplamiento estático interno y comunicación dinámica síncrona con otros quanta.</strong> Informalmente: &ldquo;la parte más chica del sistema que corre de forma independiente&rdquo;. Una definición formaliza el <em>bounded context</em> de DDD en términos arquitectónicos: incluye código, datos y todas sus dependencias.
+  </div>
+
+  <p>El quantum surgió porque las métricas de código (CC, distance from main sequence) no capturan el <em>scope</em>: no evalúan dependencias fuera del codebase &mdash; como una base de datos &mdash; que afectan características operacionales. Da igual cuánto optimices el código para ser performante o elástico: si la DB no acompaña, no lo lograste.</p>
+
+  <h3>Las cuatro piezas de la definición</h3>
+  <table>
+    <tr><th>Pieza</th><th>Qué significa</th></tr>
+    <tr><td><strong>Independently deployable</strong></td><td>Cada quantum es una unidad de deploy separada. Un monolito = 1 quantum por definición. Incluye coupling points como la DB: cualquier sistema con DB compartida en lockstep falla el criterio de deploy independiente.</td></tr>
+    <tr><td><strong>High functional cohesion</strong></td><td>Hace algo con propósito (un workflow / bounded context), no una colección aleatoria. Un monolito gigante es deployable como uno, pero <em>no</em> es funcionalmente cohesivo.</td></tr>
+    <tr><td><strong>High static coupling (interno)</strong></td><td>El &ldquo;cableado&rdquo;: cómo los servicios dependen unos de otros vía contratos, OS, frameworks, libs, DB, broker. La pregunta clave: &ldquo;¿qué necesito para bootstrapear este servicio desde cero?&rdquo;</td></tr>
+    <tr><td><strong>Synchronous dynamic coupling</strong></td><td>Cómo se comunican los quanta en runtime. Síncrono importa porque acopla temporalmente características operacionales.</td></tr>
+  </table>
+
+  <h3>Static coupling: cómo se cablean las cosas</h3>
+  <div class="key-concept">
+    <strong>Dos cosas están acopladas si cambiar una puede romper la otra.</strong> El <em>static coupling</em> define el scope de dependencias: si varios servicios usan la misma base de datos relacional, son parte del mismo quantum. La regla operativa para contar quanta: &ldquo;¿esta dependencia es necesaria para bootstrapear el servicio?&rdquo; &mdash; si es Java + SpringBoot + Postgres + Docker + el message broker, todo eso es static coupling.
+  </div>
+
+  <h4>Conteo de quanta por estilo</h4>
+  <table>
+    <tr><th>Estilo</th><th>Quanta</th><th>Por qué</th></tr>
+    <tr><td>Cualquier monolito (layered, modular monolith)</td><td><strong>1</strong></td><td>Un solo deploy + una DB = un coupling point</td></tr>
+    <tr><td>Service-based (DB monolítica compartida)</td><td><strong>1</strong></td><td>La DB relacional única colapsa todos los servicios en un quantum</td></tr>
+    <tr><td>EDA mediada (con Request Orchestrator)</td><td><strong>1</strong></td><td>La DB <em>y</em> el orquestador son coupling points holísticos</td></tr>
+    <tr><td>EDA broker sin DB compartida</td><td><strong>&ge;1</strong></td><td>Puede ser 1 si comparten DB; múltiple si hay data stores separados sin dependencias estáticas</td></tr>
+    <tr><td>Microservices (Database-per-Service)</td><td><strong>N</strong></td><td>Cada servicio con su propia DB forma su quantum &mdash; cada uno con sus propias características</td></tr>
+    <tr><td>Microservices + UI monolítica acoplada</td><td><strong>1</strong></td><td>Una UI que necesita el backend disponible colapsa todo en un quantum; micro-frontends lo evitan</td></tr>
+  </table>
+
+  <div class="warning">
+    Una <strong>UI monolítica fuertemente acoplada</strong> reduce un microservicio a un quantum de 1: crea coupling entre front y back, y hace imposible dar niveles distintos de performance/scale/reliability por servicio si todos deben cooperar síncronamente en una UI.
+  </div>
+
+  <h3>Dynamic coupling: cómo se comunican en runtime</h3>
+  <p>Tres fuerzas interdependientes forman un espacio 3D de decisión (Hard Parts cap. 2):</p>
+  <ul>
+    <li><strong>Communication:</strong> síncrona (el emisor espera) vs asíncrona (posta mensaje y sigue).</li>
+    <li><strong>Consistency:</strong> atómica (todo-o-nada) vs eventual.</li>
+    <li><strong>Coordination:</strong> orchestration (coordinador central) vs choreography.</li>
+  </ul>
+  <p>Las 8 combinaciones dan los &ldquo;transactional saga patterns&rdquo; (Epic Saga = sync/atomic/orchestrated, con acoplamiento muy alto; Anthology Saga = async/eventual/choreographed, con acoplamiento muy bajo). La clave: <strong>una llamada síncrona entangla temporalmente dos quanta</strong> &mdash; si Ticketing opera a 10x la escala de Assignment y lo llama síncrono, todo el workflow se frena esperando al más lento. Async con cola como buffer los desacopla operacionalmente.</p>
+
+  <h3>La regla de oro de coupling</h3>
+  <div class="key-concept">
+    <strong>A mayor cohesión requerida, más se tolera el tight coupling (dentro de un servicio/subsistema); cuanto más amplio el scope, más loose debe ser el coupling.</strong> Un cambio como renombrar <code>State</code> a <code>StateCode</code> que se creía local puede romper decenas de dependencias inesperadas &mdash; eso es una arquitectura <em>brittle</em>. Distinguí semantic coupling (inherente al problema, inevitable) de implementation coupling (decisión del equipo: monolito vs distribuido, DB única vs partida).
+  </div>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Contar &ldquo;quanta&rdquo; como &ldquo;servicios&rdquo; ignorando la DB compartida. Una DB relacional única = 1 quantum, aunque haya 20 servicios.</li>
+      <li>&ldquo;Todo debe estar lo más desacoplado posible&rdquo;. Si seguís ese consejo al extremo, nada se comunica con nada. El coupling no es malo per se; es la dosis (Paracelso).</li>
+      <li>Olvidar que la UI acoplada colapsa quanta.</li>
+      <li>Confundir static (cableado/bootstrap) con dynamic (llamadas en runtime). El broker <em>presente</em> es estático; <em>llamar</em> a través del broker es dinámico.</li>
+      <li>Usar &ldquo;bounded context&rdquo; y &ldquo;quantum&rdquo; como sinónimos exactos. El quantum va más allá: agrega los tipos de coupling.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> identifica que una DB compartida acopla servicios y reconoce el quantum como &ldquo;unidad desplegable independiente&rdquo;.</li>
+      <li><strong>Señal staff:</strong> usa el quantum como herramienta de análisis defensivo (&ldquo;si cambio esto, ¿qué se rompe?&rdquo;) construyendo un diagrama de static coupling; separa semantic de implementation coupling; explica cómo una llamada síncrona entangla temporalmente características operacionales entre quanta; y aplica la regla &ldquo;scope amplio &rarr; coupling suelto&rdquo; para justificar dónde tolerar tight coupling.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. &ldquo;Tengo 15 microservicios contra una base de datos relacional compartida. ¿Cuántos architecture quanta hay?&rdquo;</p>
+    <p>Uno. El static coupling del quantum incluye la base de datos: como los 15 servicios dependen del mismo coupling point, forman un único quantum. Eso tiene consecuencias concretas: no puedo darles características operacionales distintas (todos escalan y fallan atados a esa DB), no son realmente desplegables independientes (un cambio de schema puede romper a los 15), y perdí el bounded context físico que justifica microservices. Es el antipatrón que The Hard Parts llama, en la práctica, un distributed monolith. Para tener N quanta necesito Database-per-Service.</p>
+
+    <p class="q">2. &ldquo;¿Cuál es la diferencia entre static y dynamic coupling, y por qué importa?&rdquo;</p>
+    <p>Static coupling es cómo los servicios están <em>cableados</em>: todo lo que necesito para bootstrapear el servicio &mdash; su stack, sus libs, su DB, la presencia del broker. Responde &ldquo;si cambio X, ¿qué debo testear?&rdquo; y define el scope de las características operacionales. Dynamic coupling es cómo los servicios <em>se llaman</em> en runtime, y su eje crítico es síncrono vs asíncrono. Importa porque una llamada síncrona <em>entangla temporalmente</em> dos quanta: si Ticketing corre a 10x la escala de Assignment y lo llama síncrono, el workflow se frena esperando al lento. Una llamada asíncrona con cola como buffer los deja operar independientemente. El broker <em>presente</em> es static; <em>atravesarlo</em> en una llamada es dynamic.</p>
+
+    <p class="q">3. &ldquo;Un compañero dice &lsquo;desacoplemos todo lo posible&rsquo;. ¿Estás de acuerdo?&rdquo;</p>
+    <p>No como dogma. Si desacoplás todo al extremo, nada se comunica con nada y es imposible construir software útil &mdash; como decía Paracelso, la dosis hace al veneno; el coupling no es intrínsecamente malo. La regla correcta es: cuanto más <em>amplio</em> el scope, más <em>suelto</em> el coupling; cuanto más alta la cohesión requerida (dentro de un servicio o subsistema), más se tolera el tight coupling. Además hay coupling que no puedo eliminar: el <em>semantic coupling</em> es inherente al dominio (inventario, catálogo, carrito se relacionan por naturaleza del problema). Lo que sí controlo es el <em>implementation coupling</em>: si comparto DB o no, si voy monolito o distribuido. El objetivo no es cero coupling, es evitar la fragilidad donde un cambio de un campo rompe dependencias inesperadas.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: fundamentals-of-software-architecture/chapters/09-7-the-scope-of-architectural-characteristics.md &bull; software-architecture-the-hard-parts/chapters/04-2-discerning-coupling-in-software-architecture.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 33 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l33">Lección 33: Layered (n-tier) y modular monolith</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Criticar el monolito por capas y defender el <em>modular monolith</em> como punto de partida pragmático alineado a DDD. La diferencia central es <strong>technical partitioning vs domain partitioning</strong> &mdash; el eje sobre el que gira casi toda la Fase 4.</p>
+  </div>
+
+  <h3>Technical vs domain partitioning (el top-level partitioning)</h3>
+  <div class="key-concept">
+    El <em>top-level partitioning</em> define el estilo. <strong>Technical partitioning</strong> (layered) organiza componentes por capacidad técnica: Presentation, Business, Persistence. <strong>Domain partitioning</strong> (modular monolith, inspirado en Evans/DDD) los organiza por dominio: <code>CatalogCheckout</code>, <code>OrderPlacement</code>. En layered, un dominio queda <em>smeared</em> (embarrado) a través de todas las capas; en domain-partitioned, cada workflow vive junto. Conway&rsquo;s Law: en layered tiene sentido sentar juntos a todos los backend devs, a los DBAs, etc. &mdash; y el <em>Inverse Conway Maneuver</em> propone evolucionar los equipos para promover la arquitectura deseada (team topologies).
+  </div>
+
+  <h3>Layered architecture (n-tier)</h3>
+  <p>El estilo más común y el default de facto por simplicidad, familiaridad y bajo costo. Cuatro capas típicas: Presentation, Business, Persistence, Database. Es donde caés si &ldquo;empezás a codear sin saber qué estilo usás&rdquo; (antipatrones <em>Architecture by Implication</em> y <em>Accidental Architecture</em>).</p>
+
+  <h4>Closed vs open layers y layers of isolation</h4>
+  <table>
+    <tr><th>Concepto</th><th>Qué significa</th></tr>
+    <tr><td><strong>Closed layer</strong></td><td>La request no puede saltear capas: debe pasar por la inmediata inferior. Habilita <em>layers of isolation</em>.</td></tr>
+    <tr><td><strong>Layers of isolation</strong></td><td>Un cambio en una capa no afecta a las otras si los contratos se mantienen. Requiere capas cerradas en el flujo principal. Permite reemplazar una capa (ej. framework de UI) sin tocar el resto.</td></tr>
+    <tr><td><strong>Open layer</strong></td><td>Se puede saltear. Útil para una Services layer de objetos compartidos: se marca <em>open</em> para que Business pueda usarla o bypasearla hacia Persistence.</td></tr>
+  </table>
+
+  <div class="warning">
+    <strong>Architecture Sinkhole antipattern:</strong> requests que solo pasan de capa en capa sin lógica de negocio (get simple de datos que atraviesa 4 capas para un SQL trivial). Regla 80-20: si el 20% son sinkholes, aceptable; si es el 80%, layered no es el estilo correcto. Layered no soporta fault tolerance (un OOM tumba toda la unidad), tiene MTTR alto (2&ndash;15 min de startup), y elasticity/scalability de 1 estrella (quantum siempre = 1). DDD <em>no</em> encaja bien con layered porque el dominio queda repartido en todas las capas.
+  </div>
+
+  <h3>Modular monolith</h3>
+  <p>Popularizado por Simon Brown, ganó tracción con DDD. Es un monolito (una unidad de deploy, una DB típicamente), pero <strong>particionado por dominio</strong>: los módulos son dominios/subdominios. Namespace <code>com.app.customer.profile</code> (dominio) en vez de <code>com.app.presentation.customer</code> (técnico).</p>
+
+  <table>
+    <tr><th>Estructura</th><th>Cómo</th><th>Trade-off</th></tr>
+    <tr><td><strong>Monolithic</strong></td><td>Todos los módulos en un mismo repo, delimitados por directorio/namespace</td><td>Simple, pero fácil instanciar clases de otro módulo &rarr; deriva al Big Ball of Mud sin governance</td></tr>
+    <tr><td><strong>Modular</strong></td><td>Cada módulo como artefacto self-contained (JAR/DLL), ensamblados al deploy</td><td>Fronteras más limpias, menos reuse accidental; pero peor si módulos dependientes deben comunicarse (JAR Hell / DLL Hell)</td></tr>
+  </table>
+
+  <h4>Comunicación entre módulos</h4>
+  <ul>
+    <li><strong>Peer-to-peer:</strong> una clase instancia otra de otro módulo. Directo pero acopla; con estructura modular exige interfaz compartida en JAR separado.</li>
+    <li><strong>Mediator:</strong> un componente mediador orquesta y desacopla los módulos entre sí. No elimina el coupling (cada módulo queda acoplado al mediador) pero simplifica.</li>
+  </ul>
+
+  <div class="key-concept">
+    La comunicación entre módulos &ldquo;nunca es buena&rdquo; en este estilo. Governance con ArchUnit: (1) que todo el código caiga bajo un namespace de módulo definido; (2) limitar el número de dependencias entre módulos (ej. máx 5 coupling points); (3) prohibir que módulo A hable con módulo B específico. Demasiada intercomunicación indica que los <em>dominios están mal definidos</em>.
+  </div>
+
+  <h3>Modular monolith como stepping stone</h3>
+  <div class="key-concept">
+    <strong>El modular monolith es el default pragmático:</strong> simple, bajo costo, modular por dominio, ideal para DDD y equipos cross-funcionales alineados por dominio. Si la dirección arquitectónica es incierta, es más efectivo <em>empezar</em> acá y migrar después a service-based o microservices que saltar directo a distribuido. <strong>No usar</strong> cuando se necesitan características operacionales altas (scalability, elasticity, fault tolerance) o cuando la mayoría de los cambios son <em>técnicos</em> (reemplazar UI o DB constantemente) &mdash; ahí layered es mejor.
+  </div>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Defender layered para un sistema que necesita escalar. Su quantum es siempre 1; scalability/elasticity = 1 estrella.</li>
+      <li>No detectar el Architecture Sinkhole (regla 80-20).</li>
+      <li>Proponer DDD sobre layered. El dominio queda smeared en todas las capas; usá domain partitioning.</li>
+      <li>Ir directo a microservices &ldquo;porque es lo moderno&rdquo; en vez de arrancar con modular monolith y descomponer con evidencia.</li>
+      <li>Olvidar que un modular monolith sin governance degenera en unstructured monolith (Big Ball of Mud) por reuse excesivo y sobre-comunicación entre módulos.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> distingue closed/open layers y layers of isolation; reconoce el Architecture Sinkhole; sabe que layered no da fault tolerance.</li>
+      <li><strong>Señal staff:</strong> encuadra todo alrededor de technical vs domain partitioning y su relación con Conway/Inverse Conway; defiende el modular monolith como default alineado a DDD y como <em>stepping stone</em> para descomponer con evidencia; y explica cómo gobernar las fronteras de módulo con fitness functions para no deslizarse al distributed/unstructured monolith.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. &ldquo;¿Layered o modular monolith para un producto nuevo con equipo chico?&rdquo;</p>
+    <p>Modular monolith, casi seguro. Ambos son monolitos de bajo costo y quantum 1, pero el modular monolith particiona por dominio en vez de por capa técnica, lo que trae tres ventajas: (1) encaja con DDD y con equipos cross-funcionales alineados por dominio &mdash; una feature de un dominio la hace un equipo de punta a punta; (2) la mayoría de los cambios en producto son <em>de dominio</em> (&ldquo;agregar expiración a la wishlist&rdquo;), y en layered eso se embarra en las 4 capas; (3) es el mejor stepping stone: si más adelante necesito escalar, ya tengo fronteras de módulo que puedo promover a servicios. Solo elegiría layered si supiera que los cambios van a ser mayormente técnicos &mdash; reemplazar la UI o la DB de forma continua &mdash; porque ahí el domain partitioning obliga a coordinar todos los módulos.</p>
+
+    <p class="q">2. &ldquo;¿Qué son las &lsquo;layers of isolation&rsquo; y por qué importan las capas cerradas?&rdquo;</p>
+    <p>Layers of isolation significa que un cambio en una capa no afecta a las otras mientras los contratos se mantengan, lo que me permite reemplazar una capa entera &mdash; por ejemplo migrar el framework de UI &mdash; sin tocar el resto. Para lograrlo, las capas del flujo principal tienen que estar <em>cerradas</em>: la request no puede saltear capas. Si dejo que Presentation acceda directo a Persistence (open), un cambio en Persistence ahora impacta a Business <em>y</em> a Presentation, y la arquitectura se vuelve brittle y cara de cambiar. Abro una capa solo con intención &mdash; por ejemplo una Services layer de objetos compartidos que marco open para que Business pueda usarla o bypasearla &mdash; asumiendo el trade-off de mayor dificultad para controlar el cambio.</p>
+
+    <p class="q">3. &ldquo;Tu modular monolith se está convirtiendo en un Big Ball of Mud. ¿Qué falló y cómo lo prevenís?&rdquo;</p>
+    <p>Dos causas típicas: reuse excesivo de código entre módulos y demasiada comunicación intermódulo, que borran las fronteras y lo convierten en <em>unstructured monolith</em>. La sobre-comunicación además es señal de que los dominios se definieron mal desde el arranque. Lo prevengo con governance automatizada vía ArchUnit: una fitness function que exige que todo el código viva bajo un namespace de módulo definido, otra que limita el número de coupling points entre módulos (ej. máximo 5), y otra que prohíbe que un módulo específico hable con otro (ej. OrderPlacement no debe llamar a Shipping). Si veo mucha intercomunicación legítima, la respuesta no es más plumbing sino re-pensar las fronteras de dominio.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: fundamentals-of-software-architecture/chapters/12-9-foundations.md &bull; fundamentals-of-software-architecture/chapters/13-10-layered-architecture-style.md &bull; fundamentals-of-software-architecture/chapters/14-11-the-modular-monolith-architecture-style.md &bull; learning-domain-driven-design/chapters/13-8-architectural-patterns.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 34 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l34">Lección 34: Clean / Hexagonal / Ports-and-Adapters</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Explicar con precisión la arquitectura limpia/hexagonal (4 anillos, Dependency Rule) y hacer testeable la lógica de negocio. Hexagonal, Onion y Clean son <em>la misma estructura</em> lograda vía Dependency Inversion Principle (DIP).</p>
+  </div>
+
+  <h3>Refactorizar layered en ports &amp; adapters</h3>
+  <p>Khononov (DDD, cap. 8) lo deriva paso a paso: en layered la Business Logic <em>depende</em> de la Infrastructure (viola DIP: los módulos de alto nivel dependen de los de bajo nivel). Unificás Presentation + Data Access en un &ldquo;infrastructure layer&rdquo;, <strong>invertís la relación</strong> con DIP de modo que la Business Logic quede en el centro sin depender de nada, y agregás una <em>application layer</em> (fachada del interface público). Eso es ports &amp; adapters.</p>
+
+  <div class="key-concept">
+    <strong>Ports</strong> = interfaces que define la Business Logic. <strong>Adapters</strong> = implementaciones concretas de esos ports en la Infrastructure, para distintas tecnologías. Los ports abstractos se resuelven en adapters concretos vía dependency injection o bootstrapping. Hexagonal, Onion y Clean son el mismo patrón con distinta terminología (application = service = use case layer; business logic = domain = core). Es un buen fit para el <em>domain model pattern</em>.
+  </div>
+
+  <h3>Los 4 anillos de Clean Architecture y la Dependency Rule</h3>
+  <div class="key-concept">
+    <strong>Dependency Rule (Martin, cap. 22):</strong> las dependencias del código fuente apuntan <em>solo hacia adentro</em>, hacia políticas de mayor nivel. Nada en un anillo interior conoce nada de un anillo exterior &mdash; ni nombres, ni formatos de datos, ni tipos generados por frameworks.
+  </div>
+  <pre><code>┌───────────────────────────────────────────────┐
+│  Frameworks &amp; Drivers  (DB, Web, UI, devices)   │  ← detalles, "glue code"
+│  ┌─────────────────────────────────────────┐   │
+│  │  Interface Adapters (Controllers,        │   │  ← MVC, presenters, gateways,
+│  │   Presenters, Gateways, ORM)             │   │    SQL vive acá
+│  │  ┌───────────────────────────────────┐   │   │
+│  │  │  Use Cases (application-specific   │   │   │  ← orquestan entities
+│  │  │   business rules / interactors)    │   │   │
+│  │  │  ┌─────────────────────────────┐   │   │   │
+│  │  │  │  Entities                   │   │   │   │  ← Critical Business Rules
+│  │  │  │  (enterprise-wide rules)    │   │   │   │    lo más estable
+│  │  │  └─────────────────────────────┘   │   │   │
+│  │  └───────────────────────────────────┘   │   │
+│  └─────────────────────────────────────────┘   │
+└───────────────────────────────────────────────┘
+   Las dependencias de código apuntan → HACIA ADENTRO</code></pre>
+
+  <table>
+    <tr><th>Anillo</th><th>Contenido</th></tr>
+    <tr><td><strong>Entities</strong></td><td>Critical Business Rules, enterprise-wide. Lo menos propenso a cambiar; ningún cambio operacional debería afectarlas.</td></tr>
+    <tr><td><strong>Use Cases</strong></td><td>Reglas de negocio específicas de la aplicación. Orquestan el flujo hacia/desde entities. Aisladas de DB/UI/frameworks.</td></tr>
+    <tr><td><strong>Interface Adapters</strong></td><td>Convierten datos entre el formato de use cases/entities y el de la DB/web. MVC, presenters, views, controllers, gateways. <em>Todo el SQL vive acá.</em></td></tr>
+    <tr><td><strong>Frameworks &amp; Drivers</strong></td><td>DB, web framework, tools. Casi solo glue code. &ldquo;La web es un detalle. La DB es un detalle.&rdquo;</td></tr>
+  </table>
+  <p>No hay regla de que sean exactamente 4 anillos; la Dependency Rule es lo invariante.</p>
+
+  <h3>Resolver flujo-vs-dependencia con DIP</h3>
+  <p>La aparente contradicción: el flujo de control va del Controller &rarr; Use Case &rarr; Presenter (hacia afuera), pero las dependencias de código apuntan hacia adentro. Se resuelve con <strong>DIP</strong>: el use case llama a una interfaz (<em>output port</em>) definida en el anillo interior, y el presenter del anillo exterior la implementa. Polimorfismo dinámico crea dependencias que se oponen al flujo de control.</p>
+
+  <h4>Qué datos cruzan la frontera</h4>
+  <p>Solo estructuras de datos simples (structs, DTOs, argumentos, hashmaps) &mdash; nunca objetos Entity ni filas de DB (&ldquo;row structures&rdquo;). Pasar una row hacia adentro violaría la Dependency Rule.</p>
+
+  <h3>Humble Object pattern (cap. 23)</h3>
+  <div class="key-concept">
+    <strong>El Humble Object separa comportamiento difícil de testear del fácil de testear, y esa separación suele definir una frontera arquitectónica.</strong> La <strong>View</strong> es humble (mueve datos a la pantalla, no los procesa, difícil de testear); el <strong>Presenter</strong> es testeable (formatea Date&rarr;String, Currency con decimales, flags booleanos para grayed/red). Todo lo que aparece en pantalla queda en el ViewModel como string/boolean/enum. Otros humble objects: <strong>database gateways</strong> (interfaces polimórficas con métodos por operación; el interactor no es humble pero sí testeable con stubs), <strong>data mappers / ORMs</strong> (residen en el database layer &mdash; &ldquo;no existe el ORM: los objetos no son data structures&rdquo;), y <strong>service listeners</strong>.
+  </div>
+
+  <h4>Capas (lógico) vs tiers (físico)</h4>
+  <p>Un <em>layer</em> es una frontera lógica (mismo lifecycle, se deploya junto); un <em>tier</em> es una frontera física independientemente desplegable (browser, reverse proxy, web server, DB server). N-Tier ≠ layered: son conceptualmente distintos aunque se confundan.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Poner SQL o anotaciones del ORM/framework en las entities. Viola la Dependency Rule; el SQL vive en los interface adapters.</li>
+      <li>Pasar Entity objects o filas de DB a través de la frontera. Solo structs/DTOs simples.</li>
+      <li>Creer que Hexagonal, Onion y Clean son cosas distintas. Es la misma estructura vía DIP.</li>
+      <li>Confundir la Hexagonal original (que trata la DB como &ldquo;otro adapter&rdquo;) con microservices &mdash; Evans corrigió que el schema de datos <em>sí</em> es lógica de negocio y debe cambiar con ella.</li>
+      <li>Mezclar layers (lógico) con tiers (físico).</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> nombra los 4 anillos, enuncia la Dependency Rule, y aísla la lógica de negocio detrás de interfaces para testearla sin DB ni web.</li>
+      <li><strong>Señal staff:</strong> deriva ports &amp; adapters desde layered aplicando DIP; explica cómo el output port resuelve la contradicción flujo-vs-dependencia; identifica el Humble Object en cada frontera (Presenter/View, gateway, ORM como data mapper) como el mecanismo que hace testeable el sistema; y distingue layers de tiers.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. &ldquo;Un use case necesita mostrar algo en pantalla, pero no puede depender del presenter (que está afuera). ¿Cómo lo resolvés?&rdquo;</p>
+    <p>Con Dependency Inversion. La llamada directa violaría la Dependency Rule &mdash; un anillo interior no puede nombrar nada de uno exterior. Entonces el use case llama a una interfaz &mdash; el <em>output port</em> &mdash; definida en el anillo interior, y el presenter, que vive afuera, la <em>implementa</em>. Con polimorfismo dinámico, el flujo de control va hacia afuera (Controller &rarr; Use Case &rarr; Presenter) mientras las dependencias de código apuntan hacia adentro. El presenter recibe un OutputData (struct simple), lo formatea en un ViewModel de strings y booleans, y la View &mdash; que es humble &mdash; solo lo copia a la pantalla.</p>
+
+    <p class="q">2. &ldquo;¿En qué se diferencian Hexagonal, Onion y Clean Architecture?&rdquo;</p>
+    <p>En la práctica son la misma estructura con distinta terminología; todas se logran vía DIP. Todas ponen la lógica de negocio en el centro sin dependencias hacia la infraestructura, definen ports (interfaces) en el core y adapters (implementaciones) afuera, y aplican la Dependency Rule. Application layer = service layer = use case layer; business logic = domain = core. Como dice Khononov, tratarlas como conceptos distintos es justo el problema que resuelve tener un ubiquitous language. Hay un matiz histórico: la Hexagonal original de Cockburn trataba la base de datos como &ldquo;otro adapter&rdquo; enchufable, pero Evans corrigió que el schema de datos <em>es</em> lógica de negocio &mdash; por eso en microservices la DB va dentro del bounded context, no como adapter externo.</p>
+
+    <p class="q">3. &ldquo;¿Qué es el Humble Object pattern y por qué mejora la testabilidad?&rdquo;</p>
+    <p>Separa el comportamiento difícil de testear del fácil de testear en dos módulos, y esa separación suele coincidir con una frontera arquitectónica. El caso canónico es Presenter/View: la View es humble &mdash; solo mueve datos a la GUI, que es lo difícil de testear &mdash; mientras el Presenter, que es testeable, hace todo el trabajo real: formatea un Date a String, una Currency con sus decimales, setea un flag booleano para pintar de rojo un valor negativo, y deja todo en el ViewModel como strings/booleans/enums. Como la View no tiene lógica, no necesito testearla; como el Presenter no toca la pantalla, lo testeo sin GUI. El mismo patrón aparece en los database gateways (interfaces polimórficas que reemplazo por stubs para testear los interactors) y en los ORMs, que son en realidad data mappers que viven en el database layer. En cada frontera arquitectónica hay un Humble Object cerca, y por eso testabilidad y buena arquitectura van de la mano.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: clean-architecture-a-craftsman-s-guide-to-software-structure/chapters/36-chapter-22-the-clean-architecture.md &bull; clean-architecture-a-craftsman-s-guide-to-software-structure/chapters/37-chapter-23-presenters-and-humble-objects.md &bull; learning-domain-driven-design/chapters/13-8-architectural-patterns.md &bull; fundamentals-of-software-architecture/chapters/23-20-architectural-patterns.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 35 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l35">Lección 35: Pipeline, microkernel y space-based</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Aplicar estilos especializados: <em>pipeline</em> para ETL/procesamiento determinístico, <em>microkernel</em> para customización/extensibilidad, y <em>space-based</em> para picos extremos de concurrencia. Cada uno tiene un &ldquo;sweet spot&rdquo; muy específico.</p>
+  </div>
+
+  <h3>Pipeline (pipes and filters)</h3>
+  <p>El estilo detrás de Bash/Unix shells y MapReduce. Dos componentes: <strong>filters</strong> (funcionalidad, stateless, una tarea) y <strong>pipes</strong> (canal unidireccional, punto a punto). Cuatro tipos de filter:</p>
+  <table>
+    <tr><th>Filter</th><th>Rol</th><th>Análogo funcional</th></tr>
+    <tr><td><strong>Producer</strong></td><td>Punto de inicio (source), solo outbound</td><td>&mdash;</td></tr>
+    <tr><td><strong>Transformer</strong></td><td>Transforma datos y los reenvía</td><td><code>map</code></td></tr>
+    <tr><td><strong>Tester</strong></td><td>Testea criterios, opcionalmente produce output (switch)</td><td><code>reduce</code></td></tr>
+    <tr><td><strong>Consumer</strong></td><td>Termina el flujo (persiste o muestra)</td><td>&mdash;</td></tr>
+  </table>
+  <p>Monolítico (quantum 1) por default, pero cada filter puede ser un servicio distribuido. Casos: ETL, EDI, Apache Camel, telemetría a Kafka. <strong>Riesgos:</strong> sobrecargar un filter con demasiada responsabilidad; introducir comunicación <em>bidireccional</em> (los pipes son unidireccionales &mdash; si la necesitás, el estilo está mal elegido); manejo de errores complejo. Governance con <em>tags</em> (annotations/attributes) que marcan el tipo de filter.</p>
+
+  <h3>Microkernel (plug-in architecture)</h3>
+  <div class="key-concept">
+    Dos componentes: un <strong>core system</strong> (funcionalidad mínima para correr / el &ldquo;happy path&rdquo;) y <strong>plug-ins</strong> (componentes standalone e independientes con procesamiento especializado y volátil). El microkernel <em>saca la complejidad ciclomática del core y la mete en plug-ins</em>. Ejemplo: Eclipse (core = editor de texto básico; plug-ins lo hacen usable). Casos de negocio: reglas por estado/jurisdicción de una aseguradora, software de impuestos (1040 = core, cada formulario = plug-in).
+  </div>
+  <ul>
+    <li><strong>Registry:</strong> el core sabe qué plug-ins hay y cómo alcanzarlos (map interno o Apache ZooKeeper/Consul).</li>
+    <li><strong>Contracts:</strong> estándar por dominio de plug-ins; si es de terceros, se usa un adapter.</li>
+    <li><strong>Comunicación:</strong> punto a punto (method call) por default; puede ser REST/messaging (pero sigue siendo <strong>quantum 1</strong> porque toda request pasa por el core).</li>
+    <li><strong>Espectro de &ldquo;microkern-ality&rdquo;:</strong> puro (linter, Eclipse: core mínimo) vs con plug-ins (browser: funciona sin ellos). Único estilo que puede ser <em>domain-partitioned Y technically-partitioned</em>.</li>
+  </ul>
+  <div class="warning"><strong>Riesgos:</strong> core volátil (debería ser estable post-desarrollo); dependencias entre plug-ins (idealmente cero &mdash; solo hablan con el core; si dependen entre sí aparece el infierno de dependencias transitivas).</div>
+
+  <h3>Space-based architecture</h3>
+  <div class="key-concept">
+    Diseñado para <strong>alta escalabilidad, elasticidad y concurrencia con volúmenes variables e impredecibles</strong>. La idea central: <strong>quitar la base de datos del camino transaccional síncrono</strong> y reemplazarla por <em>in-memory data grids replicados</em>. Nombre por <em>tuple space</em>. La DB es el bottleneck final en topologías web tradicionales; scaling out mueve el cuello de web &rarr; app &rarr; DB (la más cara de escalar). Space-based lo resuelve arquitectónicamente.
+  </div>
+
+  <h4>Artefactos principales</h4>
+  <table>
+    <tr><th>Artefacto</th><th>Rol</th></tr>
+    <tr><td><strong>Processing Unit</strong></td><td>Contiene la lógica + un in-memory data grid replicado (Hazelcast, Ignite, Coherence)</td></tr>
+    <tr><td><strong>Virtualized Middleware</strong></td><td>Messaging grid (requests/session), data grid (replicación), processing grid (orquestación), deployment manager (arranca/apaga PUs = elasticidad)</td></tr>
+    <tr><td><strong>Data pumps</strong></td><td>Envían updates a la DB <em>asíncronamente</em> (eventual consistency), vía messaging con colas persistidas</td></tr>
+    <tr><td><strong>Data writers / readers</strong></td><td>Escriben a la DB / leen de ella solo en cold-start o crash total; forman una data abstraction layer</td></tr>
+  </table>
+
+  <h4>Replicated vs distributed cache</h4>
+  <table>
+    <tr><th>Criterio</th><th>Replicated</th><th>Distributed</th></tr>
+    <tr><td>Optimiza</td><td>Performance, fault tolerance</td><td>Consistency</td></tr>
+    <tr><td>Cache size</td><td>Pequeño (&lt;100 MB)</td><td>Grande (&gt;500 MB)</td></tr>
+    <tr><td>Update frequency</td><td>Baja</td><td>Alta</td></tr>
+    <tr><td>Single point of failure</td><td>No (cada PU tiene su copia)</td><td>Sí (server central)</td></tr>
+  </table>
+
+  <div class="key-concept">
+    <strong>Data collision:</strong> ocurre cuando el update rate supera la <em>replication latency (RL)</em> en caching replicado active/active. Fórmula probabilística que depende de N (instancias), UR (update rate), S (cache size) y RL. Ejemplo del libro: N=5, 20 updates/s, S=50.000 filas, RL=100ms &rarr; 72.000 updates/hora con ~14 colisiones (0,02%, viable). Bajar RL a 1ms &rarr; 0,1 colisiones. Reducir el cache <em>aumenta</em> colisiones (inversamente proporcional).
+  </div>
+  <p><strong>Casos:</strong> concert ticketing (de cientos a decenas de miles de usuarios al salir entradas de un artista popular), online auctions, flash-sales. Máxima elasticity/scalability/performance (5 estrellas) a costa de simplicidad, testability (1 estrella &mdash; simular cientos de miles de usuarios es carísimo) y costo.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Proponer pipeline para workflows no determinísticos o bidireccionales &mdash; ahí va EDA.</li>
+      <li>Decir que microkernel remoto &ldquo;escala mejor&rdquo;: sigue siendo quantum 1 porque todo pasa por el core.</li>
+      <li>Meter todo en el core del microkernel; la complejidad volátil va en plug-ins, y el core debe ser estable.</li>
+      <li>Elegir space-based para cargas moderadas: es complejo, caro y difícil de testear. Es un estilo <em>especializado</em> para &gt;10.000 usuarios concurrentes con picos.</li>
+      <li>Olvidar que space-based es eventualmente consistente (data pumps async) &mdash; riesgo si downstream necesita datos actualizados ya.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> mapea cada estilo a su sweet spot (pipeline&rarr;ETL, microkernel&rarr;customización, space-based&rarr;picos) y conoce sus componentes.</li>
+      <li><strong>Señal staff:</strong> explica por qué el microkernel remoto sigue siendo quantum 1; razona el trade-off replicated vs distributed cache con la fórmula de data collision; y justifica por qué space-based es la única forma de manejar picos extremos (sacar la DB del camino transaccional) reconociendo el costo en testability, consistencia y dinero.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. &ldquo;Sistema de venta de entradas: pasa de 200 a 40.000 usuarios concurrentes en segundos al salir un show. ¿Qué estilo?&rdquo;</p>
+    <p>Space-based architecture. El problema es elasticidad extrema con volumen impredecible, y una DB relacional no aguanta decenas de miles de requests concurrentes actualizando disponibilidad de asientos en tiempo real. Space-based saca la DB del camino transaccional: los processing units mantienen el estado en un in-memory data grid replicado, y el deployment manager puede pre-arrancar PUs justo antes de que salgan las entradas para tenerlos en standby. Los updates van a la DB de forma asíncrona vía data pumps, con eventual consistency. El costo que acepto: complejidad alta, testability baja (simular 40.000 usuarios reales es carísimo, se testea en prod) y licencias de caching. Para inventario de asientos usaría distributed cache (consistencia), y para datos de referencia replicated cache (performance).</p>
+
+    <p class="q">2. &ldquo;Una aseguradora con reglas distintas por estado que cambian seguido. ¿Cómo lo estructurás?&rdquo;</p>
+    <p>Microkernel. El core es el proceso estándar de un claim &mdash; algo que cambia poco &mdash; y las reglas de cada jurisdicción van en plug-ins independientes. Así, cuando cambia la ley de un estado o se agrega uno nuevo, modifico o agrego un plug-in sin tocar el core ni los otros plug-ins, aislando la volatilidad y reduciendo el scope de testing y el riesgo de deploy. Es exactamente el patrón que el microkernel resuelve: sacar la alta complejidad ciclomática del core y encapsularla en componentes enchufables. El riesgo a vigilar es que el core no se vuelva volátil y que los plug-ins no dependan entre sí &mdash; idealmente solo hablan con el core.</p>
+
+    <p class="q">3. &ldquo;¿Qué es una data collision en space-based y cómo la controlás?&rdquo;</p>
+    <p>Ocurre en caching replicado active/active cuando el ritmo de updates supera la replication latency: la instancia A actualiza inventario a 490, antes de que replique la instancia B lo actualiza a 495, y al replicarse mutuamente ambas quedan inconsistentes cuando el valor correcto era 485. Se estima con una fórmula probabilística en función de N (número de instancias), update rate, tamaño del cache y replication latency. Los levers: bajar la RL tiene el mayor impacto (de 100ms a 1ms lleva las colisiones de 14 a 0,1 por hora en el ejemplo del libro); reducir el número de instancias con el mismo cache baja las colisiones; y ojo que <em>achicar</em> el cache las <em>aumenta</em> porque es inversamente proporcional. Si el update rate es muy alto o el cache muy grande, cambio a distributed cache, que sacrifica performance y fault tolerance pero da consistencia fuerte.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: fundamentals-of-software-architecture/chapters/15-12-pipeline-architecture-style.md &bull; fundamentals-of-software-architecture/chapters/16-13-microkernel-architecture-style.md &bull; fundamentals-of-software-architecture/chapters/19-16-space-based-architecture-style.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 36 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l36">Lección 36: Service-based architecture y lecciones de SOA</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Defender el punto medio <em>service-based</em> (&ldquo;no todo tiene que ser microservices&rdquo;) y explicar por qué la orchestration-driven SOA convirtió &ldquo;maximizar el reuse&rdquo; en una trampa de acoplamiento.</p>
+  </div>
+
+  <h3>Service-based architecture: el híbrido pragmático</h3>
+  <div class="key-concept">
+    Estructura macro-layered distribuida: <strong>UI desplegada aparte + servicios de dominio coarse-grained desplegados aparte + (típicamente) una base de datos monolítica compartida</strong>. Es distribuida pero sin la complejidad ni el costo de microservices. Los <em>domain services</em> representan un dominio completo (order fulfillment, order shipping), son coarse-grained y generalmente una sola instancia. Recomendación: <strong>máximo ~12 domain services</strong> para evitar problemas de change control, escalabilidad y conexiones a la DB.
+  </div>
+
+  <h4>ACID dentro del servicio vs BASE entre microservicios</h4>
+  <p>La ventaja clave: como los domain services son coarse-grained, soportan <strong>transacciones ACID</strong> tradicionales (commit/rollback) dentro del servicio. Ejemplo: en el checkout, si la tarjeta expiró, un rollback estándar deshace todo. En microservices, la misma operación cruza OrderPlacement &rarr; PaymentService y queda en estado inconsistente que exige un <em>compensating update</em> (BASE: basic availability, soft state, eventual consistency).</p>
+
+  <table>
+    <tr><th>Aspecto</th><th>Service-based</th><th>Microservices</th></tr>
+    <tr><td>Granularidad</td><td>Coarse-grained (dominio completo)</td><td>Fine-grained (single-purpose)</td></tr>
+    <tr><td>Transacciones</td><td>ACID (mejor que cualquier distribuido)</td><td>BASE / Saga</td></tr>
+    <tr><td>Base de datos</td><td>Monolítica compartida (o federada)</td><td>Database-per-Service</td></tr>
+    <tr><td>Orquestación</td><td>Interna, a nivel de clase (API facade)</td><td>Externa entre servicios</td></tr>
+    <tr><td>Costo/complejidad</td><td>Bajo (distribuido más barato)</td><td>Alto</td></tr>
+  </table>
+
+  <h3>El antipatrón de la shared entity library</h3>
+  <div class="warning">
+    Los objetos entity (schemas de tablas) suelen ir en una shared library (JAR/DLL). Poner <strong>todos</strong> los entity objects en <em>una sola</em> shared library es el peor camino: cualquier cambio de tabla obliga a cambiar la library y redeployar <em>todos</em> los servicios, accedan o no a esa tabla. Mitigación: particionar lógicamente la DB y crear una shared library <em>por dominio</em> (common, customer, invoicing, order, tracking) para que un cambio impacte solo a los servicios de ese dominio.
+  </div>
+  <p>Service-based prefiere <strong>compartir datos antes que llamar a otro servicio</strong>: demasiada comunicación interservicio indica dominios mal particionados o estilo equivocado. Es un excelente <strong>stepping stone</strong>: &ldquo;no toda la aplicación tiene que ser microservices&rdquo; (Mark Richards). Migrás a service-based, ves qué dominios realmente necesitan romperse en microservices (ej. Assessment que cambia seguido) y cuáles se quedan como domain services (Recycling, Accounting).</p>
+
+  <h3>Orchestration-driven SOA: la trampa del reuse</h3>
+  <p>Surgió a fines de los 90 con empresas creciendo por fusiones, recursos caros (OS y DBs licenciados por máquina) y la filosofía dominante de <strong>reusar todo lo posible</strong>. Taxonomía estricta de servicios:</p>
+  <table>
+    <tr><th>Nivel</th><th>Rol</th></tr>
+    <tr><td><strong>Business services</strong></td><td>Entrada a procesos de negocio (<code>ExecuteTrade</code>, <code>PlaceOrder</code>). Sin código: solo input/output/schema, definidos por analistas. Test: &ldquo;¿estamos en el negocio de...?&rdquo;</td></tr>
+    <tr><td><strong>Enterprise services</strong></td><td>Implementaciones atómicas fine-grained reutilizables (<code>CreateCustomer</code>, <code>CalculateQuote</code>). Los building blocks.</td></tr>
+    <tr><td><strong>Application services</strong></td><td>Single-implementation, one-off (ej. geolocation de una app).</td></tr>
+    <tr><td><strong>Infrastructure services</strong></td><td>Operacionales: monitoring, logging, auth.</td></tr>
+    <tr><td><strong>Orchestration engine / ESB</strong></td><td>El corazón: stitchea business con enterprise services, coordina transacciones, transforma mensajes. Se vuelve un cuello de botella burocrático (Conway).</td></tr>
+  </table>
+
+  <div class="key-concept">
+    <strong>Por qué &ldquo;maximizar reuse&rdquo; fue una trampa:</strong> el reuse se implementa vía <em>coupling</em>. Consolidar el <code>Customer</code> de 6 divisiones en un servicio canónico único hace que un cambio se propague a todos (ripple), exigiendo deploys coordinados y testing holístico. Peor: el Customer canónico debe incluir <em>todos</em> los detalles de todas las divisiones (el driver&rsquo;s license de auto-insurance carga complejidad sobre disability-insurance que no lo necesita). De estas experiencias nace la insistencia de DDD en <em>evitar el reuse holístico</em> y usar bounded contexts. Además, un cambio de dominio (&ldquo;agregar un address line a CatalogCheckout&rdquo;) tocaba decenas de servicios en varias capas: el dominio quedaba &ldquo;molido a polvo&rdquo; por el technical partitioning extremo. SOA es quantum 1 (DB única + orquestador central) &mdash; encuentra las desventajas de monolítico <em>y</em> distribuido a la vez.
+  </div>
+
+  <div class="warning">
+    <strong>Accidental SOA:</strong> el ESB gradualmente encapsula toda la arquitectura sin que nadie lo decidiera. Se evita manteniendo fronteras razonables de orquestación. Hoy los ESBs siguen siendo útiles como <em>integration architecture</em> (integrar legacy con sistemas modernos), gobernados con fitness functions (ej. que solo se lea del ERP y se escriba al Accounting).
+  </div>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Proponer microservices para todo cuando service-based (con ACID y bajo costo) resuelve el problema.</li>
+      <li>Poner todos los entity objects en una única shared library (antipatrón que acopla todos los servicios).</li>
+      <li>Defender &ldquo;maximizar reuse&rdquo; sin ver que reuse = coupling = fragilidad + entidades canónicas hinchadas.</li>
+      <li>Confundir los tres &ldquo;services&rdquo;: SOA, service-based y microservices son cosas distintas (semantic diffusion del término).</li>
+      <li>Construir toda una arquitectura alrededor de un ESB (bad idea) en vez de usarlo puntualmente para integración.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> reconoce service-based como punto medio con ACID y sabe que no todo necesita ser microservices.</li>
+      <li><strong>Señal staff:</strong> explica el mecanismo por el que reuse&rarr;coupling&rarr;fragilidad hundió a la orchestration-driven SOA (entidad canónica hinchada + ripple de cambios), conecta eso con el nacimiento de los bounded contexts en DDD, usa service-based como stepping stone deliberado hacia microservices, y sabe rescatar el ESB como integration architecture gobernada por fitness functions sin caer en Accidental SOA.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. &ldquo;¿Cuándo elegís service-based en vez de microservices?&rdquo;</p>
+    <p>Cuando necesito distribución y modularidad por dominio pero no quiero pagar el costo y la complejidad de microservices, y sobre todo cuando el negocio exige transacciones ACID. Los domain services de service-based son coarse-grained, así que una operación como un checkout completo &mdash; place order, aplicar pago, actualizar inventario &mdash; ocurre dentro de un solo servicio con commit/rollback estándar. En microservices esa misma operación cruza servicios y necesita compensating updates y sagas (BASE). Con una DB monolítica compartida y hasta ~12 servicios, obtengo agility, testability y fault tolerance decentes a bajo costo. Y lo uso como stepping stone: primero descompongo en domain services, y solo rompo en microservices los dominios que realmente lo justifican por cambio frecuente o escala &mdash; en vez de convertir toda funcionalidad en microservicio por moda.</p>
+
+    <p class="q">2. &ldquo;La SOA orquestada prometía reuse máximo. ¿Por qué terminó siendo un desastre?&rdquo;</p>
+    <p>Porque el reuse se implementa vía coupling, y llevado al extremo el coupling te mata. Consolidar el Customer de seis divisiones en un servicio canónico único hace que cualquier cambio se propague a todas &mdash; ripple effect, deploys coordinados, testing holístico &mdash; y obliga a la entidad canónica a cargar los detalles de todas las divisiones, así el driver&rsquo;s license de auto-insurance hincha de complejidad a disability-insurance que no lo necesita. Además, con technical partitioning extremo un cambio de dominio simple tocaba decenas de servicios en varias capas: el dominio quedaba molido a polvo. Y con DB única más orquestador central, la SOA es quantum 1 &mdash; junta las desventajas de monolítico y distribuido. De estas cicatrices sale la insistencia de DDD en bounded contexts y en preferir duplicación sobre reuse holístico.</p>
+
+    <p class="q">3. &ldquo;¿Cómo manejás los entity objects compartidos en service-based sin acoplar todo?&rdquo;</p>
+    <p>El antipatrón es meter todos los entity objects en una única shared library: cualquier cambio de una tabla obliga a cambiar la library y redeployar <em>todos</em> los servicios, accedan o no a esa tabla. La mitigación es particionar lógicamente la base de datos por dominio &mdash; common, customer, invoicing, order, tracking &mdash; y crear una shared library por partición, de modo que un cambio en Invoicing solo impacte a los servicios que usan esa library. Para las tablas realmente comunes, bloqueo los common entity objects en el control de versiones y dejo que solo el equipo de datos las cambie, para forzar la coordinación consciente. Y como principio general en service-based, prefiero compartir datos antes que hacer llamadas interservicio: si veo mucha comunicación entre domain services, es señal de que particioné mal los dominios.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: fundamentals-of-software-architecture/chapters/17-14-service-based-architecture-style.md &bull; fundamentals-of-software-architecture/chapters/20-17-orchestration-driven-service-oriented-architecture.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 37 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l37">Lección 37: Microservices: granularidad y boundaries</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Dimensionar servicios usando profundidad de interfaz y complejidad local/global, criticando la sobre-descomposición. &ldquo;<em>Micro</em> es un label, no una descripción&rdquo; (Fowler): no manda hacer los servicios más chicos posibles.</p>
+  </div>
+
+  <h3>La filosofía: bounded context y share nothing</h3>
+  <p>Microservices lleva el domain partitioning al extremo, encarnando físicamente el <em>bounded context</em> de DDD: cada servicio incluye código, schema y <strong>su propia base de datos</strong>. Como el objetivo primario es el desacoplamiento, favorece <strong>duplicación sobre reuse</strong> (&ldquo;share nothing&rdquo;): duplicar la clase <code>Address</code> en cada servicio en vez de compartirla, porque el reuse se logra vía coupling.</p>
+
+  <h3>Modularity ≠ granularity</h3>
+  <div class="key-concept">
+    <strong>Modularity</strong> = romper el sistema en partes. <strong>Granularity</strong> = el <em>tamaño</em> de esas partes. La mayoría de los problemas de sistemas distribuidos son de granularidad, no de modularidad. La granularidad no se mide por líneas ni clases, sino por lo que el servicio <em>hace</em>. Métricas objetivas (imperfectas): número de <em>statements</em> y número de <em>public entrypoints</em>.
+  </div>
+
+  <h3>Deep vs shallow modules (Ousterhout / Khononov)</h3>
+  <div class="key-concept">
+    Un servicio es un rectángulo: el <em>borde superior</em> = complejidad de su interfaz pública (función); el <em>área</em> = su lógica. <strong>Módulos efectivos son <em>deep</em>: interfaz pública simple que encapsula lógica compleja.</strong> Shallow = la interfaz expone casi tanta complejidad como la que encapsula &mdash; agrega complejidad accidental. Un microservice es &ldquo;un servicio con una micro-<em>public interface</em>&rdquo; (micro front door), no un servicio con pocas líneas.
+  </div>
+
+  <h4>Local vs global complexity</h4>
+  <p>La descomposición ingenua (una interfaz pública &rarr; un método por servicio) minimiza la complejidad <em>local</em> pero dispara la <em>global</em>: los servicios necesitan enormes &ldquo;staff only&rdquo; entrances (métodos de integración) y el sistema se vuelve un <strong>distributed big ball of mud</strong>. El óptimo global balancea ambas. Curva granularidad/costo-de-cambio: descomponer baja el costo hasta el umbral de microservices; pasarlo lo vuelve a subir (servicios shallow + integración).</p>
+
+  <h4>Qué frontera de DDD usar</h4>
+  <table>
+    <tr><th>Frontera DDD</th><th>Como boundary de microservice</th></tr>
+    <tr><td><strong>Bounded context</strong></td><td>El <em>monolito válido más grande</em>. Todo microservice es un bounded context, pero no todo bounded context es un microservice.</td></tr>
+    <tr><td><strong>Aggregate</strong></td><td>La frontera <em>más angosta</em> posible. Alinear servicios a aggregates casi siempre sube la complejidad global (servicios shallow).</td></tr>
+    <tr><td><strong>Subdomain</strong></td><td><span class="good">La heurística balanceada y segura</span>: casos de uso coherentes con modelo y datos compartidos. Naturalmente deep.</td></tr>
+  </table>
+  <p>Zona segura: entre bounded context (más ancho) y microservice (más angosto). Más ancho &rarr; big ball of mud; más angosto &rarr; distributed big ball of mud. Open-host service (published language) y anticorruption layer hacen los servicios más <em>deep</em> comprimiendo la interfaz pública.</p>
+
+  <h3>Granularity disintegrators e integrators (Hard Parts cap. 7)</h3>
+  <div class="key-concept">
+    El secreto de la granularidad correcta es el <strong>equilibrio</strong> entre fuerzas que empujan a <em>romper</em> (disintegrators) y fuerzas que empujan a <em>juntar</em> (integrators). El error común es enfocarse solo en disintegrators.
+  </div>
+  <table>
+    <tr><th>Disintegrators (romper) &rarr;</th><th>&larr; Integrators (juntar)</th></tr>
+    <tr><td><strong>Service scope/function</strong> (cohesión débil)</td><td><strong>Database transactions</strong> (se necesita ACID)</td></tr>
+    <tr><td><strong>Code volatility</strong> (una parte cambia mucho más)</td><td><strong>Workflow/choreography</strong> (demasiada comunicación interservicio)</td></tr>
+    <tr><td><strong>Scalability/throughput</strong> (partes escalan distinto)</td><td><strong>Shared code</strong> (mucho código de dominio compartido)</td></tr>
+    <tr><td><strong>Fault tolerance</strong> (una parte crashea)</td><td><strong>Data relationships</strong> (tablas fuertemente relacionadas)</td></tr>
+    <tr><td><strong>Security</strong> (unas partes más sensibles)</td><td>&nbsp;</td></tr>
+    <tr><td><strong>Extensibility</strong> (crece agregando contextos)</td><td>&nbsp;</td></tr>
+  </table>
+  <p>Ejemplo canónico &mdash; Notification Service (SMS/email/postal): la cohesión sola no justifica romperlo (los tres notifican). Pero si el postal cambia semanal y SMS/email cada 6 meses (code volatility), separás en Electronic (SMS+email) y Postal. Si SMS hace 220.000/min y postal 1/min (scalability), en tres. Regla de nombres: si al romper la funcionalidad &ldquo;sobrante&rdquo; no se puede nombrar con cohesión (&ldquo;Non-Email Service&rdquo;), rompé de otra forma.</p>
+
+  <h3>El Kitty Problem (Clean Architecture cap. 27)</h3>
+  <div class="warning">
+    Martin: las fronteras arquitectónicas <strong>no caen entre servicios, sino a través de ellos</strong>, dividiéndolos en componentes. En el taxi-aggregator, agregar &ldquo;kitten delivery&rdquo; obliga a cambiar <em>todos</em> los servicios &mdash; están acoplados por datos y comportamiento (falacias del decoupling y del desarrollo independiente). La solución OO: componentes polimórficos (Template Method / Strategy) que siguen la Dependency Rule, donde agregar Kittens es un nuevo JAR. Los servicios pueden diseñarse con arquitectura de componentes interna &mdash; &ldquo;services do not need to be little monoliths&rdquo;. Evitá el <strong>Entity Trap</strong> (modelar servicios como entidades de DB) y los <strong>Grains of Sand</strong> (servicios demasiado finos).
+  </div>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Tomar &ldquo;micro&rdquo; literalmente y hacer servicios de un método. Sube la complejidad global &rarr; distributed big ball of mud.</li>
+      <li>Alinear servicios a aggregates o entidades (Entity Trap, Grains of Sand).</li>
+      <li>Enfocarse solo en disintegrators e ignorar integrators (transacciones, workflow, shared code, data relationships).</li>
+      <li>Necesitar transacciones que cruzan servicios: es señal de granularidad demasiado fina &mdash; se arregla la granularidad, no se agregan sagas por todos lados.</li>
+      <li>Compartir una DB monolítica entre 60 microservicios: rompe el bounded context físico y colapsa el quantum.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> distingue modularity de granularity; alinea servicios a subdominios; usa Database-per-Service.</li>
+      <li><strong>Señal staff:</strong> razona la granularidad con deep-vs-shallow modules y complejidad local/global; balancea disintegrators contra integrators formulando trade-off statements para el product owner (ACID vs security, extensibilidad vs responsiveness); ubica la zona segura entre bounded context y microservice; y cita el Kitty Problem para mostrar que las fronteras corren <em>a través</em> de los servicios, no entre ellos.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. &ldquo;Un tech lead insiste en que Notification debe ser 3 servicios &lsquo;porque micro es chico&rsquo;. ¿Cómo lo resolvés?&rdquo;</p>
+    <p>Sacando la opinión y usando disintegrators e integrators objetivos. Por scope/cohesión, notificar por SMS, email o carta es una sola responsabilidad, así que la funcionalidad sola no justifica romperlo. Pero traigo datos: si mido code volatility y el postal cambia semanal mientras SMS/email cambian cada seis meses, separo Postal del resto para aislar el cambio y reducir testing y riesgo de deploy. Si mido scalability y SMS hace 220.000/min contra 1/min del postal, los separo para que escalen independiente. Aplico también la regla de nombres: si al romper me queda un &ldquo;Non-Email Service&rdquo; que no puedo nombrar con cohesión, rompí mal. &ldquo;Micro&rdquo; es un label, no una orden de minimizar &mdash; el objetivo es equilibrio, no servicios diminutos.</p>
+
+    <p class="q">2. &ldquo;¿Qué son deep vs shallow modules y por qué importan para microservices?&rdquo;</p>
+    <p>Es la heurística de Ousterhout que Khononov aplica a microservices: visualizo el servicio como un rectángulo donde el borde superior es la complejidad de su interfaz pública y el área es su lógica. Un módulo deep tiene interfaz simple encapsulando lógica compleja; uno shallow expone casi tanta complejidad como la que encapsula, agregando complejidad accidental. Un microservice bien definido es &ldquo;un servicio con una micro-front-door&rdquo; &mdash; interfaz chica &mdash; no un servicio con pocas líneas. Importa porque la descomposición ingenua de un método por servicio minimiza la complejidad local pero dispara la global: los servicios necesitan enormes entradas de integración y el sistema se vuelve un distributed big ball of mud. Por eso alineo servicios a subdominios, que son naturalmente deep, en vez de a aggregates o entidades.</p>
+
+    <p class="q">3. &ldquo;¿Bounded context o aggregate para definir el boundary de un microservice?&rdquo;</p>
+    <p>Ninguno de los dos extremos como default: el subdominio. Todo microservice es un bounded context, pero no todo bounded context es un microservice &mdash; el bounded context marca el monolito válido <em>más grande</em>, y el aggregate la frontera <em>más angosta</em>. Alinear a aggregates casi siempre produce servicios shallow y sube la complejidad global. La zona segura está entre ambos: más ancho que el bounded context lleva a big ball of mud, más angosto que el microservice a distributed big ball of mud. El subdominio cae en el medio &mdash; casos de uso coherentes con el mismo modelo y datos relacionados, naturalmente deep. Y si un boundary me obliga a cruzar transacciones entre servicios, eso es señal de que lo hice demasiado fino: arreglo la granularidad en vez de tapar el problema con sagas.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: fundamentals-of-software-architecture/chapters/21-18-microservices-architecture.md &bull; software-architecture-the-hard-parts/chapters/09-7-service-granularity.md &bull; learning-domain-driven-design/chapters/21-14-microservices.md &bull; clean-architecture-a-craftsman-s-guide-to-software-structure/chapters/41-chapter-27-services-great-and-small.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 38 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l38">Lección 38: Microservices infra: API gateway, sidecar y service mesh</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Separar el acoplamiento de <em>dominio</em> del <em>operacional</em> con sidecar/service mesh, y ubicar correctamente el API gateway. En microservices se duplica el dominio (share nothing) pero se <em>reusa</em> lo operacional &mdash; son ejes ortogonales.</p>
+  </div>
+
+  <h3>API Gateway: routing y cross-cutting, sin lógica de negocio</h3>
+  <div class="key-concept">
+    El API layer (gateway) va entre los consumidores (UIs u otros sistemas) y los microservicios. Puede ser un reverse-proxy simple o un gateway con cross-cutting concerns (security, monitoring, logging, naming/service discovery). <strong>Regla dura: solo request routing y cross-cutting concerns; NUNCA lógica de negocio.</strong> Usarlo como mediador/orquestador viola la filosofía domain-partitioned de microservices &mdash; toda la lógica interesante vive dentro de un bounded context.
+  </div>
+
+  <h3>El problema del reuse operacional</h3>
+  <p>Microservices prefiere duplicación a coupling para el <em>dominio</em>. Pero capacidades como monitoring, logging, auth y circuit breakers <em>sí</em> se benefician del alto coupling y la consistencia. Si cada equipo implementa su propio monitoring: ¿cómo asegura Ops que todos lo hicieron? ¿cómo se coordina un upgrade global de la herramienta?</p>
+
+  <h3>Sidecar pattern y service mesh</h3>
+  <div class="key-concept">
+    El <strong>Sidecar</strong> (metáfora del sidecar de moto) mete las capacidades operacionales comunes en un componente separado que acompaña a cada servicio, propiedad de un <em>shared infrastructure team</em>. Cuando cada servicio incluye el sidecar, sus conexiones forman una <strong>service mesh</strong>: un <em>service plane</em> (ej. <strong>Istio</strong>) los conecta con interfaz consistente. La mesh es una consola para controlar globalmente monitoring, logging, scale y demás concerns operacionales. Se gobierna con fitness functions que verifican que todo servicio incluya el sidecar.
+  </div>
+
+  <p>El sidecar se basa en la <strong>Hexagonal architecture</strong> de Cockburn: separa la lógica de dominio del acoplamiento técnico. La diferencia con hexagonal puro: los datos y la transaccionalidad van <em>dentro</em> del interior (insight de DDD), no como &ldquo;otro adapter&rdquo;.</p>
+
+  <h3>Orthogonal coupling</h3>
+  <div class="key-concept">
+    En matemática dos líneas son ortogonales si se cruzan en ángulo recto (independencia). En arquitectura, dos partes están <strong>orthogonally coupled</strong> cuando tienen propósitos distintos que igual deben intersectarse. El monitoring es ortogonal al catalog checkout: necesario pero independiente del dominio. El sidecar es un <em>orthogonal reuse pattern</em>: reusa una capacidad (operacional) que corta a través de las costuras de dominio de la arquitectura, aislándola en una capa cross-cutting consistente. Equivale al <em>Decorator</em> del GoF a nivel arquitectónico.
+  </div>
+
+  <h3>Patrones de reuse de código (Hard Parts cap. 8)</h3>
+  <table>
+    <tr><th>Técnica</th><th>Cuándo</th><th>Trade-offs clave</th></tr>
+    <tr><td><strong>Code replication</strong></td><td>Código estático one-off (annotations, utils que no cambian)</td><td>Preserva bounded context; muy difícil aplicar cambios/fixes</td></tr>
+    <tr><td><strong>Shared library</strong></td><td>Entornos homogéneos, cambio bajo/moderado</td><td>Versionable (agility, compile-time); dependency management difícil</td></tr>
+    <tr><td><strong>Shared service</strong></td><td>Entornos poliglota, cambio frecuente</td><td>Cambios en runtime (riesgo); +latencia, +fault-tolerance issues, debe escalar con sus clientes</td></tr>
+    <tr><td><strong>Sidecar / service mesh</strong></td><td>Coupling <em>operacional</em> cross-cutting</td><td>Consistencia; un sidecar por plataforma, puede crecer</td></tr>
+  </table>
+
+  <div class="key-concept">
+    <strong>Reuse = abstracción + rate of change lento.</strong> Reusamos OS y frameworks open-source porque tienen cadencia de cambio bien entendida. Capacidades de dominio internas o frameworks que cambian rápido son <em>pésimos</em> targets de coupling. Regla de shared library: preferí libraries fine-grained (mejor change control) sobre una <code>SharedStuff.jar</code> coarse-grained; versioná siempre; evitá la versión <code>LATEST</code>. Nunca metas clases de dominio (<code>Address</code>, <code>Customer</code>) en el sidecar &mdash; solo operational coupling.
+  </div>
+
+  <h3>Frontends: monolítico vs micro-frontends</h3>
+  <p>Dos estilos: <strong>monolithic frontend</strong> (una UI única que llama al API layer) y <strong>micro-frontends</strong> (componentes de UI emitidos por cada servicio, con isolation UI+backend por servicio). Los micro-frontends permiten que cada servicio+componente forme su propio quantum con características distintas; una UI monolítica acoplada colapsa el quantum a 1 (ver Lección 32).</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Poner lógica de negocio u orquestación en el API gateway. Solo routing + cross-cutting.</li>
+      <li>Meter una clase de dominio (Customer, Address) en el sidecar &mdash; eso re-introduce el coupling que microservices evita. El sidecar es <em>solo</em> operacional.</li>
+      <li>Usar la versión <code>LATEST</code> de una shared library: rompe hot-fixes de emergencia.</li>
+      <li>Elegir shared service para algo que cambia poco: pagás latencia, fault-tolerance y scaling sin necesidad. Una shared library alcanza.</li>
+      <li>Coarse-grained <code>SharedStuff.jar</code>: cualquier cambio redeploya todo.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> ubica el gateway solo para routing/cross-cutting; conoce sidecar y service mesh (Istio) para concerns operacionales.</li>
+      <li><strong>Señal staff:</strong> articula el orthogonal coupling (dominio se duplica, operacional se reusa) y por qué el sidecar es la implementación moderna de hexagonal; razona la elección entre replication/shared-library/shared-service/sidecar por rate-of-change y homogeneidad; y sabe que la regla &ldquo;reuse = abstracción + cambio lento&rdquo; distingue el buen reuse (OS, frameworks) del malo (dominio interno).</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. &ldquo;¿Dónde ponés autenticación, logging y monitoring en una arquitectura de microservicios?&rdquo;</p>
+    <p>Distingo dos cosas. El routing y algunos cross-cutting concerns de borde (security perimetral, service discovery) van en el API gateway &mdash; pero jamás lógica de negocio, o violo el domain partitioning. El logging, monitoring, circuit breakers y auth por servicio los pongo en un sidecar que acompaña a cada microservicio, propiedad de un shared infrastructure team; los sidecars conectados forman una service mesh (ej. Istio) que me da una consola para controlar estos concerns globalmente y hacer upgrades coordinados. La clave es que esto es <em>operational coupling</em>, ortogonal al dominio: en microservices duplico el dominio (share nothing) pero reuso lo operacional, y el sidecar es exactamente el patrón que aísla ese reuse cross-cutting sin acoplar los dominios.</p>
+
+    <p class="q">2. &ldquo;Un equipo quiere poner la clase Customer en el sidecar para no duplicarla. ¿Está bien?&rdquo;</p>
+    <p>No. El sidecar es para <em>operational coupling</em> &mdash; logging, monitoring, service discovery, auth &mdash; no para coupling de dominio. Poner Customer o Address ahí re-introduce exactamente el acoplamiento que microservices intenta evitar: si un equipo cambia esa clase, todos los servicios deben coordinar el cambio, que es la definición de coupling. En microservices se prefiere duplicar la clase de dominio y comunicarse por contratos loosely coupled (JSON name-value). Además el sidecar no debe volverse la parte más grande de la arquitectura. Si de verdad hay un utility técnico compartido &mdash; digamos un JSONtoXML &mdash; la decisión de meterlo en el sidecar es un trade-off de arquitecto: cuántos equipos lo usan versus cuánto overhead agrega a cada servicio; si menos de la mitad lo usa, no vale la pena.</p>
+
+    <p class="q">3. &ldquo;¿Shared library o shared service para código común?&rdquo;</p>
+    <p>Depende del rate of change y de la homogeneidad del entorno. Shared library es compile-time: versionable (agility), sin impacto en performance/scale/fault-tolerance, y el riesgo de romper otros servicios es bajo por el versionado &mdash; ideal para entornos homogéneos con cambio bajo o moderado. Shared service es runtime: bueno para entornos poliglota y código que cambia muy seguido, pero pagás latencia de red y seguridad en cada llamada, el servicio debe escalar con sus clientes, introduce un punto de falla, y un cambio &ldquo;simple&rdquo; puede tumbar todo en runtime porque el versionado por endpoint es mucho más complejo. Como principio general, reuse = abstracción + rate of change lento: reuso OS y frameworks porque su cadencia está bien entendida; el código de dominio interno que cambia rápido es un pésimo target de coupling. Y siempre libraries fine-grained versionadas, nunca un SharedStuff.jar ni la versión LATEST.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: fundamentals-of-software-architecture/chapters/21-18-microservices-architecture.md &bull; software-architecture-the-hard-parts/chapters/11-8-reuse-patterns.md &bull; fundamentals-of-software-architecture/chapters/23-20-architectural-patterns.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 39 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l39">Lección 39: CQRS</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Aplicar CQRS (Command-Query Responsibility Segregation) separando escritura de lectura, y evaluar los trade-offs de proyección síncrona vs asíncrona. CQRS no viola el bounded context: son proyecciones distintas de un mismo modelo.</p>
+  </div>
+
+  <h3>Command execution model vs read models</h3>
+  <div class="key-concept">
+    CQRS segrega las responsabilidades del modelo de datos en dos tipos. El <strong>command execution model</strong> ejecuta operaciones que modifican estado: implementa la lógica de negocio, valida reglas, enforza invariantes. Es el <em>único modelo fuertemente consistente</em> &mdash; la fuente de verdad, con soporte de optimistic concurrency. Los <strong>read models (projections)</strong> son proyecciones precacheadas, read-only, en cualquier storage (DB durable, flat file, in-memory cache). Se pueden borrar y regenerar desde cero, y agregar nuevos en el futuro.
+  </div>
+
+  <h3>Por qué CQRS: polyglot modeling</h3>
+  <ul>
+    <li><strong>OLTP vs OLAP:</strong> transaccional y analítico requieren representaciones distintas.</li>
+    <li><strong>Polyglot persistence:</strong> &ldquo;no hay base de datos perfecta&rdquo; (Greg Young). Un sistema puede usar document store operacional + column store analítico + search index &mdash; un read model por necesidad.</li>
+    <li><strong>Event sourcing:</strong> CQRS nació para resolver las queries limitadas de un modelo event-sourced (solo se puede consultar un aggregate por vez); las proyecciones lo materializan en DBs consultables. Pero CQRS es útil <em>sin</em> event sourcing.</li>
+  </ul>
+
+  <h3>Proyección síncrona vs asíncrona</h3>
+  <table>
+    <tr><th>&nbsp;</th><th>Síncrona (catch-up subscription)</th><th>Asíncrona (message bus)</th></tr>
+    <tr><td>Mecanismo</td><td>El projection engine consulta la OLTP por registros agregados/actualizados después del último <em>checkpoint</em>, regenera el read model y guarda el checkpoint</td><td>El command model publica los cambios commiteados a un message bus; los projection engines se suscriben</td></tr>
+    <tr><td>Agregar/regenerar proyecciones</td><td>Trivial: reseteo el checkpoint a 0 y reconstruyo desde cero</td><td>Más difícil</td></tr>
+    <tr><td>Escala/performance</td><td>Menor</td><td>Mayor</td></tr>
+    <tr><td>Riesgo</td><td>Bajo (consistencia previsible)</td><td>Mensajes fuera de orden o duplicados &rarr; datos inconsistentes</td></tr>
+  </table>
+  <div class="key-concept">
+    <strong>Recomendación del libro:</strong> implementá <em>siempre</em> la proyección síncrona y, <em>opcionalmente</em>, una asíncrona <em>encima</em> de ella. El checkpoint (ej. columna <code>rowversion</code> de SQL Server, o un contador incremental custom) debe garantizar resultados consistentes: si el último registro tenía checkpoint 10, la próxima ejecución no debe traer valores menores a 10 o se saltearían registros.
+  </div>
+
+  <h3>Los comandos SÍ pueden devolver datos</h3>
+  <div class="warning">
+    Concepción errónea común: &ldquo;un comando nunca devuelve datos, siempre hay que leer del read model&rdquo;. <strong>Falso.</strong> Un comando debe informar al caller si tuvo éxito o falló (y por qué &mdash; validación o técnico), y en muchos casos <em>debe</em> devolver datos (ej. para reflejar la modificación en la UI). La única restricción: los datos devueltos deben originarse del <em>command execution model</em> fuertemente consistente, no de las proyecciones eventualmente consistentes. Devolver siempre nada y forzar un round-trip al read model produce complejidad accidental y mala UX.
+  </div>
+
+  <h3>Scope y bounded context</h3>
+  <div class="key-concept">
+    CQRS (como layered y ports &amp; adapters) <strong>no es un principio organizativo systemwide ni de todo un bounded context</strong>. Un bounded context puede abarcar múltiples subdominios (core/supporting/generic), cada uno con su propio patrón. Forzar una arquitectura única en todo el bounded context genera complejidad accidental. <strong>CQRS no viola el bounded context</strong>: mantiene distintas <em>proyecciones</em> de un mismo modelo dentro de la misma frontera &mdash; sigue trabajando con un solo modelo de negocio, solo lo representa de varias formas. La versión de <em>Fundamentals</em> lo describe como partir la interacción monolítica con la DB en dos data stores (escritura sincronizada async a la de lectura), aislando características arquitectónicas por tipo de dato.
+  </div>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Decir que un comando nunca devuelve datos. Puede y a menudo debe &mdash; siempre del modelo fuertemente consistente.</li>
+      <li>Usar solo proyección asíncrona &ldquo;porque escala&rdquo;: es más propensa a inconsistencias (orden/duplicados). Implementá síncrona primero.</li>
+      <li>Creer que CQRS exige event sourcing. Es útil sin él.</li>
+      <li>Afirmar que CQRS viola el bounded context. Son proyecciones del mismo modelo dentro de la misma frontera.</li>
+      <li>Aplicar CQRS a todo un bounded context como principio único &mdash; es táctico, por subdominio.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> separa command model (consistente, fuente de verdad) de read models (proyecciones read-only), y habilita polyglot persistence por read model.</li>
+      <li><strong>Señal staff:</strong> razona el trade-off proyección síncrona (catch-up + checkpoint, regenerable, previsible) vs asíncrona (escala pero riesgo de inconsistencia) y recomienda síncrona primero; corrige el mito de que los comandos no devuelven datos; y ubica CQRS como patrón táctico por subdominio que no viola el bounded context, conectándolo con event sourcing y data mesh.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. &ldquo;¿Cuándo aplicás CQRS y qué te compra?&rdquo;</p>
+    <p>Cuando necesito trabajar con los mismos datos en múltiples modelos, potencialmente en distintos tipos de base de datos. Segrego un command execution model &mdash; fuertemente consistente, fuente de verdad, donde vive la lógica de negocio y los invariantes &mdash; de uno o más read models que son proyecciones precacheadas read-only. Eso me compra polyglot persistence: puedo usar una relacional para el command model, un search index para full-text y flat files prerenderizados para lecturas rápidas, todos sincronizados de forma confiable. Es obligatorio con event-sourced domain models (que solo permiten consultar un aggregate por vez, y las proyecciones lo materializan en algo consultable), pero es útil también sin event sourcing, siempre que necesite múltiples representaciones de los mismos datos.</p>
+
+    <p class="q">2. &ldquo;¿Proyección síncrona o asíncrona?&rdquo;</p>
+    <p>Implemento siempre la síncrona y, opcionalmente, una asíncrona encima. La síncrona usa una catch-up subscription: el projection engine consulta la OLTP por lo agregado o modificado después del último checkpoint, regenera el read model y guarda el nuevo checkpoint. Su gran ventaja es que agregar una proyección nueva o regenerar una existente es trivial &mdash; reseteo el checkpoint a 0 y reconstruyo desde cero &mdash; y es previsible. La asíncrona publica los cambios commiteados a un message bus y los projection engines se suscriben; escala mejor pero es más propensa a las patologías de distribuido: mensajes fuera de orden o duplicados que proyectan datos inconsistentes, y es más difícil regenerar. El único cuidado con la síncrona es que el checkpoint garantice consistencia: si el último registro fue checkpoint 10, la próxima corrida no debe traer valores menores o me saltearía registros.</p>
+
+    <p class="q">3. &ldquo;Escuché que en CQRS un comando nunca devuelve datos y que viola el bounded context. ¿Es así?&rdquo;</p>
+    <p>Las dos afirmaciones son mitos. Un comando debe decirle al caller si tuvo éxito o falló y por qué, y en muchos casos <em>debe</em> devolver datos &mdash; por ejemplo para que la UI refleje la modificación sin un round-trip extra. La única regla es que esos datos vengan del command execution model fuertemente consistente, no de las proyecciones que son eventualmente consistentes. Forzar que el comando no devuelva nada genera complejidad accidental y mala UX. Y no viola el bounded context: CQRS mantiene múltiples <em>proyecciones</em> del mismo modelo dentro de la misma frontera &mdash; sigo trabajando con un único modelo de negocio, solo lo represento de varias formas. Es un patrón táctico, aplicable por subdominio, no un principio systemwide.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: learning-domain-driven-design/chapters/13-8-architectural-patterns.md &bull; learning-domain-driven-design/chapters/23-16-data-mesh.md &bull; fundamentals-of-software-architecture/chapters/23-20-architectural-patterns.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 40 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l40">Lección 40: Framework, DB y Web como detalle; screaming architecture</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Tratar la base de datos, la web y los frameworks como <em>detalles</em> detrás de límites, para preservar y testear la política de negocio. La arquitectura debe &ldquo;gritar&rdquo; el dominio, no el framework.</p>
+  </div>
+
+  <h3>La base de datos es un detalle (cap. 30)</h3>
+  <div class="key-concept">
+    <strong>El <em>data model</em> es arquitectónicamente significativo; la <em>database</em> no.</strong> La estructura que le das a los datos importa muchísimo; pero la base de datos es una <em>utility</em> &mdash; un mecanismo para mover bits entre disco y RAM. Martin: &ldquo;la relación de la DB con la arquitectura es como la de un picaporte con la arquitectura de tu casa&rdquo;. El conocimiento de la estructura tabular debe quedar restringido a las utility functions de los anillos exteriores. Pasar rows/tables como objetos por todo el sistema es un <em>error arquitectónico</em> que acopla use cases y business rules a la estructura relacional.
+  </div>
+  <p>¿Por qué dominan las DBs? Por los discos: son <em>lentos</em> (milisegundos = un millón de ciclos de CPU), y necesitás índices, caches y query schemes. Pero cuando leés datos, los cargás a RAM y los reorganizás en listas, árboles, hashtables &mdash; no los dejás como filas. La anécdota del RDBMS que el cliente exigía &ldquo;porque estaba en su checklist&rdquo; sin razón de ingeniería: Martin tenía razón en ingeniería, pero perdió porque era una necesidad de <em>marketing</em>. Lección: bolteá el RDBMS al costado con un canal de acceso angosto, no en el core.</p>
+
+  <h3>La web es un detalle (cap. 31)</h3>
+  <div class="key-concept">
+    <strong>La web es una GUI; la GUI es un detalle; luego la web es un detalle &mdash; un IO device.</strong> El <em>endless pendulum</em>: la industria oscila desde los 60 entre centralizar el cómputo (mainframes, server farms, Node) y distribuirlo (dumb terminals, applets, Ajax, SPAs). La web no cambió nada fundamental. Debés desacoplar las business rules de la UI, porque nunca sabés qué hará el próximo &ldquo;marketing genius&rdquo; (la empresa Q que hizo su app de finanzas parecer un browser y luego lo revirtió). Cada use case se puede describir por input data, procesamiento y output data, operando la UI como un IO device de forma device-independent.
+  </div>
+
+  <h3>Los frameworks son detalles (cap. 32)</h3>
+  <div class="key-concept">
+    La relación con el framework es <strong>asimétrica</strong>: vos hacés un compromiso enorme, el autor ninguno. El autor escribió el framework para <em>sus</em> problemas, no los tuyos, y te pide acoplarte lo más fuerte posible (heredar de sus base classes, importar sus facilities en tus business objects). <strong>&ldquo;Don&rsquo;t marry the framework.&rdquo;</strong> Usalo, pero mantenelo a distancia como detalle en un anillo exterior. Si te pide derivar tus business objects de su base class, decí no: derivá <em>proxies</em> y mantenélos como plug-ins de tus business rules. Ejemplo: usá Spring para inyectar en el <code>Main</code> component (el más sucio y de bajo nivel), no <code>@Autowired</code> por todos tus business objects.
+  </div>
+  <p>Riesgos de casarte: el framework viola la Dependency Rule (quiere estar en el círculo interior con tus Entities); tu producto puede superar al framework; el framework puede evolucionar en una dirección que no te sirve; o aparece uno mejor. Algunos frameworks <em>debés</em> casarte (STL en C++, la standard library de Java), pero debe ser una <strong>decisión</strong> consciente.</p>
+
+  <h3>Screaming architecture (cap. 21)</h3>
+  <div class="key-concept">
+    Como el plano de una casa grita &ldquo;CASA&rdquo; y el de una biblioteca grita &ldquo;BIBLIOTECA&rdquo;, tu arquitectura debe gritar el <em>use case</em> del sistema (&ldquo;Health Care System&rdquo;, &ldquo;Inventory Management&rdquo;), no el framework (&ldquo;Rails&rdquo;, &ldquo;Spring&rdquo;). Jacobson: las arquitecturas son estructuras que <em>soportan los use cases</em>. Una buena arquitectura permite <strong>deferir y demorar</strong> decisiones sobre frameworks, DBs y web servers &mdash; son opciones a dejar abiertas.
+  </div>
+
+  <h3>Policy vs details y deferir decisiones</h3>
+  <p>La <strong>policy</strong> (reglas de negocio, use cases) es el corazón; los <strong>details</strong> (DB, web, framework) van detrás de límites en los anillos exteriores. Si mantuviste los frameworks a distancia y la arquitectura gira sobre use cases, podés <strong>testear todos los use cases sin frameworks</strong>: sin web server corriendo, sin DB conectada. Los Entity objects son plain old objects sin dependencias. Esto es plugin architecture (ejemplo FitNesse). Un dev nuevo debería mirar el repo y decir &ldquo;ah, esto es un sistema de salud&rdquo;, no &ldquo;¿dónde están las views y controllers?&rdquo; &mdash; y vos respondés &ldquo;esos son detalles que decidiremos después&rdquo;.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Confundir data model (significativo) con database (detalle). El schema lógico importa; el motor es intercambiable.</li>
+      <li>Diseñar &ldquo;alrededor&rdquo; del framework: heredar business objects de sus base classes, <code>@Autowired</code> por todos lados. Casarse con el framework.</li>
+      <li>Tratar la web como si dictara la arquitectura. Es un IO device; el pendulum oscila eternamente.</li>
+      <li>Pasar rows de DB o Entity objects a través de fronteras internas.</li>
+      <li>Que la arquitectura grite &ldquo;Rails/Spring&rdquo; en vez del dominio. Si no podés testear los use cases sin el framework, ya te casaste.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> mantiene business rules independientes de DB/web/framework y testea use cases sin infraestructura.</li>
+      <li><strong>Señal staff:</strong> distingue data model de database y explica por qué la presión por un RDBMS suele ser de marketing, no de ingeniería; usa proxies/plug-ins para no casarse con el framework; encuadra la web en el endless pendulum como IO device; y defiende deferir decisiones de infraestructura (policy vs details) para maximizar opciones y testabilidad &mdash; una arquitectura que grita el dominio.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. &ldquo;¿Por qué decís que la base de datos es un &lsquo;detalle&rsquo;? ¿No es central?&rdquo;</p>
+    <p>Distingo dos cosas que se confunden. El <em>data model</em> &mdash; la estructura lógica que le doy a los datos &mdash; es arquitectónicamente central. La <em>database</em> &mdash; Oracle, Postgres, el motor &mdash; es un detalle: una utility para mover bits entre disco y RAM. Martin lo compara con un picaporte respecto a la arquitectura de una casa. El indicio de que lo tratás bien es que el conocimiento de la estructura tabular quede confinado a las utility functions de los anillos exteriores, y que nunca pases rows como objetos por el sistema, porque eso acopla los use cases y las business rules a la estructura relacional. En la práctica leo los datos y los reorganizo en RAM como listas o árboles &mdash; ya no los uso en forma de tablas &mdash; lo que muestra que la DB es solo el bucket de persistencia, no la arquitectura.</p>
+
+    <p class="q">2. &ldquo;Vas a usar Spring. ¿Cómo evitás que el framework contamine tu arquitectura?&rdquo;</p>
+    <p>No me caso con él. La relación con un framework es asimétrica: yo hago un compromiso enorme y el autor ninguno &mdash; él lo escribió para sus problemas y me empuja a acoplarme fuerte, heredando de sus base classes e importando sus facilities en mis business objects, que es justo lo que quiero evitar. Lo mantengo como detalle en un anillo exterior. Con Spring concretamente: lo uso para inyectar dependencias en el <code>Main</code> component &mdash; el más sucio y de bajo nivel, donde está bien que conozca Spring &mdash; y no esparzo <code>@Autowired</code> por mis business objects. Si un framework me pide derivar mis entities de su base class, derivo proxies y los mantengo como plug-ins de mis business rules. Hay frameworks con los que sí hay que casarse, como la standard library de Java, pero eso debe ser una decisión consciente, no un default.</p>
+
+    <p class="q">3. &ldquo;¿Qué significa que una arquitectura &lsquo;grite&rsquo;? ¿Cómo lo verificás?&rdquo;</p>
+    <p>Que al mirar el top-level del repo, un dev nuevo diga &ldquo;esto es un sistema de salud&rdquo; y no &ldquo;esto es Rails&rdquo; o &ldquo;esto es Spring&rdquo;. La arquitectura debe gritar los use cases del dominio, no el framework, porque &mdash; como decía Jacobson &mdash; las arquitecturas son estructuras que soportan los use cases. La verifico con una prueba concreta: si mantuve los frameworks a distancia y la arquitectura gira sobre use cases, puedo testear todos los use cases <em>sin</em> el framework: sin web server corriendo, sin DB conectada, con Entities que son plain old objects sin dependencias. Si necesito levantar la web o la DB para correr mis tests de use case, ya me casé con la infraestructura y la arquitectura está gritando el framework en vez del dominio. El beneficio de fondo es poder deferir las decisiones de DB, web y framework &mdash; son detalles, opciones a dejar abiertas el mayor tiempo posible.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: clean-architecture-a-craftsman-s-guide-to-software-structure/chapters/45-chapter-30-the-database-is-a-detail.md &bull; clean-architecture-a-craftsman-s-guide-to-software-structure/chapters/46-chapter-31-the-web-is-a-detail.md &bull; clean-architecture-a-craftsman-s-guide-to-software-structure/chapters/47-chapter-32-frameworks-are-details.md &bull; clean-architecture-a-craftsman-s-guide-to-software-structure/chapters/35-chapter-21-screaming-architecture.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 41 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l41">Lección 41: Elegir un estilo de arquitectura</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Recorrer estructuradamente el meta-algoritmo de selección de estilo, demostrando pensamiento senior/staff. La respuesta siempre es &ldquo;it depends&rdquo;, pero el <em>proceso</em> para llegar a ella es lo que se evalúa.</p>
+  </div>
+
+  <h3>El proceso de decisión</h3>
+  <div class="key-concept">
+    Elegir un estilo es la culminación del análisis de trade-offs sobre características, dominio y metas estratégicas. El arquitecto diseña dos cosas: el <em>dominio</em> especificado y los <em>elementos estructurales</em> (características arquitectónicas). No decidas hasta tener suficiente conocimiento de: <strong>(1)</strong> el dominio, <strong>(2)</strong> las características arquitectónicas (el análisis del top-3), <strong>(3)</strong> la data architecture, <strong>(4)</strong> el destino físico/cloud, y <strong>(5)</strong> los factores organizacionales y de proceso (ej. sin madurez en prácticas ágiles, microservices sufrirá).
+  </div>
+
+  <h3>Los pasos concretos (usando el architecture quantum)</h3>
+  <pre><code>┌─────────────────────────────────────────────────────────┐
+│ 1. ¿UN set de características arquitectónicas alcanza,     │
+│    o distintas partes necesitan sets distintos?          │
+│         │                              │                  │
+│    UN SET → monolítico            VARIOS SETS → distribuido│
+│         │                              │                  │
+│ 2. (si distribuido) Determinar los quantum boundaries     │
+│    (granularidad de servicios)                           │
+│         │                              │                  │
+│ 3. Persistencia:                                          │
+│    monolítico → 1 DB relacional                          │
+│    distribuido → ¿1 DB (EDA) o Database-per-Service?     │
+│         │                                                 │
+│ 4. Comunicación entre quanta:                            │
+│    ¿síncrona o asíncrona?                                 │
+│    → DEFAULT SÍNCRONA, async solo cuando sea necesario   │
+└─────────────────────────────────────────────────────────┘</code></pre>
+
+  <div class="key-concept">
+    <strong>Regla clave: preferí comunicación síncrona por default; asíncrona cuando sea necesario.</strong> La síncrona presenta menos desafíos de diseño, implementación y debugging. La asíncrona da performance y scale, pero trae dolores de cabeza: sincronización de datos, deadlocks, race conditions, debugging. El output del proceso: una topología (con hibridaciones), ADRs sobre las partes de más esfuerzo, y fitness functions para proteger los principios y características operacionales.
+  </div>
+
+  <h3>Isomorphism: la forma del dominio matchea la del estilo</h3>
+  <p><em>Architecture isomorphism</em> es la &ldquo;forma&rdquo; genérica de la arquitectura. Algunos dominios matchean topológicamente:</p>
+  <ul>
+    <li><strong>Microkernel</strong> &rarr; sistemas que requieren customización (customizations como plug-ins).</li>
+    <li><strong>Space-based</strong> &rarr; genome analysis / muchas operaciones discretas (muchos procesadores discretos).</li>
+    <li>Dominios <em>altamente acoplados semánticamente</em> (aplicación de seguros con formularios multipágina dependientes) matchean mal con arquitecturas muy desacopladas como microservices; un <em>service-based</em> (acoplado a propósito) les queda mejor. Sistemas altamente escalables sufren con monolitos grandes.</li>
+  </ul>
+
+  <h3>Dos casos de estudio</h3>
+  <table>
+    <tr><th>&nbsp;</th><th>Silicon Sandwiches (monolito)</th><th>Going, Going, Gone (distribuido)</th></tr>
+    <tr><td>Análisis de características</td><td>Un solo quantum alcanza; app simple, presupuesto bajo</td><td>Distintas partes (auctioneer vs bidder) necesitan availability/scalability distintas</td></tr>
+    <tr><td>Estilo elegido</td><td>Modular monolith (o microkernel por la customizability, con BFF)</td><td>Microservices (mejor que EDA para variar características operacionales por servicio)</td></tr>
+    <tr><td>Comunicación</td><td>Síncrona (sin requisitos extremos de performance/elasticity)</td><td>Sync <em>y</em> async: colas como buffer donde Payment procesa cada 500ms y muchas subastas terminan a la vez</td></tr>
+    <tr><td>Resultado</td><td>1 quantum</td><td>5 quanta (Payment, Auctioneer, Bidder, Bidder Streams, Bid Tracker)</td></tr>
+  </table>
+  <p>Nota clave de GGG: no es &ldquo;el diseño correcto&rdquo; ni el único ni el mejor &mdash; es el que tiene el <em>least worst set of trade-offs</em>. Y las &ldquo;fashions&rdquo; de arquitectura cambian por observaciones del pasado, cambios en el ecosistema (Docker, Kubernetes, generative AI), evolución del dominio y factores externos (costo de licencias).</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Elegir un estilo &ldquo;porque es lo moderno&rdquo; sin recorrer el proceso (dominio &rarr; características &rarr; data &rarr; comunicación).</li>
+      <li>Ir a async por default. El default es síncrono; async trae deadlocks, race conditions, debugging difícil.</li>
+      <li>Meter un dominio semánticamente acoplado (seguros multipágina) en microservices altamente desacoplados.</li>
+      <li>Presentar &ldquo;el mejor diseño&rdquo; en vez de &ldquo;el least worst set of trade-offs&rdquo;.</li>
+      <li>Ignorar factores organizacionales: sin madurez ágil/DevOps, microservices fracasa.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> recorre el proceso ordenado (¿un set de características o varios? &rarr; quantum boundaries &rarr; persistencia &rarr; comunicación) y defaultea a síncrono.</li>
+      <li><strong>Señal staff:</strong> usa el architecture quantum como herramienta de decisión monolito-vs-distribuido; razona el isomorphism (forma del dominio = forma del estilo); presenta la elección como &ldquo;least worst trade-offs&rdquo; con ADRs y fitness functions; e integra factores organizacionales y de madurez de proceso, reconociendo que las fashions cambian y hay que saber cuándo desviarse.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. &ldquo;Te dan un problema nuevo. ¿Cómo elegís el estilo de arquitectura?&rdquo;</p>
+    <p>Recorro un proceso, no salto a un estilo. Primero necesito conocer cinco cosas: el dominio, las características arquitectónicas (mi top-3), la data architecture, el destino físico/cloud y los factores organizacionales. Después, la pregunta bisagra usando el architecture quantum: ¿un solo set de características alcanza, o distintas partes necesitan sets distintos? Un set implica monolítico; varios, distribuido. Si es distribuido, determino los quantum boundaries (granularidad), después la persistencia (una DB o Database-per-Service), y por último la comunicación entre quanta &mdash; defaulteando a síncrona y usando asíncrona solo cuando haga falta. El output no es solo la topología: son ADRs sobre las decisiones de más esfuerzo y fitness functions para proteger las características operacionales. Y presento el resultado como el least worst set of trade-offs, no como &ldquo;el diseño correcto&rdquo;.</p>
+
+    <p class="q">2. &ldquo;¿Por qué recomendás comunicación síncrona por default?&rdquo;</p>
+    <p>Porque presenta muchos menos desafíos de diseño, implementación y debugging. La asíncrona da beneficios reales de performance y escala &mdash; y a veces es necesaria, como cuando el Payment service procesa un pago cada 500ms y muchas subastas terminan a la vez, donde una cola actúa de buffer &mdash; pero trae una lista de dolores: sincronización de datos, deadlocks, race conditions y debugging mucho más difícil. Así que la regla es síncrono por default, asíncrono cuando sea necesario. En el caso Going Going Gone se usan ambas deliberadamente: síncrona donde alcanza y asíncrona con message queues justo en los puntos frágiles donde las características operacionales difieren entre servicios.</p>
+
+    <p class="q">3. &ldquo;Un dominio de seguros con formularios multipágina donde cada página depende de la anterior. ¿Microservices?&rdquo;</p>
+    <p>No. Ese es un problema altamente acoplado semánticamente &mdash; el coupling es inherente al dominio, no una decisión de implementación &mdash; y matchea mal con una arquitectura pensada para el desacoplamiento extremo como microservices. Es un tema de isomorphism: la forma del dominio debería matchear la forma del estilo. Para este caso, un service-based architecture, que está acoplado a propósito y soporta transacciones ACID dentro del servicio, le queda mucho mejor. El principio general: dominios muy acoplados sufren en arquitecturas muy desacopladas, y sistemas muy escalables sufren en monolitos grandes. Además pesan los factores organizacionales &mdash; sin madurez ágil y DevOps, microservices fracasa &mdash; así que la elección nunca sale solo del dominio.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: fundamentals-of-software-architecture/chapters/22-19-choosing-the-appropriate-architecture-style.md</p>
+
+  <hr>
+  <p class="source-ref" style="text-align:center;">Fase 4 &mdash; Estilos y patrones de arquitectura &bull; Destilado de <em>Fundamentals of Software Architecture</em> (Mark Richards &amp; Neal Ford), <em>Software Architecture: The Hard Parts</em> (Ford, Richards, Sadalage &amp; Dehghani), <em>Clean Architecture</em> (Robert C. Martin) y <em>Learning Domain-Driven Design</em> (Vlad Khononov). Del catálogo de estilos y su governance (characteristics, fitness functions, quantum) al meta-algoritmo para elegir el least worst set of trade-offs.</p>
+
+</body>
+</html>

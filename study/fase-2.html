@@ -1,0 +1,1164 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fase 2 — SOLID, componentes y modularidad (senior→staff)</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --card: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --green: #3fb950;
+      --yellow: #d29922;
+      --red: #f85149;
+      --purple: #bc8cff;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+      padding: 2rem;
+      max-width: 960px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      font-size: 2rem;
+      margin-bottom: 0.5rem;
+      color: var(--accent);
+    }
+
+    h2 {
+      font-size: 1.5rem;
+      margin-top: 3rem;
+      margin-bottom: 1rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 2px solid var(--accent);
+      color: var(--accent);
+    }
+
+    h3 {
+      font-size: 1.2rem;
+      margin-top: 1.5rem;
+      margin-bottom: 0.5rem;
+      color: var(--purple);
+    }
+
+    h4 {
+      font-size: 1rem;
+      margin-top: 1.2rem;
+      margin-bottom: 0.4rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    p { margin-bottom: 1rem; }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 1rem;
+      margin-bottom: 2rem;
+    }
+
+    .score-badge {
+      display: inline-block;
+      padding: 0.2rem 0.6rem;
+      border-radius: 12px;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+
+    .score-pass { background: rgba(63, 185, 80, 0.2); color: var(--green); }
+    .score-retry { background: rgba(210, 153, 34, 0.2); color: var(--yellow); }
+    .score-fail { background: rgba(248, 81, 73, 0.2); color: var(--red); }
+
+    /* Badges de tipo/dificultad (nuevas, reusan la estetica de score-badge) */
+    .badge-coding { background: rgba(88, 166, 255, 0.2); color: var(--accent); }
+    .badge-sd { background: rgba(188, 140, 255, 0.2); color: var(--purple); }
+    .badge-diff-mid { background: rgba(210, 153, 34, 0.2); color: var(--yellow); }
+    .badge-diff-hard { background: rgba(248, 81, 73, 0.2); color: var(--red); }
+    .badge-diff-core { background: rgba(63, 185, 80, 0.2); color: var(--green); }
+
+    .lesson-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .lesson-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1rem;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .key-concept {
+      background: rgba(88, 166, 255, 0.1);
+      border-left: 3px solid var(--accent);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    .warning {
+      background: rgba(248, 81, 73, 0.1);
+      border-left: 3px solid var(--red);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    .tip {
+      background: rgba(63, 185, 80, 0.1);
+      border-left: 3px solid var(--green);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1rem 0;
+      font-size: 0.9rem;
+    }
+
+    th, td {
+      padding: 0.6rem 0.8rem;
+      text-align: left;
+      border: 1px solid var(--border);
+    }
+
+    th {
+      background: rgba(88, 166, 255, 0.1);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    td { background: var(--card); }
+
+    code {
+      background: rgba(110, 118, 129, 0.2);
+      padding: 0.15rem 0.4rem;
+      border-radius: 4px;
+      font-size: 0.9em;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+    }
+
+    pre {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 1rem;
+      overflow-x: auto;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+      font-size: 0.85rem;
+      line-height: 1.5;
+      margin: 1rem 0;
+    }
+
+    pre code { background: none; padding: 0; }
+
+    ul, ol {
+      margin-left: 1.5rem;
+      margin-bottom: 1rem;
+    }
+
+    li { margin-bottom: 0.4rem; }
+
+    .toc {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 2rem;
+    }
+
+    .toc a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    .toc a:hover { text-decoration: underline; }
+
+    .interview-answer {
+      background: rgba(63, 185, 80, 0.05);
+      border: 1px solid rgba(63, 185, 80, 0.3);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin: 1rem 0;
+    }
+
+    .interview-answer h4 {
+      color: var(--green);
+      margin-bottom: 0.8rem;
+    }
+
+    .q { color: var(--yellow); font-weight: 600; }
+
+    hr {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 2rem 0;
+    }
+
+    .source-ref {
+      color: var(--muted);
+      font-size: 0.85rem;
+      font-style: italic;
+    }
+
+    .bad { color: var(--red); font-weight: 600; }
+    .good { color: var(--green); font-weight: 600; }
+  </style>
+</head>
+<body>
+
+  <h1>Fase 2 — SOLID, componentes y modularidad</h1>
+  <p class="subtitle">Curso de preparación de entrevistas senior&rarr;staff &mdash; Destilado de <em>Clean Architecture</em> (Robert C. Martin), <em>Clean Code</em> (Robert C. Martin) y <em>Fundamentals of Software Architecture</em> (Mark Richards &amp; Neal Ford).</p>
+
+  <div class="toc">
+    <h3>Tabla de Contenidos</h3>
+    <ol>
+      <li><a href="#l11">Paradigmas como restricciones arquitectónicas</a></li>
+      <li><a href="#l12">SRP: Single Responsibility Principle</a></li>
+      <li><a href="#l13">OCP: Open-Closed Principle</a></li>
+      <li><a href="#l14">LSP: Liskov Substitution Principle</a></li>
+      <li><a href="#l15">ISP: Interface Segregation Principle</a></li>
+      <li><a href="#l16">DIP e inyección de dependencias</a></li>
+      <li><a href="#l17">Cohesión, acoplamiento y connascence</a></li>
+      <li><a href="#l18">Principios de componentes: cohesión y acoplamiento</a></li>
+      <li><a href="#l19">Component-based thinking y la Main Component</a></li>
+      <li><a href="#l20">Organización de paquetes y enforcement de límites</a></li>
+    </ol>
+    <p style="margin:0.8rem 0 0; font-size:0.85rem; color:var(--muted);">Numeración global de lecciones (11&ndash;20). Cada lección: resumen conceptual denso &bull; ejemplos malo&rarr;bueno &bull; trampas de entrevista &bull; qué busca el entrevistador (senior vs staff) &bull; preguntas reales con respuesta modelo 10/10.</p>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 11 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l11">Lección 11: Paradigmas como restricciones arquitectónicas</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Entender por qué existen structured, OO y functional como <strong>restricciones</strong> que habilitan arquitectura &mdash; no como sintaxis ni como estilos "modernos". Cada paradigma te <em>quita</em> una capacidad peligrosa; ninguno agrega poder. Esa lente convierte a "OO" de un buzzword en una herramienta concreta: control absoluto sobre la dirección de las dependencias.</p>
+  </div>
+
+  <h3>La tesis central de Clean Architecture (caps. 3&ndash;6)</h3>
+  <div class="key-concept">
+    Los tres paradigmas se descubrieron entre 1958 y 1968 y cada uno <strong>le quita algo al programador</strong>, no le agrega nada:
+    <ul>
+      <li><strong>Structured programming</strong> = disciplina impuesta sobre la <em>transferencia directa de control</em> (te quita el <code>goto</code>).</li>
+      <li><strong>Object-oriented programming</strong> = disciplina impuesta sobre la <em>transferencia indirecta de control</em> (te disciplina los punteros a función / polimorfismo).</li>
+      <li><strong>Functional programming</strong> = disciplina impuesta sobre la <em>asignación</em> (te quita la mutación libre de variables).</li>
+    </ul>
+    Como dice Martin: "los paradigmas nos dicen qué <em>no</em> hacer, más que qué hacer". Y esos tres ejes se alinean con las tres grandes preocupaciones de la arquitectura: <strong>función</strong> (structured), <strong>separación de componentes</strong> (OO) y <strong>gestión de datos</strong> (FP).
+  </div>
+
+  <table>
+    <tr><th>Paradigma</th><th>Restricción</th><th>Qué habilita a nivel arquitectura</th></tr>
+    <tr><td><strong>Structured</strong></td><td>Solo sequence, selection, iteration (Böhm-Jacopini)</td><td>Descomposición funcional recursiva en unidades <em>falsables</em> (testeables)</td></tr>
+    <tr><td><strong>OO</strong></td><td>Polimorfismo seguro en vez de punteros a función crudos</td><td>Inversión de dependencias &rarr; plugin architecture</td></tr>
+    <tr><td><strong>Functional</strong></td><td>Inmutabilidad / sin assignment libre</td><td>Elimina race conditions, deadlocks y updates concurrentes por diseño</td></tr>
+  </table>
+
+  <h3>Structured: falsabilidad, no demostrabilidad</h3>
+  <p>Dijkstra soñó con probar cada función con demostraciones matemáticas al estilo euclidiano. Ese sueño <em>fracasó</em> &mdash; nadie construyó la jerarquía de teoremas. Lo que quedó es más útil: el software es como la <strong>ciencia</strong>, no como la matemática. "El testing muestra la presencia, no la ausencia, de bugs" (Dijkstra). No podés <em>probar</em> que un programa es correcto; solo podés <em>fallar en probarlo incorrecto</em> tras suficiente esfuerzo. Structured programming importa hoy porque fuerza a descomponer el programa en <strong>pequeñas funciones falsables</strong>. Un programa con <code>goto</code> irrestricto no es descomponible &rarr; no es probable como incorrecto &rarr; no podés confiar en él por más tests que le tires.</p>
+
+  <h3>OO: encapsulación e herencia son un espejismo; el premio es la inversión</h3>
+  <p>Martin desmonta las "tres palabras mágicas":</p>
+  <ul>
+    <li><strong>Encapsulación:</strong> C tenía encapsulación <em>perfecta</em> (declarar <code>struct Point;</code> en el <code>.h</code>, definirlo en el <code>.c</code>). C++ la <em>rompió</em> al forzar los miembros al header; <code>public/private/protected</code> son un parche. OO no gana punto acá.</li>
+    <li><strong>Herencia:</strong> los programadores C ya masquerabann structs (ordenando los campos igual). OO gana "medio punto" por hacerlo conveniente.</li>
+    <li><strong>Polimorfismo:</strong> también existía en C (los 5 punteros a función de <code>FILE</code> en UNIX: <code>open/close/read/write/seek</code>). Pero los punteros a función crudos son <em>peligrosos</em> (convenciones manuales fáciles de romper). Lo que OO aporta es <strong>polimorfismo seguro y conveniente</strong>.</li>
+  </ul>
+  <div class="key-concept">
+    <strong>El verdadero premio de OO: dependency inversion.</strong> Antes, la dependencia de código-fuente seguía inexorablemente al flujo de control (<code>main</code>&rarr;high&rarr;mid&rarr;low, y cada caller <code>#include</code>-a al callee). Metiendo una interfaz, la dependencia de fuente entre <code>ML1</code> y la interfaz <code>I</code> apunta <em>en sentido opuesto</em> al flujo de control. Con OO el arquitecto tiene <strong>control absoluto sobre la dirección de toda dependencia de código-fuente del sistema</strong>. Puede hacer que la DB y la UI dependan de las business rules, y no al revés &rarr; DB y UI se vuelven <strong>plugins</strong> de las reglas de negocio, compilables y deployables por separado (independent deployability, independent developability).
+  </div>
+
+  <h3>Functional: inmutabilidad como preocupación de arquitectura</h3>
+  <p>"Las variables en lenguajes funcionales no varían." ¿Por qué le importa a un arquitecto? Porque <strong>todas</strong> las race conditions, deadlocks y problemas de update concurrente vienen de variables mutables. Sin mutación, no hay concurrencia problemática. Como la inmutabilidad total exige almacenamiento y CPU infinitos, en la práctica se hacen compromisos: <strong>segregation of mutability</strong> (empujar todo el procesamiento posible a componentes inmutables y confinar la mutación tras <em>transactional memory</em>, ej. el <code>atom</code>/<code>swap!</code> de Clojure con compare-and-swap) y <strong>event sourcing</strong> (guardar transacciones, no estado; el sistema se vuelve CR en vez de CRUD, sin updates ni deletes concurrentes &mdash; "es exactamente cómo funciona tu sistema de control de versiones").</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Definir OO como "encapsulación + herencia + polimorfismo". Martin muestra que las tres existían antes de OO; la respuesta staff es "control sobre la dirección de las dependencias vía polimorfismo".</li>
+      <li>Decir que FP "es para que quede lindo / declarativo". El argumento arquitectónico real es <em>concurrencia</em>: sin variables mutables no hay races.</li>
+      <li>Confundir "structured programming" con "no usar goto" como un tic de estilo. El punto es <em>falsabilidad</em>: descomponer en unidades testeables.</li>
+      <li>Creer que cada paradigma agrega poder. Los tres <em>restan</em> capacidades; ese es justamente su valor.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> reconoce que los paradigmas son disciplinas negativas y puede nombrar qué le quita cada uno (goto, punteros a función, assignment).</li>
+      <li><strong>Señal staff:</strong> conecta cada paradigma con una preocupación arquitectónica concreta &mdash; structured&rarr;función/testeo, OO&rarr;plugin architecture e independent deployability, FP&rarr;concurrencia sin locks vía event sourcing/CQRS. Usa la inversión de dependencias como <em>la</em> herramienta para trazar límites, no como un truco de DI-container.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Qué es realmente la programación orientada a objetos, desde el punto de vista de un arquitecto?"</p>
+    <p>No es "combinar datos y funciones" ni "modelar el mundo real" &mdash; eso ya se hacía en C. OO es <strong>la capacidad de ganar control absoluto sobre la dirección de cada dependencia de código-fuente del sistema, vía polimorfismo seguro</strong>. Antes de OO, la dependencia de fuente seguía al flujo de control: si <code>A</code> llama a <code>B</code>, <code>A</code> tiene que mencionar a <code>B</code>. Metiendo una interfaz entre ambos, puedo invertir esa dependencia de fuente sin cambiar el flujo de control. Eso me deja construir una <em>plugin architecture</em>: las reglas de negocio de alto nivel quedan independientes de detalles de bajo nivel (DB, UI, frameworks), que pasan a ser plugins deployables y desarrollables por separado. Ese es el valor; encapsulación e herencia son secundarios (de hecho C++ debilitó la encapsulación perfecta que tenía C).</p>
+
+    <p class="q">2. "Dijkstra decía que 'el testing muestra la presencia, no la ausencia, de bugs'. ¿Qué implica para cómo diseñás?"</p>
+    <p>Implica que el software es una disciplina científica, no matemática: no puedo <em>probar</em> que un módulo es correcto, solo puedo intentar probarlo incorrecto y, si fallo tras suficiente esfuerzo, lo declaro "correcto para mis propósitos". La consecuencia de diseño es que tengo que estructurar el sistema en <strong>unidades falsables</strong> &mdash; funciones y componentes pequeños, con dependencias controladas, que se puedan aislar y testear. Un módulo que no se puede descomponer (por acoplamiento fuerte, por control de flujo enmarañado) no se puede declarar correcto por más tests que le tire. Por eso structured programming (descomposición recursiva) sigue siendo la base algorítmica, y por eso los arquitectos buscamos módulos y servicios fáciles de testear.</p>
+
+    <p class="q">3. "¿En qué ayuda la programación funcional a nivel arquitectura, más allá de la sintaxis?"</p>
+    <p>El aporte es sobre <em>concurrencia y datos</em>. Todas las race conditions, deadlocks y updates concurrentes vienen de variables mutables. Si empujo el máximo de lógica hacia componentes puramente inmutables y confino la mutación a una zona chica protegida por transactional memory, elimino clases enteras de bugs por diseño. Llevado al extremo está el <strong>event sourcing</strong>: en vez de guardar estado mutable (el balance de una cuenta) guardo la secuencia de transacciones y derivo el estado sumándolas; el store es solo CR (create/read), sin updates ni deletes, así que no hay conflictos de concurrencia. Es el mismo principio que un sistema de control de versiones. La sintaxis funcional es secundaria; la restricción sobre la asignación es lo que importa.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: clean-architecture-a-craftsman-s-guide-to-software-structure/chapters/14-chapter-3-paradigm-overview.md &bull; 15-chapter-4-structured-programming.md &bull; 16-chapter-5-object-oriented-programming.md &bull; 17-chapter-6-functional-programming.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 12 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l12">Lección 12: SRP: Single Responsibility Principle</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Aplicar SRP como <strong>separación por actor / razón de cambio</strong>, no como "clases que hacen una sola cosa". El SRP mal entendido es el principio SOLID peor comprendido justamente por su nombre. La versión correcta protege el sistema de <em>colisiones entre equipos</em> y de <em>duplicación accidental</em>.</p>
+  </div>
+
+  <h3>La formulación correcta (Clean Architecture, cap. 7)</h3>
+  <div class="key-concept">
+    <strong>"Un módulo debe ser responsable ante uno, y solo un, actor."</strong> Históricamente: "un módulo debe tener una, y solo una, razón para cambiar". Un <em>actor</em> es el grupo de usuarios/stakeholders que pide un cierto tipo de cambio. <strong>OJO:</strong> "una función debe hacer una sola cosa" <em>también</em> es un principio real &mdash; el que usás para refactorizar funciones grandes en chicas &mdash; pero <strong>NO es el SRP</strong>. Confundirlos es el error de entrevista más común.
+  </div>
+
+  <p>La palabra "cohesión" está implícita: <strong>cohesión = la fuerza que liga el código responsable ante un mismo actor</strong>. Un módulo es un source file, o (si el lenguaje no usa archivos) un conjunto cohesivo de funciones y datos.</p>
+
+  <h3>El ejemplo canónico: la clase <code>Employee</code></h3>
+  <pre><code>// MALO: Employee responde a TRES actores distintos
+class Employee {
+  calculatePay();   // lo especifica Accounting  → reporta al CFO
+  reportHours();    // lo especifica HR           → reporta al COO
+  save();           // lo especifica DBA          → reporta al CTO
+}</code></pre>
+
+  <h4>Síntoma 1 &mdash; Duplicación accidental</h4>
+  <p><code>calculatePay()</code> y <code>reportHours()</code> comparten un algoritmo <code>regularHours()</code>. El equipo del CFO pide tweakear el cálculo de horas no-overtime; un dev cambia <code>regularHours()</code> sin notar que <code>reportHours()</code> también lo llama. HR sigue usando reportes ahora <em>incorrectos</em> &mdash; el COO pierde millones. La causa raíz: código del que dependen <strong>actores distintos</strong> puesto en proximidad.</p>
+
+  <h4>Síntoma 2 &mdash; Merges</h4>
+  <p>El equipo del CTO cambia el schema (toca <code>save()</code>); el de HR cambia el formato del reporte (toca <code>reportHours()</code>). Dos devs de dos equipos editan <code>Employee</code> a la vez &rarr; merge riesgoso que pone en peligro a CTO, COO y potencialmente al CFO.</p>
+
+  <h3>Soluciones: separar datos de comportamiento</h3>
+  <table>
+    <tr><th>Solución</th><th>Cómo</th><th>Trade-off</th></tr>
+    <tr><td><strong>3 clases + EmployeeData</strong></td><td><code>EmployeeData</code> es un struct sin métodos, compartido por 3 clases que no se conocen entre sí</td><td>Elimina duplicación accidental; hay que instanciar y trackear 3 clases</td></tr>
+    <tr><td><strong>Facade</strong></td><td><code>EmployeeFacade</code> instancia y delega a las 3 clases</td><td>Poco código en el facade; punto único de acceso</td></tr>
+    <tr><td><strong>Facade parcial</strong></td><td>La regla de negocio más importante queda en <code>Employee</code>, que actúa de facade para las menores</td><td>Mantiene la business rule clave "cerca" de los datos</td></tr>
+  </table>
+  <p>Objeción típica: "¿ahora cada clase tiene una sola función?". No &mdash; calcular pago o generar un reporte requiere <em>muchos</em> métodos privados. Cada clase es un <strong>scope</strong>: afuera nadie sabe que esos privados existen.</p>
+
+  <h3>SRP en Clean Code (cap. 10): tamaño = responsabilidades, no líneas</h3>
+  <p>Clean Code mide el tamaño de una clase <strong>contando responsabilidades</strong>, no líneas. Una clase <code>SuperDashboard</code> con 5 métodos puede ser demasiado grande si tiene 2 razones de cambio (trackear versión + manejar componentes Swing). Heurística: <em>describí la clase en ~25 palabras sin usar "if", "and", "or", "but"</em>. Si te sale un "and", probablemente hay 2 responsabilidades. Nombres con <em>weasel words</em> (<code>Processor</code>, <code>Manager</code>, <code>Super</code>) delatan agregación de responsabilidades.</p>
+  <div class="key-concept">
+    "Getting software to work y making software clean son dos actividades muy distintas." El bug de la mayoría: creer que terminaron cuando el programa <em>anda</em>, sin volver a partir las clases sobrecargadas. Un sistema de muchas clases chicas <strong>no tiene más piezas móviles</strong> que uno de pocas clases grandes: hay lo mismo que aprender, pero organizado en cajones etiquetados en vez de un cajón donde tirás todo.
+  </div>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li><strong>El error #1:</strong> definir SRP como "una clase hace una sola cosa". Eso es la regla de funciones, no SRP. SRP es <em>un actor / una razón de cambio</em>.</li>
+      <li>Crear 40 clases anémicas de un método "para cumplir SRP". El criterio es razón de cambio, no cantidad de métodos.</li>
+      <li>No detectar la <em>duplicación accidental</em>: extraer un helper compartido entre dos actores es un anti-patrón, no un DRY bien hecho (ver Lección 3, DRY es sobre conocimiento, no sobre código que se parece).</li>
+      <li>Ignorar el ángulo organizacional/Conway: SRP protege contra colisiones de <em>equipos</em>, no solo contra complejidad.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> separa datos de comportamiento, usa Facade, detecta que una clase tiene múltiples razones de cambio y sabe partirla con tests en verde.</li>
+      <li><strong>Señal staff:</strong> articula SRP como <em>fuerza organizacional</em> (actores = equipos/departamentos, Conway), reconoce la duplicación accidental como el peligro sutil, y sabe que SRP reaparece a escala: en componentes es el <strong>Common Closure Principle</strong> y a nivel arquitectura es el <em>Axis of Change</em> que crea los architectural boundaries.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿SRP significa que una clase hace una sola cosa?"</p>
+    <p>No, ese es el error clásico por culpa del nombre. "Hacer una sola cosa" es la regla que uso para <em>refactorizar funciones</em>, no el SRP. El SRP dice que un módulo debe ser responsable ante <strong>un solo actor</strong> &mdash; un solo grupo de stakeholders que pide un tipo de cambio. El ejemplo canónico es <code>Employee</code> con <code>calculatePay()</code> (Accounting/CFO), <code>reportHours()</code> (HR/COO) y <code>save()</code> (DBAs/CTO): tres métodos, tres actores, tres razones de cambio no relacionadas metidas en la misma clase. El síntoma es que un cambio pedido por un actor rompe lo que otro actor depende, o que dos equipos colisionan en merges sobre el mismo archivo. La cura es separar el código por actor.</p>
+
+    <p class="q">2. "Dos métodos comparten un helper <code>regularHours()</code>. Un dev lo modifica para un caso de uso y rompe el otro. ¿Qué principio se violó y cómo lo prevenís?"</p>
+    <p>Es <strong>duplicación accidental</strong>, síntoma directo de violar SRP. Los dos métodos parecían compartir lógica, pero pertenecen a actores distintos (Accounting y HR): el algoritmo se <em>parecía</em> pero no era el mismo conocimiento &mdash; iban a evolucionar por razones distintas. Extraer un helper compartido acopló a los dos actores. La prevención: separar el código por actor primero. Cada actor tiene su propia clase con su propia versión del cálculo; si más tarde <em>de verdad</em> comparten conocimiento estable, se factoriza con cuidado. Esto conecta con DRY bien entendido: DRY es sobre no duplicar <em>conocimiento</em>, y acá el conocimiento no era el mismo.</p>
+
+    <p class="q">3. "¿Cómo se relaciona SRP con la estructura de tu organización?"</p>
+    <p>Directamente, es casi Conway. Los "actores" del SRP son grupos de personas &mdash; departamentos, equipos, stakeholders. Poner código de distintos actores en el mismo módulo garantiza que los equipos se pisen: merges riesgosos y cambios de un equipo que rompen a otro. Separar por actor alinea los límites del código con los límites organizacionales, así cada equipo puede evolucionar su parte sin coordinar con los demás. Por eso el SRP escala: a nivel de componentes se vuelve el Common Closure Principle ("agrupá lo que cambia junto por las mismas razones") y a nivel de arquitectura define los <em>axis of change</em> que se convierten en los architectural boundaries del sistema.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: clean-architecture-a-craftsman-s-guide-to-software-structure/chapters/19-chapter-7-srp-the-single-responsibility-principle.md &bull; clean-code/chapters/11-chapter-10-classes.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 13 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l13">Lección 13: OCP: Open-Closed Principle</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Proteger la <strong>política de alto nivel</strong> dirigiendo las dependencias con interfaces, para poder <em>extender</em> el comportamiento sin <em>modificar</em> el código existente. El OCP no es solo una regla de clases: a nivel arquitectura crea una <strong>jerarquía de protección</strong> donde lo importante nunca depende de lo periférico.</p>
+  </div>
+
+  <h3>Definición (Bertrand Meyer, 1988)</h3>
+  <div class="key-concept">
+    <strong>"Un artefacto de software debe estar abierto a la extensión pero cerrado a la modificación."</strong> Si extensiones simples a los requisitos fuerzan cambios masivos, el arquitecto falló espectacularmente. La cerradura al 100% es inalcanzable, así que la <em>closure es estratégica</em>: cerramos contra los tipos de cambio más probables/experimentados.
+  </div>
+
+  <h3>El thought experiment del reporte financiero (cap. 8)</h3>
+  <p>Un resumen financiero en web (scrollable, negativos en rojo) debe además imprimirse en B/N (paginado, headers/footers, negativos entre paréntesis). ¿Cuánto código viejo cambia? <strong>Idealmente cero.</strong> ¿Cómo? Aplicando SRP (separar cálculo de presentación) + DIP (organizar las dependencias). El insight: generar el reporte tiene dos responsabilidades &mdash; <em>calcular</em> los datos reportables y <em>presentarlos</em>. Se parten en clases, y las clases en componentes (Controller, Interactor, Database, Presenters/Views).</p>
+
+  <div class="key-concept">
+    <strong>Jerarquía de protección basada en "nivel".</strong> "Si el componente A debe ser protegido de cambios en B, entonces B debe depender de A." El <strong>Interactor</strong> (business rules, la política de más alto nivel) está en la posición que mejor conforma al OCP: cambios en DB, Controller, Presenters o Views <em>no lo tocan</em>. Los Views son lo más bajo, los menos protegidos. Las flechas de dependencia apuntan hacia lo que querés proteger.
+  </div>
+
+  <table>
+    <tr><th>Mecanismo</th><th>Interfaz</th><th>Qué logra</th></tr>
+    <tr><td><strong>Directional control</strong></td><td><code>FinancialDataGateway</code></td><td>Invierte la dependencia que iría del Interactor hacia la Database</td></tr>
+    <tr><td><strong>Information hiding</strong></td><td><code>FinancialReportRequester</code></td><td>Protege al Controller de dependencias <em>transitivas</em> sobre las FinancialEntities internas del Interactor</td></tr>
+  </table>
+  <p>El information hiding conecta con ISP y CRP: "las entidades de software no deben depender de cosas que no usan directamente". Aunque la prioridad #1 es proteger el Interactor del Controller, también protegemos el Controller de cambios internos del Interactor ocultándolos.</p>
+
+  <h3>OCP en la práctica (Clean Code, cap. 10): la clase <code>Sql</code></h3>
+  <pre><code>// MALO: una clase que hay que "abrir" para cada tipo nuevo de statement
+class Sql {
+  create(); insert(fields); selectAll();
+  findByKey(kc, kv); select(col, pattern); select(criteria);
+  preparedInsert();
+  // agregar UPDATE ⇒ modificar esta clase ⇒ retestear TODO
+}</code></pre>
+  <pre><code>// BUENO: un statement por subclase; cerrada a modificación, abierta a extensión
+abstract class Sql {
+  Sql(String table, Column[] cols);
+  abstract String generate();
+}
+class CreateSql extends Sql { String generate() {...} }
+class SelectSql extends Sql { String generate() {...} }
+class InsertSql extends Sql { String generate() {...} }
+// ...agregar UPDATE = NUEVA subclase UpdateSql. Nada existente cambia.
+class Where      { String generate() {...} }   // privado común aislado
+class ColumnList { String generate() {...} }</code></pre>
+  <p>Detección del smell: métodos privados como <code>selectWithCriteria</code> que aplican solo a un subconjunto de la clase. Pero <strong>el disparador real de la acción es el cambio del sistema</strong>: si <code>Sql</code> está lógicamente completa y no vas a necesitar UPDATE en el futuro previsible, dejala quieta. En cuanto te encontrás <em>abriendo</em> la clase, refactorizá.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Aplicar OCP <em>especulativamente</em> (abstraer todo "por si acaso"). La closure es estratégica: cerrás contra los cambios que <em>esperás</em>, no contra todos. Abstracción prematura = Needless Complexity.</li>
+      <li>Creer que OCP = "usar herencia siempre". El vehículo puede ser polimorfismo, pero el corazón es <em>dirigir dependencias con interfaces</em>.</li>
+      <li>No ver la dimensión transitiva: un Controller que depende del Interactor concreto arrastra dependencias sobre las Entities internas (information hiding).</li>
+      <li>Olvidar el vínculo con SRP: no podés cerrar contra un cambio si dos razones de cambio viven en la misma clase.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> refactoriza un <code>switch</code>/if-cadena en jerarquía polimórfica cerrada a modificación; reconoce cuándo abstraer y cuándo no.</li>
+      <li><strong>Señal staff:</strong> habla de OCP como <em>jerarquía de protección por nivel</em> a escala de componentes ("las flechas apuntan hacia lo que protejo"), conecta OCP con DIP (el mecanismo) y con CCP (la versión de componentes), y sabe que la closure al 100% no existe &mdash; hay que elegir <em>estratégicamente</em> contra qué eje de cambio cerrar.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Tenés que agregar un formato de salida nuevo a un reporte. ¿Cómo diseñás para no tocar el código de cálculo?"</p>
+    <p>Aplico OCP apoyado en SRP + DIP. Primero separo las dos responsabilidades: <em>calcular</em> los datos reportables y <em>presentarlos</em>. El cálculo (el Interactor, la política de alto nivel) no debe saber nada de la presentación. Después dirijo las dependencias con interfaces: defino un <code>Presenter</code> abstracto y hago que el Interactor dependa de esa abstracción, no de un formato concreto. Agregar un formato nuevo es implementar otro Presenter &mdash; una <em>extensión</em>, sin <em>modificar</em> el cálculo. A nivel componentes queda una jerarquía de protección: las flechas de dependencia apuntan hacia el Interactor, que es lo más protegido, y los Views/Presenters son plugins reemplazables.</p>
+
+    <p class="q">2. "¿Aplicarías OCP a todo el código desde el día uno?"</p>
+    <p>No. La closure al 100% es inalcanzable, así que tiene que ser <strong>estratégica</strong>: cierro contra los tipos de cambio que espero o que ya experimenté, no contra todos. Abstraer especulativamente "por si acaso" produce Needless Complexity &mdash; capas de indirección que nadie usa y que hacen el código más difícil de leer. La regla operativa de Clean Code es clara: si la clase está lógicamente completa y no vas a necesitar la extensión en el futuro previsible, la dejás simple. En el momento en que te encontrás <em>abriendo</em> la clase para modificarla, ahí introducís la abstracción, con tests en verde. Es OCP guiado por el cambio real, no por especulación.</p>
+
+    <p class="q">3. "¿Qué relación hay entre OCP, SRP y DIP?"</p>
+    <p>Son las tres patas del mismo diseño. <strong>SRP</strong> me dice qué separar: cosas que cambian por razones distintas van a clases/componentes distintos. <strong>OCP</strong> me dice el objetivo: quiero extender sin modificar, protegiendo la política de alto nivel. <strong>DIP</strong> me da el mecanismo: invierto las dependencias con interfaces para que lo concreto y volátil dependa de lo abstracto y estable. En el ejemplo del reporte: SRP separa cálculo de presentación, DIP mete el <code>Gateway</code> para invertir la dependencia hacia la DB, y el resultado es OCP &mdash; el Interactor queda cerrado a cambios de DB/UI. A escala de componentes, OCP se vuelve el Common Closure Principle.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: clean-architecture-a-craftsman-s-guide-to-software-structure/chapters/20-chapter-8-ocp-the-open-closed-principle.md &bull; clean-code/chapters/11-chapter-10-classes.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 14 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l14">Lección 14: LSP: Liskov Substitution Principle</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Reconocer violaciones de <strong>sustituibilidad</strong> tanto a nivel de clase (herencia) como de contrato de servicio (interfaces, REST), y entender su <strong>costo arquitectónico</strong>: una violación simple contamina el sistema con mecanismos extra (condicionales, tablas de configuración) que no deberían existir.</p>
+  </div>
+
+  <h3>Definición formal (Barbara Liskov, 1988)</h3>
+  <div class="key-concept">
+    "Si para cada objeto <code>o1</code> de tipo <code>S</code> existe un objeto <code>o2</code> de tipo <code>T</code> tal que, para todo programa <code>P</code> definido en términos de <code>T</code>, el comportamiento de <code>P</code> no cambia cuando se sustituye <code>o2</code> por <code>o1</code>, entonces <code>S</code> es un subtipo de <code>T</code>." En criollo: <strong>un subtipo debe ser usable a través del tipo base sin que el cliente note la diferencia ni tenga que saber cuál subtipo es.</strong>
+  </div>
+
+  <h3>El caso que conforma: <code>License</code></h3>
+  <p><code>License.calcFee()</code> con subtipos <code>PersonalLicense</code> y <code>BusinessLicense</code> (algoritmos distintos) <strong>conforma</strong> al LSP: la app de Billing no depende en absoluto de cuál subtipo usa. Ambos son sustituibles.</p>
+
+  <h3>El anti-ejemplo canónico: Square/Rectangle</h3>
+  <pre><code>Rectangle r = ...        // podría ser un Square
+r.setW(5);
+r.setH(2);
+assert(r.area() == 10);  // FALLA si r es Square (H y W cambian juntos)</code></pre>
+  <p><code>Square</code> <strong>no</strong> es subtipo propio de <code>Rectangle</code>: en el rectángulo <code>height</code> y <code>width</code> son mutables independientemente, pero en el cuadrado deben cambiar juntos. El <code>User</code> cree hablar con un <code>Rectangle</code> y se confunde. La única "defensa" es agregar un <code>if</code> en el User que detecte si es realmente un Square &mdash; y como el comportamiento del User depende del tipo, <strong>los tipos ya no son sustituibles</strong>. La violación se paga con condicionales que contaminan al cliente.</p>
+
+  <h3>LSP a escala de arquitectura: el taxi-dispatch</h3>
+  <p>Con los años, LSP dejó de ser solo sobre herencia y se volvió un principio sobre <strong>interfaces e implementaciones</strong>: interfaces Java, clases Ruby con misma firma, o <em>un set de servicios que responden a la misma interfaz REST</em>.</p>
+  <p>Un agregador de servicios de taxi despacha vía REST usando la URI del driver. Todos los servicios deben tratar <code>pickupAddress</code>, <code>pickupTime</code>, <code>destination</code> idénticamente. Pero Acme abrevió <code>destination</code> a <code>dest</code>. ¿Consecuencia?</p>
+  <pre><code>// La tentación FEA — un if con "acme" hardcodeado en el código
+if (driver.getDispatchUri().startsWith("acme.com")) ...</code></pre>
+  <p>Ningún arquitecto serio permite eso (errores misteriosos, brechas de seguridad, y ¿qué pasa si Acme compra Purple Taxi?). La solución obliga a construir un <strong>mecanismo significativo y complejo</strong>: un módulo de creación de comandos manejado por una base de configuración indexada por URI:</p>
+  <pre><code>URI       Dispatch Format
+Acme.com  /pickupAddress/%s/pickupTime/%s/dest/%s
+*.*       /pickupAddress/%s/pickupTime/%s/destination/%s</code></pre>
+  <div class="key-concept">
+    <strong>El costo arquitectónico:</strong> "una violación simple de sustituibilidad puede hacer que la arquitectura de un sistema se contamine con una cantidad significativa de mecanismos extra". Un solo servicio que no respeta el contrato te fuerza a construir infraestructura de configuración que no deberías necesitar.
+  </div>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Pensar LSP solo como "problema de herencia OO". Su forma más cara hoy es la <em>violación de contrato de servicio</em> (APIs/REST inconsistentes).</li>
+      <li>"Arreglar" una violación con un <code>if (instanceof X)</code> en el cliente &mdash; eso <em>es</em> la señal de la violación, no la cura.</li>
+      <li>Hacer que un subtipo lance <code>UnsupportedOperationException</code> en un método heredado (ej. <code>ReadOnlyList.add()</code>): rompe sustituibilidad y arrastra <code>if</code>-checks a todos los callers.</li>
+      <li>Confundir "es-un" del lenguaje natural con subtipo LSP. Un cuadrado <em>es</em> un rectángulo en geometría, pero no en comportamiento mutable.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> identifica la violación Square/Rectangle y explica por qué el <code>if</code> en el User es el síntoma; razona con precondiciones/postcondiciones e invariantes.</li>
+      <li><strong>Señal staff:</strong> generaliza LSP a contratos de servicio (versionado de APIs, backward compatibility, consistencia de interfaces entre microservicios) y cuantifica el <em>costo arquitectónico</em> de la violación &mdash; "una inconsistencia obliga a un módulo de configuración/casos especiales que se vuelve deuda permanente". Conecta con OCP: los <code>if</code> de tipo violan también OCP.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Por qué <code>Square extends Rectangle</code> es el ejemplo clásico de violación de LSP?"</p>
+    <p>Porque rompe la sustituibilidad de comportamiento. En un <code>Rectangle</code>, alto y ancho son mutables de forma <em>independiente</em>; un cliente puede hacer <code>setW(5); setH(2)</code> y esperar <code>area()==10</code>. Pero en un <code>Square</code>, alto y ancho deben cambiar juntos, así que ese cliente obtiene un resultado que rompe su invariante. El cliente creía hablar con un Rectangle y se equivoca. La única defensa es meter un <code>if</code> en el cliente que detecte si en realidad es un Square &mdash; y en ese momento el comportamiento del cliente pasa a depender del tipo concreto, que es exactamente lo que LSP prohíbe. "Es-un" en geometría no implica "es-subtipo" en comportamiento.</p>
+
+    <p class="q">2. "Dame una violación de LSP que no tenga que ver con herencia de clases."</p>
+    <p>El caso del agregador de taxis. Despacho a distintas compañías vía la misma interfaz REST; todas deben tratar <code>pickupAddress</code>, <code>pickupTime</code> y <code>destination</code> igual &mdash; son "subtipos" del mismo contrato. Pero una compañía abrevia <code>destination</code> a <code>dest</code>. Eso viola LSP a nivel de contrato de servicio: las implementaciones ya no son sustituibles. La tentación es hardcodear <code>if (uri.startsWith("acme"))</code>, que es horrible (frágil, inseguro, no escala cuando Acme compra otra empresa). La cura real obliga a construir un módulo de creación de comandos manejado por una tabla de configuración indexada por URI &mdash; infraestructura compleja que no debería existir. Ese es el punto: <strong>una violación chica de sustituibilidad contamina la arquitectura con mecanismos extra permanentes</strong>.</p>
+
+    <p class="q">3. "¿Cómo se relaciona LSP con el versionado de APIs y microservicios?"</p>
+    <p>LSP es exactamente el principio de <em>backward compatibility</em>. Cuando muchos servicios responden a un mismo contrato, o cuando saco una v2 de una API que los clientes de v1 esperan poder consumir, cada implementación/versión tiene que ser sustituible sin que el cliente cambie su comportamiento. Si un servicio interpreta un campo distinto, o una v2 rompe una postcondición que v1 garantizaba, obligo a los consumidores a meter casos especiales &mdash; branching por proveedor o por versión &mdash; que es el equivalente distribuido del <code>if instanceof</code>. El costo se acumula: cada inconsistencia agrega una rama de configuración que nadie puede sacar después. Por eso trato la consistencia de contratos como una restricción arquitectónica dura, no como un detalle de implementación.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: clean-architecture-a-craftsman-s-guide-to-software-structure/chapters/21-chapter-9-lsp-the-liskov-substitution-principle.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 15 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l15">Lección 15: ISP: Interface Segregation Principle</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Segregar interfaces <strong>por cliente</strong> para eliminar dependencias y redeploys innecesarios. La versión chica es sobre recompilación; la versión grande, arquitectónica, es: <strong>no dependas de módulos que cargan equipaje que no usás</strong>.</p>
+  </div>
+
+  <h3>El problema (Clean Architecture, cap. 10)</h3>
+  <div class="key-concept">
+    Una clase <code>OPS</code> con operaciones <code>op1, op2, op3</code>. <code>User1</code> usa solo <code>op1</code>, <code>User2</code> solo <code>op2</code>, <code>User3</code> solo <code>op3</code>. En un lenguaje estáticamente tipado como Java, el código de <code>User1</code> <strong>depende inadvertidamente</strong> de <code>op2</code> y <code>op3</code> aunque no las llame. Un cambio en <code>op2</code> fuerza a <code>User1</code> a <strong>recompilar y redeployar</strong> aunque nada que le importe haya cambiado.
+  </div>
+
+  <pre><code>// MALO: interfaz "gorda" — User1 arrastra op2, op3
+interface OPS { op1(); op2(); op3(); }
+
+// BUENO: segregada por cliente
+interface U1Ops { op1(); }
+interface U2Ops { op2(); }
+interface U3Ops { op3(); }
+class OPS implements U1Ops, U2Ops, U3Ops { ... }
+// User1 depende de U1Ops → cambios en op2 no lo tocan</code></pre>
+
+  <h3>ISP y lenguaje: es más grave en tipado estático</h3>
+  <table>
+    <tr><th>Lenguaje</th><th>Dependencia</th><th>Consecuencia de una interfaz gorda</th></tr>
+    <tr><td><strong>Estático (Java, C#)</strong></td><td><code>import</code>/<code>using</code> crean dependencia de código-fuente</td><td>Recompilación y redeploy forzados de clientes que no usan lo cambiado</td></tr>
+    <tr><td><strong>Dinámico (Ruby, Python)</strong></td><td>Inferida en runtime, sin declaraciones de fuente</td><td>Sin dependencia de fuente &rarr; sistemas más flexibles y menos acoplados</td></tr>
+  </table>
+  <p>Esto podría hacerte concluir que ISP es un tema de <em>lenguaje</em>, no de arquitectura. Pero...</p>
+
+  <h3>ISP a escala de arquitectura</h3>
+  <div class="key-concept">
+    <strong>"Es dañino depender de módulos que contienen más de lo que necesitás."</strong> Un arquitecto quiere incluir el framework <code>F</code> en el sistema <code>S</code>. Pero <code>F</code> está atado a la base de datos <code>D</code>. Ahora <code>S</code> depende de <code>F</code> que depende de <code>D</code>. Si <code>D</code> tiene features que <code>F</code> no usa (y <code>S</code> no le importan), cambios en esas features pueden forzar redeploy de <code>F</code> y por ende de <code>S</code>. Peor: <em>una falla</em> en una feature de <code>D</code> puede causar fallas en <code>F</code> y <code>S</code>.
+  </div>
+  <p>La lección: "depender de algo que carga equipaje que no necesitás puede traerte problemas que no esperabas". Esta idea reaparece como <strong>Common Reuse Principle</strong> (CRP) a nivel de componentes: ISP es a clases lo que CRP es a componentes.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Ver ISP solo como "interfaces chicas por prolijidad". El punto medible es el <em>acoplamiento de fuente</em> que dispara recompilaciones/redeploys y propagación de fallas.</li>
+      <li>Segregar por <em>tipo técnico</em> en vez de <em>por cliente</em>. La segregación correcta es según qué necesita cada consumidor.</li>
+      <li>Crear "role interfaces" tan granulares que explotan en cantidad sin razón &mdash; balancear con el cliente real.</li>
+      <li>Ignorar la dimensión de fallas/deploy en sistemas distribuidos: importar una librería/servicio pesado por una sola función te acopla a todo su blast radius.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> parte una interfaz gorda en role-interfaces por cliente; explica por qué un consumidor no debe depender de métodos que no llama.</li>
+      <li><strong>Señal staff:</strong> eleva ISP a nivel de dependencias de librerías/servicios &mdash; "no traigas un framework que arrastra una DB que no usás" &mdash; y razona sobre <em>blast radius</em>: acoplamiento innecesario propaga no solo recompilaciones sino <em>fallas en runtime</em>. Conecta ISP con CRP (su forma de componentes) y con el "information hiding" del OCP.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Por qué es un problema que <code>User1</code> dependa de una interfaz con métodos que no usa?"</p>
+    <p>Porque en un lenguaje de tipado estático la dependencia de código-fuente es real aunque nunca llame esos métodos. Si <code>User1</code> depende de <code>OPS { op1, op2, op3 }</code> pero solo usa <code>op1</code>, un cambio en <code>op2</code> obliga a recompilar y redeployar <code>User1</code> &mdash; sin que nada que le importe haya cambiado. Eso es acoplamiento accidental que genera builds y deploys innecesarios y ralentiza a los equipos. La cura es segregar por cliente: <code>User1</code> depende de una <code>U1Ops { op1 }</code>, que <code>OPS</code> implementa junto con las otras. Así los cambios en <code>op2</code> no tocan a <code>User1</code>. En lenguajes dinámicos el problema casi desaparece porque no hay declaración de fuente, lo que los hace estructuralmente menos acoplados.</p>
+
+    <p class="q">2. "¿ISP es solo un tema de lenguajes estáticos?"</p>
+    <p>No, esa es la versión chica. La versión arquitectónica es independiente del lenguaje: <strong>es dañino depender de cualquier módulo que carga más de lo que necesitás</strong>. El ejemplo de Martin: mi sistema <code>S</code> quiere usar el framework <code>F</code>, pero <code>F</code> está atado a la base de datos <code>D</code>. Ahora dependo transitivamente de <code>D</code>. Si <code>D</code> cambia una feature que ni <code>F</code> ni <code>S</code> usan, me fuerza un redeploy; peor, una falla en esa feature de <code>D</code> puede propagarse y tirar abajo a <code>F</code> y a <code>S</code>. O sea, el equipaje no usado no solo cuesta recompilaciones: expande mi <em>blast radius</em> de fallas. Por eso a nivel de arquitectura elijo dependencias mínimas y evito traerme librerías o servicios pesados por una sola función.</p>
+
+    <p class="q">3. "¿Cómo se relaciona ISP con el Common Reuse Principle?"</p>
+    <p>CRP es la generalización de ISP a nivel de componentes. ISP dice "no dependas de <em>clases</em> que tienen métodos que no usás"; CRP dice "no dependas de <em>componentes</em> que tienen clases que no usás". Ambos se reducen al mismo lema: <em>no dependas de cosas que no necesitás</em>. La consecuencia práctica de CRP es que cuando dependés de un componente, querés depender de <em>todas</em> sus clases &mdash; si solo usás una, igual te comés cada recompilación/revalidación/redeploy de todo el componente cuando cambia. Así que las clases que van juntas en un componente deben ser inseparables en uso. Es la misma lógica de ISP escalada: minimizar dependencias sobre equipaje no usado, sea a nivel de método, clase o componente.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: clean-architecture-a-craftsman-s-guide-to-software-structure/chapters/22-chapter-10-isp-the-interface-segregation-principle.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 16 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l16">Lección 16: DIP e inyección de dependencias</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Invertir las dependencias hacia abstracciones <strong>estables</strong> y ubicar toda la construcción en la <em>composition root</em> (Main). El DIP es la frontera arquitectónica fundamental: separa lo abstracto (reglas) de lo concreto y volátil (detalles), con las flechas de fuente cruzando siempre hacia lo abstracto.</p>
+  </div>
+
+  <h3>Definición (Clean Architecture, cap. 11)</h3>
+  <div class="key-concept">
+    <strong>"Los sistemas más flexibles son aquellos cuyas dependencias de código-fuente refieren solo a abstracciones, no a concreciones."</strong> No es una regla absoluta: dependemos de concreciones <em>estables</em> (ej. <code>java.lang.String</code>) sin culpa, porque casi nunca cambian. Lo que evitamos es depender de las <strong>concreciones volátiles</strong> &mdash; los módulos que estamos desarrollando activamente y que cambian seguido.
+  </div>
+
+  <h3>Por qué las interfaces son menos volátiles</h3>
+  <p>Todo cambio en una interfaz abstracta implica un cambio en sus implementaciones; pero cambios en implementaciones <em>no</em> suelen requerir cambios en la interfaz. Por eso las interfaces son menos volátiles. Los buenos diseñadores trabajan para reducir aún más la volatilidad de las interfaces. Esto se traduce en prácticas de código concretas:</p>
+  <table>
+    <tr><th>Regla DIP</th><th>Por qué</th></tr>
+    <tr><td>No refieras a clases concretas volátiles; usá interfaces abstractas</td><td>Fuerza el uso de <strong>Abstract Factories</strong> para crear objetos</td></tr>
+    <tr><td>No derives de clases concretas volátiles</td><td>La herencia es la relación de fuente más fuerte y rígida</td></tr>
+    <tr><td>No sobreescribas funciones concretas</td><td>Heredás sus dependencias; mejor hacé la función abstracta y creá implementaciones</td></tr>
+    <tr><td>Nunca menciones el nombre de algo concreto y volátil</td><td>Es el principio mismo, reafirmado</td></tr>
+  </table>
+
+  <h3>Factories y la frontera abstracto/concreto</h3>
+  <pre><code>// La Application usa ConcreteImpl a través de Service, pero NO lo crea directo
+interface Service        { ... }
+interface ServiceFactory { Service makeSvc(); }
+
+class Application {
+  Service s = factory.makeSvc();   // sin dependencia de fuente a ConcreteImpl
+}
+class ServiceFactoryImpl implements ServiceFactory {
+  Service makeSvc() { return new ConcreteImpl(); }  // aquí vive lo concreto
+}</code></pre>
+  <div class="key-concept">
+    La <strong>curved line</strong> es un architectural boundary: separa lo abstracto (business rules de alto nivel) de lo concreto (detalles de implementación). <strong>Todas las dependencias de fuente cruzan esa línea apuntando hacia el lado abstracto.</strong> El flujo de control cruza en <em>sentido opuesto</em> a las dependencias de fuente &mdash; por eso se llama <em>Dependency Inversion</em>. Esta curva se convierte, en capítulos posteriores, en la <strong>Dependency Rule</strong>.
+  </div>
+
+  <h3>Concrete Components y Main</h3>
+  <p>Las violaciones del DIP no se pueden eliminar del todo (alguien tiene que hacer <code>new</code>), pero se pueden <strong>concentrar en pocos componentes concretos</strong> aislados del resto. Casi todo sistema tiene al menos uno: <code>main</code>. Main instancia <code>ServiceFactoryImpl</code> y la coloca en una variable global de tipo <code>ServiceFactory</code>; la Application accede a la factory por esa variable.</p>
+
+  <h3>DI y IoC en Clean Code (cap. 11): separar construcción de uso</h3>
+  <p>"El software debe separar el <strong>startup process</strong> &mdash; cuando se construyen y cablean las dependencias &mdash; de la <em>runtime logic</em>." El anti-patrón típico es LAZY INITIALIZATION mezclada con la lógica:</p>
+  <pre><code>// MALO: dependencia hardcodeada + viola SRP (construye Y usa)
+public Service getService() {
+  if (service == null)
+    service = new MyServiceImpl(...);  // ¿es el objeto correcto en TODO contexto?
+  return service;
+}</code></pre>
+  <ul>
+    <li><strong>Separation of Main:</strong> mover toda la construcción a <code>main</code> (o módulos llamados por main); el resto del sistema asume que todo ya fue construido y cableado. Las flechas de dependencia cruzan la barrera <em>alejándose</em> de main &mdash; la app no sabe nada de main ni del proceso de construcción.</li>
+    <li><strong>Factories:</strong> cuando la app necesita controlar <em>cuándo</em> se crea un objeto (ej. <code>LineItem</code> en un <code>Order</code>), usá Abstract Factory: la app controla el timing, pero los detalles de construcción quedan del lado de main.</li>
+    <li><strong>Dependency Injection / IoC:</strong> el objeto es <em>completamente pasivo</em> &mdash; no resuelve sus dependencias, las recibe por constructor o setter. Un contenedor "autoritativo" (main o un DI-container tipo Spring) instancia y cablea. IoC mueve responsabilidades secundarias fuera del objeto, apoyando el SRP.</li>
+  </ul>
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Confundir "DIP" con "usar un DI framework". El framework es opcional; DIP es <em>dirección de dependencias hacia abstracciones</em>. Y el framework DI debe confinarse a Main (ver Lección 19).</li>
+      <li>Dejar el framework DI regado por todo el código. Se inyecta en Main; Main distribuye normalmente, sin el framework.</li>
+      <li>Abstraer concreciones <em>estables</em> (<code>String</code>, listas del stdlib). DIP es sobre concreciones <strong>volátiles</strong>.</li>
+      <li>LAZY INITIALIZATION esparcida: mezcla construcción con uso, viola SRP y hardcodea dependencias (imposible de testear sin resolver el árbol completo).</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> inyecta por constructor, testea con test-doubles gracias a una interfaz (ej. <code>StockExchange</code> stub en vez de <code>TokyoStockExchange</code> real), y reconoce el smell del <code>new</code> de un objeto volátil en medio de la lógica.</li>
+      <li><strong>Señal staff:</strong> ubica la construcción en una <em>composition root</em> única, entiende que el flujo de control y las dependencias de fuente van en direcciones opuestas cruzando el boundary, confina el DI-container a Main, y sabe que DI es una aplicación de IoC que soporta SRP moviendo la responsabilidad de wiring a un mecanismo dedicado.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Qué es exactamente lo que se 'invierte' en la inversión de dependencias?"</p>
+    <p>Se invierte la <strong>dependencia de código-fuente respecto del flujo de control</strong>. Normalmente, si un módulo de alto nivel llama a uno de bajo nivel, el de alto nivel tiene que mencionar (importar) al de bajo nivel: la dependencia de fuente sigue al flujo de control. Metiendo una interfaz que declara lo que el alto nivel necesita, y haciendo que el <em>bajo nivel implemente</em> esa interfaz, la dependencia de fuente ahora apunta desde el detalle concreto hacia la abstracción &mdash; en sentido <em>opuesto</em> al flujo de control. El resultado es un architectural boundary: de un lado las reglas de negocio abstractas y estables, del otro los detalles concretos y volátiles, con todas las flechas de fuente cruzando hacia el lado abstracto. No confundir con usar un DI-container: eso es una herramienta; la inversión es la dirección de las dependencias.</p>
+
+    <p class="q">2. "Veo <code>service = new MyServiceImpl(...)</code> dentro de un getter con lazy init. ¿Qué está mal?"</p>
+    <p>Varias cosas. Primero, hardcodea una dependencia concreta: no puedo compilar sin resolver <code>MyServiceImpl</code> y todo lo que su constructor necesita, aunque nunca use el objeto en runtime. Segundo, mezcla <em>construcción</em> con <em>uso</em>, así que el método hace más de una cosa &mdash; viola SRP. Tercero, hace el testing difícil: para testear tengo que asegurarme de inyectar un test-double antes de que se llame, y como la lógica de construcción está enredada con la de runtime, tengo que testear también el path del <code>null</code>. Cuarto, ¿es <code>MyServiceImpl</code> el objeto correcto en <em>todo</em> contexto? La clase no debería conocer el contexto global. La cura: sacar toda la construcción a Main o a una factory/DI-container, y que esta clase reciba el <code>Service</code> ya construido por constructor, quedando pasiva.</p>
+
+    <p class="q">3. "¿Dónde debería vivir el código de construcción y el DI framework en tu arquitectura?"</p>
+    <p>Toda la construcción y wiring van en la <strong>composition root</strong> &mdash; Main, o módulos llamados por Main. Main es "el detalle más sucio", el componente concreto de más bajo nivel donde se concentran las violaciones inevitables del DIP (alguien tiene que hacer <code>new</code> de las concreciones). Ahí se instancian las factories, estrategias y facilities globales, y recién entonces se le cede el control a la parte abstracta de alto nivel. El DI framework (Spring, etc.) debe <strong>confinarse a Main</strong>: se inyectan las dependencias ahí y Main las distribuye normalmente hacia abajo, sin que el resto del código sepa que existe el framework. Así el sistema no queda acoplado al DI-container &mdash; podés cambiarlo o sacarlo tocando solo Main. Como bonus, podés tener varios Main (Dev, Test, Prod, por cliente) como plugins de configuración.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: clean-architecture-a-craftsman-s-guide-to-software-structure/chapters/23-chapter-11-dip-the-dependency-inversion-principle.md &bull; clean-code/chapters/12-chapter-11-systems.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 17 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l17">Lección 17: Cohesión, acoplamiento y connascence</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Adquirir <strong>vocabulario preciso</strong> para evaluar la calidad del acoplamiento más allá de "esto está acoplado". Nombrar con exactitud (connascence, LCOM, afferent/efferent, abstractness/instability) lo que en la Fase 1 (ortogonalidad, Law of Demeter) se describía informalmente.</p>
+  </div>
+
+  <h3>Modularidad vs granularidad (Fundamentals, cap. 3)</h3>
+  <div class="key-concept">
+    <strong>Modularidad</strong> = romper el sistema en piezas (monolito &rarr; microservicios). <strong>Granularidad</strong> = el <em>tamaño</em> de esas piezas. "Embrace modularity, but beware of granularity" (Mark Richards): es la granularidad mal manejada la que produce Spaghetti Architecture, Distributed Monoliths y el Big Ball of Distributed Mud &mdash; porque acopla las piezas entre sí.
+  </div>
+
+  <h3>Cohesión y LCOM</h3>
+  <p>Cohesión = qué tan relacionadas están las partes que viven juntas en un módulo. Constantine: "intentar dividir un módulo cohesivo solo aumenta el acoplamiento y reduce la legibilidad". La métrica estructural es <strong>LCOM (Lack of Cohesion in Methods)</strong>, del Chidamber &amp; Kemerer suite: mide la suma de conjuntos de métodos que <em>no</em> comparten campos. Alto LCOM = campos <code>a</code> y <code>b</code> con métodos que tocan solo <code>a</code> o solo <code>b</code> &rarr; hay dos clases tratando de salir. <strong>Limitación:</strong> LCOM solo detecta falta de cohesión <em>estructural</em>, no puede decir si las piezas encajan <em>lógicamente</em> (recordá la 2da ley: <em>why</em> importa más que <em>how</em>).</p>
+
+  <h4>Escala de cohesión (mejor a peor)</h4>
+  <table>
+    <tr><th>Tipo</th><th>Qué liga a los elementos</th></tr>
+    <tr><td><strong>Functional</strong></td><td>Todo relacionado; el módulo tiene todo lo esencial para funcionar (ideal)</td></tr>
+    <tr><td>Sequential</td><td>La salida de uno es la entrada del otro</td></tr>
+    <tr><td>Communicational</td><td>Operan sobre la misma info / contribuyen al mismo output</td></tr>
+    <tr><td>Procedural</td><td>Deben ejecutarse en cierto orden</td></tr>
+    <tr><td>Temporal</td><td>Ligados por timing (ej. inicialización al startup)</td></tr>
+    <tr><td>Logical</td><td>Relacionados lógica pero no funcionalmente (ej. <code>StringUtils</code>)</td></tr>
+    <tr><td><strong>Coincidental</strong></td><td>Solo comparten el mismo archivo (la peor)</td></tr>
+  </table>
+
+  <h3>Acoplamiento: afferent y efferent</h3>
+  <ul>
+    <li><strong>Afferent coupling (C<sub>a</sub>):</strong> conexiones <em>entrantes</em> &mdash; cuántos artefactos dependen de este. (Mnemónico: <em>a</em>fferent = <em>a</em>rriving, incoming.)</li>
+    <li><strong>Efferent coupling (C<sub>e</sub>):</strong> conexiones <em>salientes</em> &mdash; de cuántos otros depende este. (<em>e</em>fferent = <em>e</em>xit.)</li>
+  </ul>
+  <p>Métricas derivadas (de Robert C. Martin, ver Lección 18 para el detalle):</p>
+  <ul>
+    <li><strong>Abstractness</strong> A = m<sub>a</sub> / (m<sub>a</sub> + m<sub>c</sub>) &mdash; ratio de artefactos abstractos a totales.</li>
+    <li><strong>Instability</strong> I = C<sub>e</sub> / (C<sub>e</sub> + C<sub>a</sub>) &mdash; volatilidad; alto = se rompe fácil al cambiar.</li>
+    <li><strong>Distance from the Main Sequence</strong> D = |A + I &minus; 1| &mdash; balance entre abstracción y estabilidad.</li>
+  </ul>
+
+  <h3>Connascence (Meilir Page-Jones): el vocabulario preciso</h3>
+  <div class="key-concept">
+    <strong>Dos componentes son connascentes si un cambio en uno requiere modificar el otro para mantener la correctitud del sistema.</strong> No es una métrica como afferent/efferent; es un <em>lenguaje</em> para describir tipos de acoplamiento con precisión (como los design patterns dan nombre a soluciones). Se divide en estática (source-code) y dinámica (runtime).
+  </div>
+
+  <table>
+    <tr><th>Estática (source-code)</th><th>Los componentes deben coincidir en...</th></tr>
+    <tr><td><strong>Name</strong></td><td>el nombre de una entidad (la más débil y deseable; refactors triviales)</td></tr>
+    <tr><td><strong>Type</strong></td><td>el tipo de una entidad</td></tr>
+    <tr><td><strong>Meaning / Convention</strong></td><td>el significado de valores (ej. <code>int TRUE=1</code> hardcodeado en vez de constante)</td></tr>
+    <tr><td><strong>Position</strong></td><td>el orden de los valores (args posicionales: <code>updateSeat("14D","Ford,N")</code>)</td></tr>
+    <tr><td><strong>Algorithm</strong></td><td>un algoritmo (ej. hash que corre igual en cliente y servidor)</td></tr>
+  </table>
+  <table>
+    <tr><th>Dinámica (runtime)</th><th>Importa...</th></tr>
+    <tr><td><strong>Execution</strong></td><td>el orden de ejecución de los componentes</td></tr>
+    <tr><td><strong>Timing</strong></td><td>el timing (ej. race condition entre dos threads)</td></tr>
+    <tr><td><strong>Value</strong></td><td>varios valores dependen entre sí y deben cambiar juntos (ej. corners de un rectángulo; transacciones distribuidas)</td></tr>
+    <tr><td><strong>Identity</strong></td><td>referenciar la misma entidad (ej. una distributed queue compartida)</td></tr>
+  </table>
+
+  <h4>Propiedades: strength, locality, degree</h4>
+  <ul>
+    <li><strong>Strength:</strong> qué tan fácil es refactorizar ese acoplamiento. La estática es preferible a la dinámica (se detecta por análisis de fuente y las tools modernas la mejoran trivialmente).</li>
+    <li><strong>Locality:</strong> qué tan próximos están los módulos. Formas fuertes de connascence son <em>tolerables</em> si el código está cerca (mismo módulo), y problemáticas si está lejos. (Conecta con Bounded Context de DDD: limitar el scope del acoplamiento de implementación.)</li>
+    <li><strong>Degree:</strong> el tamaño del impacto &mdash; ¿cambiar una clase afecta a pocas o a muchas? Menor degree daña menos.</li>
+  </ul>
+  <div class="key-concept">
+    <strong>Reglas de Jim Weirich:</strong>
+    <ul>
+      <li><strong>Rule of Degree:</strong> convertí formas fuertes de connascence en formas más débiles (ej. Meaning &rarr; Name creando una constante).</li>
+      <li><strong>Rule of Locality:</strong> a mayor distancia entre elementos, usá formas más débiles de connascence.</li>
+    </ul>
+    Guías de Page-Jones: minimizá la connascence total encapsulando; minimizá la que cruza límites de encapsulación; maximizá la connascence <em>dentro</em> de los límites.
+  </div>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Decir "está muy acoplado" sin nombrar <em>qué tipo</em>. La señal de nivel es usar el vocabulario: "esto es Connascence of Position, refactorizá a Connascence of Name con un objeto de parámetros".</li>
+      <li>Tratar LCOM como verdad absoluta. Solo mide cohesión <em>estructural</em>; no sabe si algo encaja lógicamente.</li>
+      <li>Confundir afferent con efferent (los nombres se parecen a propósito &mdash; error histórico de Yourdon/Constantine). Mnemónico: <em>a</em>=incoming, <em>e</em>=exit.</li>
+      <li>Ignorar que connascence fuerte <em>local</em> es aceptable; querer eliminar toda connascence es imposible y contraproducente.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> distingue cohesión de acoplamiento, calcula instability/abstractness, y reconoce magic values como acoplamiento a refactorizar.</li>
+      <li><strong>Señal staff:</strong> usa connascence como lenguaje de code review, razona con strength/locality/degree juntas ("connascence fuerte pero local está OK"), conecta locality con Bounded Context de DDD, y sabe que la dirección de mejora es convertir dinámica&rarr;estática y fuerte&rarr;débil, en vez de perseguir "acoplamiento cero".</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "En un code review ves <code>updateSeat(\"14D\", \"Ford, N\")</code>. ¿Qué tipo de acoplamiento es y cómo lo mejorás?"</p>
+    <p>Es <strong>Connascence of Position</strong>: quien llama y quien define la función deben coincidir en el <em>orden</em> de los argumentos. Los tipos pueden ser correctos (dos <code>String</code>) y aún así invertir el significado &mdash; nombre y asiento intercambiados &mdash; y el compilador no lo atrapa. Es una forma relativamente fuerte de connascence estática. La mejora, por la Rule of Degree, es convertirla en una forma más débil: refactorizar a <strong>Connascence of Name</strong> usando un objeto de parámetros o argumentos nombrados (<code>updateSeat(new SeatAssignment(name: "Ford, N", location: "14D"))</code>). Ahora el acoplamiento es sobre nombres, que las herramientas de refactor manejan trivialmente y que hacen imposible invertir por accidente.</p>
+
+    <p class="q">2. "¿Qué es connascence y por qué usar ese vocabulario en vez de decir 'esto está acoplado'?"</p>
+    <p>Dos componentes son connascentes si cambiar uno obliga a cambiar el otro para mantener la correctitud. Connascence no es una métrica como afferent/efferent coupling &mdash; es un <em>lenguaje</em> preciso para clasificar el acoplamiento, igual que los design patterns dan nombre a soluciones. En vez de "esto está acoplado" puedo decir "hay Connascence of Algorithm entre el hash del cliente y el del servidor", lo que comunica exactamente el tipo, la fragilidad y la dirección de mejora. Se divide en estática (Name, Type, Meaning, Position, Algorithm &mdash; detectable por análisis de fuente) y dinámica (Execution, Timing, Value, Identity &mdash; en runtime, más peligrosa). Y tiene tres propiedades que se evalúan juntas: strength (qué tan refactorizable), locality (qué tan cerca están los módulos) y degree (a cuántas cosas afecta). El objetivo no es acoplamiento cero &mdash; imposible &mdash; sino convertir formas fuertes en débiles y dinámicas en estáticas, especialmente cuando cruzan límites de módulo.</p>
+
+    <p class="q">3. "¿Cuándo es aceptable tener acoplamiento fuerte entre dos clases?"</p>
+    <p>Cuando la <strong>locality</strong> es alta: están en el mismo módulo / bounded context. Page-Jones y Weirich lo formalizan con la Rule of Locality: a mayor distancia entre elementos, usá formas más débiles de connascence; pero código próximo tolera &mdash; incluso se beneficia de &mdash; formas más fuertes. Dos clases en el mismo módulo con Connascence of Meaning es mucho menos "code smell" que las mismas dos clases en módulos separados. Por eso las guías de Page-Jones dicen: <em>maximizá</em> la connascence dentro de los límites de encapsulación y <em>minimizá</em> la que los cruza. Es exactamente la misma intuición que el Bounded Context de DDD: concentrá el acoplamiento de implementación (alto) en un scope chico y bien delimitado, y exponé hacia afuera solo acoplamiento débil. Acoplamiento fuerte local no es deuda; acoplamiento fuerte distribuido sí.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: fundamentals-of-software-architecture/chapters/05-3-modularity.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 18 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l18">Lección 18: Principios de componentes: cohesión y acoplamiento</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Decidir el <strong>tamaño de módulo/paquete</strong> y medir la salud del grafo de dependencias con métricas cuantificables. Los 6 principios de componentes (REP/CCP/CRP + ADP/SDP/SAP) más el Main Sequence dan al arquitecto herramientas objetivas donde antes había intuición.</p>
+  </div>
+
+  <h3>Cohesión de componentes: el triángulo de tensión (Clean Architecture, cap. 13)</h3>
+  <table>
+    <tr><th>Principio</th><th>Enunciado</th><th>Efecto en el tamaño</th></tr>
+    <tr><td><strong>REP</strong> (Reuse/Release Equivalence)</td><td>"El grano de reuso es el grano de release." Lo que se reusa junto debe releasearse junto (con versión y tracking)</td><td>Inclusivo (agranda)</td></tr>
+    <tr><td><strong>CCP</strong> (Common Closure)</td><td>Agrupá clases que cambian por las mismas razones y al mismo tiempo. Es el SRP de componentes / la closure del OCP</td><td>Inclusivo (agranda)</td></tr>
+    <tr><td><strong>CRP</strong> (Common Reuse)</td><td>No fuerces a los usuarios a depender de cosas que no necesitan. Es el ISP de componentes</td><td>Exclusivo (achica)</td></tr>
+  </table>
+  <div class="key-concept">
+    <strong>Los tres principios pelean entre sí.</strong> REP y CCP agrandan; CRP achica. El buen arquitecto encuentra una posición en el triángulo que sirve a las preocupaciones <em>actuales</em> del equipo &mdash; y sabe que van a cambiar. Regla de evolución: los proyectos arrancan del lado derecho (sacrificando reuso: develop-ability &gt; reusability), y se deslizan a la izquierda al madurar y ser reusados por otros. <strong>La estructura de componentes jitterea con el tiempo.</strong>
+  </div>
+
+  <h3>Acoplamiento de componentes (cap. 14)</h3>
+
+  <h4>ADP: Acyclic Dependencies Principle</h4>
+  <p><strong>"No permitas ciclos en el grafo de dependencias de componentes."</strong> Resuelve el "morning after syndrome" (llegás y tu código ya no anda porque alguien cambió algo de lo que dependés). El grafo debe ser un <strong>DAG</strong> (directed acyclic graph): desde cualquier componente, siguiendo las flechas, nunca volvés al mismo. Un ciclo (ej. <code>Entities</code>&rarr;<code>Authorizer</code>&rarr;<code>Interactors</code>&rarr;<code>Entities</code>) funde esos componentes en uno solo &mdash; todos deben usar exactamente el mismo release, testear un componente arrastra construir los otros. Dos formas de romper el ciclo:</p>
+  <ul>
+    <li><strong>Aplicar DIP:</strong> crear una interfaz con lo que el dependiente necesita, ponerla en el componente A y heredarla en B &mdash; invierte la dependencia.</li>
+    <li><strong>Crear un componente nuevo</strong> del que ambos dependan, moviendo ahí las clases compartidas (el grafo <em>crece</em> &mdash; "jitters").</li>
+  </ul>
+  <p>Corolario: <strong>el grafo de componentes no se diseña top-down</strong>. No describe la función del sistema; es un mapa de <em>buildability y maintainability</em>. Evoluciona con el sistema, guiado por aislar volatilidad.</p>
+
+  <h4>SDP: Stable Dependencies Principle</h4>
+  <p><strong>"Depende en la dirección de la estabilidad."</strong> Estabilidad ≠ frecuencia de cambio; es "cuánto trabajo cuesta cambiarlo". Un componente con muchas dependencias entrantes es <em>estable</em> (cuesta cambiarlo, muchos lo obligarían a reconciliar) e <em>independiente</em>. Métrica:</p>
+  <div class="key-concept">
+    <strong>Instability</strong> <code>I = Fan-out / (Fan-in + Fan-out) = C<sub>e</sub> / (C<sub>a</sub> + C<sub>e</sub>)</code>, rango [0,1]. <code>I=0</code> = maximamente estable (responsable + independiente); <code>I=1</code> = maximamente inestable (irresponsable + dependiente). <strong>El SDP exige que I decrezca en la dirección de las dependencias</strong> &mdash; un componente debe depender solo de componentes con I <em>menor o igual</em>. Convención de diagrama: los inestables arriba; toda flecha que apunta para arriba viola el SDP.
+  </div>
+
+  <h4>SAP: Stable Abstractions Principle</h4>
+  <p><strong>"Un componente debe ser tan abstracto como estable."</strong> ¿Dónde ponemos la política de alto nivel que no queremos que cambie? En componentes estables (I=0). Pero eso los haría rígidos... a menos que sean <em>abstractos</em> (OCP: extensibles sin modificar). Métrica:</p>
+  <div class="key-concept">
+    <strong>Abstractness</strong> <code>A = Na / Nc</code> (interfaces+abstractas / total de clases), rango [0,1]. <strong>SAP + SDP = DIP a nivel de componentes:</strong> las dependencias corren hacia la estabilidad (SDP) y la estabilidad implica abstracción (SAP), por lo tanto las dependencias corren hacia la abstracción.
+  </div>
+
+  <h4>El Main Sequence y la distancia D</h4>
+  <pre><code>A (Abstractness)
+1 |(0,1) ·                          Zone of
+  |        ·  ·                     Uselessness
+  |           ·  ·        (1,1) ────┐  demasiado abstracto,
+  |              M A I N ·          │  sin dependientes
+  |                 ·  ·  ·         │
+  |     Zone of        ·  ·  ·      │
+  |     Pain (0,0)────────────·(1,0)┘
+0 └───────────────────────────────── I (Instability)
+  0                                 1</code></pre>
+  <ul>
+    <li><strong>Zone of Pain</strong> (0,0): estable + concreto &rarr; rígido e inextensible. Ej: schema de DB (volátil, concreto, muy dependido). Nonvolatile como <code>String</code> es inofensivo acá.</li>
+    <li><strong>Zone of Uselessness</strong> (1,1): abstracto + sin dependientes &rarr; detritus (abstracciones que nadie implementó).</li>
+    <li><strong>Main Sequence:</strong> la línea de (1,0) a (0,1), máximamente distante de ambas zonas. Lo ideal es estar en los endpoints o cerca de la línea.</li>
+    <li><strong>Distance</strong> <code>D = |A + I &minus; 1|</code>, rango [0,1]. D=0 = sobre la Main Sequence. Componentes con D alto se reexaminan. Se puede plotear D en el tiempo para detectar <em>drift</em> (ej. dependencias raras colándose en <code>Payroll</code>).</li>
+  </ul>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Diseñar el grafo de componentes top-down al inicio. No describe función; es un mapa de build/maintain que <em>evoluciona</em>. Diseñarlo antes de tener clases garantiza ciclos.</li>
+      <li>Tratar las métricas como dogma ("D debe ser 0"). Martin: "una métrica no es un dios; es una medición contra un estándar arbitrario". Un schema de DB en Zone of Pain puede ser inevitable.</li>
+      <li>Confundir estabilidad con "no cambia". Estabilidad = costo de cambiar = cantidad de dependientes entrantes.</li>
+      <li>No reconocer que REP/CCP/CRP están en tensión &mdash; querer optimizar los tres a la vez.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> calcula I y A, detecta un ciclo y lo rompe con DIP o un componente nuevo, ubica la política de alto nivel en componentes estables+abstractos.</li>
+      <li><strong>Señal staff:</strong> razona con el triángulo de tensión REP/CCP/CRP y su evolución en el tiempo (develop-ability primero, reuse después), usa la Main Sequence y la distancia D como métrica de <em>drift</em> monitoreada en el tiempo, entiende SDP+SAP como el DIP de componentes, y trata las métricas como guía imperfecta y no como ley.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Cómo decidís qué clases van juntas en un componente?"</p>
+    <p>Balanceando tres principios en tensión. <strong>REP</strong> (Reuse/Release Equivalence): lo que se reusa junto debe releasearse junto. <strong>CCP</strong> (Common Closure, el SRP de componentes): agrupá lo que cambia por las mismas razones y al mismo tiempo, para que un cambio impacte un solo componente. <strong>CRP</strong> (Common Reuse, el ISP de componentes): no fuerces a los usuarios a depender de clases que no usan. REP y CCP agrandan el componente; CRP lo achica &mdash; están en tensión, y no hay óptimo estático. Además la respuesta cambia con el tiempo: al principio de un proyecto pesa más CCP porque develop-ability &gt; reusability, así que arranco del lado "grande/develop-able" del triángulo; a medida que otros proyectos reusan mi código me deslizo hacia CRP/REP. Por eso la estructura de componentes jitterea y evoluciona; no la fijo de una.</p>
+
+    <p class="q">2. "Encontrás un ciclo de dependencias entre tres componentes. ¿Qué hacés y por qué importa?"</p>
+    <p>Importa porque un ciclo viola el ADP y fusiona los tres componentes en un solo bloque: todos deben usar exactamente el mismo release, testear uno obliga a construir los otros dos, y aparece el "morning after syndrome". El grafo tiene que ser un DAG. Para romperlo tengo dos mecanismos. Uno: aplicar DIP &mdash; creo una interfaz con lo que el componente dependiente necesita, la pongo en el componente que quiero proteger y la implemento en el otro, invirtiendo la flecha. Dos: crear un componente nuevo del que ambos dependan y mover ahí las clases compartidas. La segunda opción hace crecer el grafo, lo cual es normal &mdash; la estructura de componentes "jitters and grows" con los requisitos. Y esto explica por qué el grafo no se diseña top-down: no representa la función del sistema, es un mapa de buildability que evoluciona con el código, guiado por aislar la volatilidad.</p>
+
+    <p class="q">3. "¿Qué es la Main Sequence y cómo la usás en la práctica?"</p>
+    <p>Es la línea ideal en el gráfico de Abstractness (A) vs Instability (I), que va de (1,0) &mdash; concreto e inestable &mdash; a (0,1) &mdash; abstracto y estable. Sale de combinar dos principios: SDP dice que las dependencias deben correr hacia la estabilidad (I decreciente), y SAP dice que un componente debe ser tan abstracto como estable; juntos son el DIP a nivel de componentes. Un componente sano cae cerca de esa línea. Lejos hay dos zonas de exclusión: la <strong>Zone of Pain</strong> (0,0), estable y concreto &mdash; rígido e inextensible, como un schema de DB muy dependido; y la <strong>Zone of Uselessness</strong> (1,1), abstracto sin dependientes &mdash; abstracciones muertas. Lo cuantifico con la <strong>distancia D = |A + I &minus; 1|</strong>: D=0 está sobre la línea. En la práctica ploteo D por componente y lo <em>monitoreo en el tiempo</em>: si un componente como Payroll empieza a driftear lejos de la Main Sequence release tras release, es señal de que se le están colando dependencias raras y vale la pena investigarlo. Eso sí &mdash; las métricas son una guía imperfecta, no una ley; un schema en la Zone of Pain puede ser inevitable.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: clean-architecture-a-craftsman-s-guide-to-software-structure/chapters/26-chapter-13-component-cohesion.md &bull; 27-chapter-14-component-coupling.md &bull; fundamentals-of-software-architecture/chapters/05-3-modularity.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 19 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l19">Lección 19: Component-based thinking y la Main Component</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Identificar componentes lógicos <strong>por responsabilidad</strong> (no por entidad) de forma iterativa, y ubicar todo el wiring en un <strong>Main aislado</strong> que actúa como plugin de la aplicación. Es el nivel en el que un arquitecto "ve" el sistema.</p>
+  </div>
+
+  <h3>Arquitectura lógica vs física (Fundamentals, cap. 8)</h3>
+  <table>
+    <tr><th>Lógica</th><th>Física</th></tr>
+    <tr><td>Componentes (building blocks) e interacciones; qué hace el sistema y cómo se demarca la funcionalidad</td><td>Servicios, UIs, bases de datos, estilos arquitectónicos concretos (microservicios, layered, event-driven)</td></tr>
+    <tr><td>Se manifiesta en namespaces / directorios (los leaf nodes son los componentes; los superiores, dominios/subdominios)</td><td>Deployment units reales</td></tr>
+  </table>
+  <p>Es generalmente <em>independiente</em> de la física: al crear la lógica ni siquiera sabés todavía si irá a un monolito o a servicios separados. <strong>Error común:</strong> saltear la lógica y arrancar por la física &mdash; produce arquitecturas no estructuradas, difíciles de mantener/testear/deployar, porque la física no muestra dónde está la funcionalidad.</p>
+
+  <h3>Identificación iterativa de componentes (el feedback loop)</h3>
+  <p>Ciclo que nunca termina: identificar core components &rarr; asignar user stories &rarr; analizar roles/responsabilidades &rarr; analizar architectural characteristics &rarr; refactorizar. No trates de hacerlos perfectos la primera vez (cuando <em>menos</em> sabés del sistema); hacé un "best guess" &mdash; los componentes son <strong>baldes vacíos</strong> que se van llenando con requisitos.</p>
+
+  <table>
+    <tr><th>Enfoque</th><th>Cómo</th><th>Veredicto</th></tr>
+    <tr><td><strong>Workflow</strong></td><td>Un componente por paso del happy-path (Item Browser, Order Placement, Order Payment...). No todo paso da componente nuevo</td><td class="good">Útil</td></tr>
+    <tr><td><strong>Actor/Action</strong></td><td>Identificá actores (incluido "el sistema") y sus acciones mayores; un componente por acción</td><td class="good">Útil (genera más componentes; buen default general)</td></tr>
+    <tr><td><strong>Entity Trap</strong></td><td>Derivar componentes de entidades: <code>Customer</code>&rarr;<code>CustomerManager</code>, <code>Order</code>&rarr;<code>OrderManager</code></td><td class="bad">ANTIPATRÓN</td></tr>
+  </table>
+
+  <div class="warning">
+    <strong>El Entity Trap en detalle:</strong> nombres ambiguos (<code>OrderManager</code> "maneja órdenes" = no dice nada) vs descriptivos (<code>Validate Order</code>). Sufijos como <em>Manager, Supervisor, Controller, Handler, Engine, Processor</em> son señal del trap. Los componentes se vuelven <em>dumping grounds</em> "kitchen sink" con toda la funcionalidad del dominio, demasiado coarse-grained, difíciles de mantener/testear/deployar. Si el sistema es <em>realmente</em> CRUD sobre entidades, no necesita arquitectura &mdash; necesita un framework CRUD / low-code.
+  </div>
+
+  <h3>Analizar roles y responsabilidades (cohesión)</h3>
+  <p>Al escribir la <em>role &amp; responsibility statement</em> de un componente, si aparecen conjunciones (<em>and, also, in addition, as well as</em>) o exceso de comas, está tomando demasiada responsabilidad. Ej: <code>Order Placement</code> que además aplica pago, ajusta inventario y manda emails &rarr; separar en <code>Payment</code>, <code>Inventory</code>, <code>Customer Notification</code>. El código de cada componente vive en su propio directorio/namespace.</p>
+
+  <h3>La Main Component (Clean Architecture, cap. 26)</h3>
+  <div class="key-concept">
+    <strong>Main es el "ultimate detail" &mdash; la política de más bajo nivel, el componente más sucio de todos.</strong> Es el punto de entrada; nada (salvo el OS) depende de él. Su trabajo: crear todas las Factories, Strategies y facilities globales, y luego <em>ceder el control</em> a las porciones abstractas de alto nivel. Es donde el DI framework inyecta las dependencias &mdash; una vez inyectadas en Main, Main las distribuye normalmente, <em>sin</em> usar el framework.
+  </div>
+  <p>En el ejemplo de Hunt the Wumpus, Main carga los strings que el cuerpo del código no debe conocer, usa <code>HtwFactory.makeGame(...)</code> pasándole el nombre de la clase (aún "más sucia" que Main, para que cambios en ella no recompilen Main), crea el input stream, corre el loop principal interpretando comandos, pero <strong>delega todo el procesamiento a componentes de más alto nivel</strong>.</p>
+  <div class="key-concept">
+    <strong>Main como plugin:</strong> pensalo como un plugin que setea condiciones iniciales, junta recursos externos y cede control. Como es plugin, podés tener <strong>muchos Main</strong> &mdash; uno por config: Dev, Test, Production, por país, por jurisdicción, por cliente. Así el problema de configuración se vuelve mucho más fácil.
+  </div>
+  <p>Esto conecta con "separar construcción de uso" de Clean Code (Lección 16): mover la construcción a Main deja las flechas de dependencia apuntando <em>desde</em> Main <em>hacia</em> la app &mdash; la app no sabe de Main.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Caer en el Entity Trap: proponer <code>UserManager</code>, <code>OrderManager</code>. Delátalo el sufijo Manager/Handler/Processor.</li>
+      <li>Confundir arquitectura lógica con física; saltar directo a "microservicios" sin haber demarcado la funcionalidad lógica primero.</li>
+      <li>Querer los componentes perfectos de entrada. Es iterativo &mdash; baldes vacíos que evolucionan.</li>
+      <li>Regar el DI framework por toda la app. Se inyecta en Main; Main distribuye sin el framework.</li>
+      <li>Poner lógica de negocio en Main. Main es solo wiring + condiciones iniciales; delega todo lo demás.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> identifica componentes por responsabilidad con nombres descriptivos (<code>Validate Order</code>, no <code>OrderManager</code>), usa Actor/Action o Workflow, detecta cuándo un componente hace demasiado.</li>
+      <li><strong>Señal staff:</strong> separa arquitectura lógica de física y explica por qué la lógica va primero; trata la identificación como feedback loop iterativo; ubica todo el wiring en un Main aislado como plugin, con múltiples Main por entorno/cliente; confina el DI-container a Main. Reconoce el Entity Trap al vuelo y sabe que un sistema CRUD puro no necesita arquitectura.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Un dev propone componentes <code>CustomerManager</code>, <code>OrderManager</code>, <code>ItemManager</code>. ¿Qué le decís?"</p>
+    <p>Que cayó en el <strong>Entity Trap</strong>, un antipatrón. El delator es el sufijo <em>Manager</em> (también Handler, Processor, Engine, Supervisor, Controller): "¿qué hace <code>OrderManager</code>? Maneja órdenes" &mdash; no dice nada de su rol real. Estos componentes se vuelven dumping grounds: <em>toda</em> la funcionalidad de órdenes (validar, colocar, cumplir, enviar, trackear) termina en un solo balde coarse-grained, difícil de mantener, testear y deployar. La alternativa es identificar componentes por <em>responsabilidad</em> con nombres descriptivos &mdash; <code>Validate Order</code>, <code>Order Fulfillment</code>, <code>Order Shipment</code> &mdash; usando el enfoque Actor/Action o Workflow. Y una nota importante: si el sistema realmente es CRUD puro sobre entidades, no necesita arquitectura en absoluto &mdash; necesita un framework CRUD o low-code. El Entity Trap suele ser señal de que no había un problema arquitectónico genuino, o de que no se pensó en responsabilidades.</p>
+
+    <p class="q">2. "¿Por qué separar arquitectura lógica de física, y cuál hacés primero?"</p>
+    <p>La lógica muestra <em>qué</em> hace el sistema y cómo se demarca la funcionalidad &mdash; los componentes como building blocks y sus interacciones, manifestados en namespaces/directorios. La física muestra <em>cómo</em> se despliega: servicios, UIs, bases de datos, el estilo arquitectónico concreto. Hago la lógica <strong>primero</strong> y es generalmente independiente de la física: al diseñarla ni siquiera necesito saber todavía si irá a un monolito o a microservicios. Si salteo la lógica y arranco por la física, termino con arquitecturas no estructuradas donde la funcionalidad está desparramada &mdash; en un diagrama físico el "payment processing" puede estar repartido entre varios servicios y no se ve cómo encaja. La lógica le da a los equipos la guía de cómo organizar el código; la física sin lógica no. Además la lógica se hace de forma iterativa, como un feedback loop: componentes "baldes vacíos" que se llenan con user stories y se refinan analizando responsabilidades y architectural characteristics.</p>
+
+    <p class="q">3. "¿Qué rol cumple el componente Main y por qué es especial?"</p>
+    <p>Main es el <strong>ultimate detail</strong>: la política de más bajo nivel, el componente más sucio de todos, el punto de entrada del que nada depende salvo el sistema operativo. Su único trabajo es crear todas las factories, strategies y facilities globales &mdash; y ahí es donde el DI framework inyecta dependencias &mdash; para luego <em>ceder el control</em> a las porciones abstractas de alto nivel. Es especial por dos razones. Una: concentra las violaciones inevitables del DIP (alguien tiene que hacer <code>new</code> de lo concreto) en un solo lugar aislado, dejando el resto del sistema limpio; las flechas de dependencia apuntan desde Main hacia la app, así que la app no sabe que Main existe. Dos: como es un plugin de configuración, puedo tener <em>muchos</em> Main &mdash; uno para Dev, otro para Test, otro para Production, o uno por país/cliente &mdash; y el problema de configuración se vuelve trivial. Regla clave: el DI framework se confina a Main; una vez inyectadas las dependencias, Main las distribuye normalmente sin el framework, para no acoplar el resto del código al container.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: fundamentals-of-software-architecture/chapters/10-8-component-based-thinking.md &bull; clean-architecture-a-craftsman-s-guide-to-software-structure/chapters/40-chapter-26-the-main-component.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 20 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l20">Lección 20: Organización de paquetes y enforcement de límites</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Estructurar los paquetes de forma que los <strong>modificadores de visibilidad</strong> hagan cumplir la intención arquitectónica. La tesis del "Missing Chapter" (Simon Brown): tus mejores intenciones de diseño se destruyen si la organización del código no está respaldada por <em>encapsulación</em> real. Sin visibilidad restringida, la organización es solo documentación.</p>
+  </div>
+
+  <h3>Las 4 formas de organizar código (Clean Architecture, cap. 34)</h3>
+  <table>
+    <tr><th>Estilo</th><th>Slicing</th><th>Problema / nota</th></tr>
+    <tr><td><strong>Package by Layer</strong></td><td>Horizontal: web / business / persistence</td><td>No "grita" el dominio; dos apps distintas se ven iguales. Vulnerable al <em>relaxed layered</em></td></tr>
+    <tr><td><strong>Package by Feature</strong></td><td>Vertical: por concepto de dominio / aggregate root</td><td>El top-level grita el dominio; mejor que layer, pero aún subóptimo</td></tr>
+    <tr><td><strong>Ports &amp; Adapters</strong></td><td>Inside (domain) / outside (infra); el outside depende del inside</td><td>Dominio independiente de frameworks/DB; naming ubicuo (<code>Orders</code>, no <code>OrdersRepository</code>)</td></tr>
+    <tr><td><strong>Package by Component</strong></td><td>Todo lo de un componente coarse-grained (business + persistence) tras una interfaz limpia</td><td>Un solo lugar para tocar "orders"; stepping-stone a microservicios</td></tr>
+  </table>
+
+  <h3>El relaxed layered antipattern</h3>
+  <p>En layered "estricto" las flechas apuntan hacia abajo, capa a capa adyacente. Pero <strong>podés hacer trampa</strong> y seguir teniendo un DAG válido: el newcomer inyecta el <code>OrdersRepository</code> directo en el <code>OrdersController</code>, salteando el <code>OrdersService</code>. Las flechas siguen apuntando hacia abajo &mdash; es un <em>relaxed layered architecture</em> &mdash; pero se bypasea la lógica de negocio (que quizás controla autorización). Necesitás un principio ("web controllers nunca acceden repositories directo") <strong>y una forma de enforcement</strong>.</p>
+
+  <h3>El corazón: organización vs encapsulación</h3>
+  <div class="key-concept">
+    <strong>Si marcás todos los tipos como <code>public</code>, los paquetes son solo un mecanismo de organización (carpetas), no de encapsulación.</strong> Como los tipos public se usan desde cualquier lado, podés ignorar los paquetes &mdash; y entonces no importa qué estilo arquitectónico creíste adoptar: los cuatro estilos <em>son sintácticamente idénticos</em> cuando todo es public. Las flechas entre tipos son las mismas. Brown: "nadie haría todos sus tipos public. Excepto cuando lo hacen. Y lo he visto."
+  </div>
+  <p>La cura es usar el <strong>compilador como enforcement</strong>. Marcando restrictivamente:</p>
+  <table>
+    <tr><th>Estilo</th><th>Qué queda public</th><th>Qué pasa a package-protected</th></tr>
+    <tr><td>Package by Layer</td><td><code>OrdersService</code>, <code>OrdersRepository</code> (deps desde otros paquetes)</td><td><code>OrdersServiceImpl</code>, <code>JdbcOrdersRepository</code> (implementación)</td></tr>
+    <tr><td>Package by Feature</td><td>Solo <code>OrdersController</code> (único entry point)</td><td>Todo lo demás</td></tr>
+    <tr><td>Ports &amp; Adapters</td><td><code>OrdersService</code>, <code>Orders</code></td><td>Implementaciones (inyectadas en runtime)</td></tr>
+    <tr><td><strong>Package by Component</strong></td><td>Solo <code>OrdersComponent</code></td><td>Todo lo demás &mdash; imposible usar el repository desde afuera</td></tr>
+  </table>
+  <p>"Cuantos menos tipos public, menos dependencias potenciales." En .NET es <code>internal</code> (con un assembly por componente).</p>
+
+  <h3>Otros decoupling modes</h3>
+  <ul>
+    <li><strong>Module systems</strong> (OSGi, Java 9 modules): distinguen <code>public</code> de <em>published</em> &mdash; un módulo puede tener tipos public pero publicar solo un subconjunto.</li>
+    <li><strong>Source trees separados:</strong> partir el código en árboles/proyectos de build distintos (domain / web / persistence) con dependencias de compile-time. Idealista pero con costos reales de performance/complejidad/mantenimiento.</li>
+    <li><strong>Périphérique antipattern:</strong> tener todo el código de infra en <em>un solo</em> source tree "outside" permite que infra en un área (web controller) llame directo a infra en otra (DB repository) <em>sin pasar por el dominio</em> &mdash; como el anillo periférico de París que rodea la ciudad sin entrar. Especialmente si olvidaste los access modifiers.</li>
+  </ul>
+  <div class="key-concept">
+    <strong>El consejo faltante:</strong> pensá cómo mapear tu diseño deseado a estructuras de código, cómo organizarlo, y qué decoupling modes aplicar en runtime y compile-time. Usá el compilador para enforcement cuando puedas, y sé pragmático según el tamaño/skill del equipo y la complejidad. "El diablo está en los detalles de implementación."
+  </div>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Creer que elegir un "estilo" (layers/features/hexagonal) ya te da la arquitectura. Si todo es <code>public</code>, los cuatro son idénticos &mdash; la elección es cosmética sin encapsulación.</li>
+      <li>Confiar el enforcement solo en "disciplina y code reviews". Funciona hasta que aprietan los deadlines. El compilador no se cansa.</li>
+      <li>Confundir relaxed layered (bypass de capa, DAG válido pero saltea business logic) con un diseño intencional tipo CQRS.</li>
+      <li>Usar herramientas post-compilación (regex de "package X no debe usar package Y") como única barrera: feedback loop largo y falible vs el compilador.</li>
+      <li>Marcar todo public "en automático" (muscle memory). Es tirar la encapsulación que el lenguaje te regala.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> conoce package-by-layer/feature/component/hexagonal y sus trade-offs; marca implementaciones como package-protected y expone solo interfaces.</li>
+      <li><strong>Señal staff:</strong> distingue <em>organización</em> de <em>encapsulación</em> ("sin visibilidad restringida los cuatro estilos son idénticos"), usa el <em>compilador</em> como mecanismo de enforcement en vez de disciplina/reviews, reconoce el relaxed-layered y el Périphérique como antipatrones concretos, y razona sobre decoupling modes (module systems, source trees) según el contexto del equipo. Ve package-by-component como stepping-stone a microservicios.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Elegiste arquitectura hexagonal / ports &amp; adapters. ¿Alcanza con organizar los paquetes así?"</p>
+    <p>No, esa es la trampa central del "Missing Chapter". Si marco todos los tipos como <code>public</code> &mdash; que es lo que hace casi todo el mundo por muscle memory &mdash; los paquetes pasan a ser solo carpetas de organización, no encapsulación. Y como cualquier tipo public se usa desde cualquier lado, los paquetes se pueden ignorar: en ese punto layered, package-by-feature, ports &amp; adapters y package-by-component son <em>sintácticamente idénticos</em> &mdash; las flechas entre tipos son las mismas, no importa el estilo que creí adoptar. La arquitectura de verdad aparece cuando uso los access modifiers para hacer cumplir la intención: dejo public solo las interfaces que tienen dependencias entrantes desde otros paquetes (los ports) y marco las implementaciones como package-protected, inyectándolas en runtime. Así nadie afuera puede instanciar un adapter directamente, y el <em>compilador</em> hace cumplir mi arquitectura.</p>
+
+    <p class="q">2. "¿Cómo hacés cumplir 'los controllers nunca acceden a repositories directamente'?"</p>
+    <p>Hay tres niveles y prefiero el más fuerte. El más débil es <em>disciplina + code reviews</em>: confiar en que los devs no lo hagan. Funciona hasta que aparecen deadlines y presupuesto &mdash; un newcomer que quiere impresionar inyecta el <code>OrdersRepository</code> directo en el <code>OrdersController</code>, saltea el service, y como las flechas siguen apuntando hacia abajo el grafo sigue siendo un DAG válido: es el <em>relaxed layered antipattern</em>, que bypasea la lógica de negocio (quizás la que controla autorización). El nivel intermedio son herramientas post-compilación (ArchUnit, NDepend, reglas regex "package web no usa package data"): mejor, pero falible y con feedback loop largo. El nivel fuerte, y el que elijo si el diseño lo permite, es usar el <strong>compilador</strong>: con package-by-component dejo public solo la interfaz <code>OrdersComponent</code> y marco el repository y su impl como package-protected. Ahí <em>no hay forma</em> (salvo reflection, que no se hace) de que el controller toque el repository &mdash; ni siquiera compila. El compilador no se cansa ni cede ante deadlines.</p>
+
+    <p class="q">3. "¿Qué es el Périphérique antipattern y cuándo aparece?"</p>
+    <p>Es un riesgo de la variante "dos source trees" de ports &amp; adapters, donde ponés todo el dominio ("inside") en un árbol y toda la infraestructura ("outside") en otro. El nombre viene del Boulevard Périphérique, el anillo que rodea París y te deja circunnavegar la ciudad sin entrar a su complejidad. El problema análogo: con toda la infra junta en un solo source tree, es posible que infra de un área &mdash; digamos un web controller &mdash; llame <em>directamente</em> a infra de otra área &mdash; un database repository &mdash; sin pasar por el dominio, rodeándolo como el anillo rodea París. Aparece sobre todo si te olvidaste de aplicar los access modifiers apropiados. La contramedida ideal es tener un source tree por componente en vez de uno genérico "infrastructure", aunque eso trae costos reales de performance, complejidad y mantenimiento &mdash; por eso hay que ser pragmático según el tamaño del equipo y de la solución. Es un ejemplo más de la tesis del capítulo: el estilo arquitectónico se destruye en los detalles de implementación si no cuidás la encapsulación.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: clean-architecture-a-craftsman-s-guide-to-software-structure/chapters/49-chapter-34-the-missing-chapter.md</p>
+
+  <hr>
+  <p class="source-ref" style="text-align:center;">Fase 2 &mdash; SOLID, componentes y modularidad. Destilado de <em>Clean Architecture</em> y <em>Clean Code</em> (Robert C. Martin) y <em>Fundamentals of Software Architecture</em> (Mark Richards &amp; Neal Ford). De los paradigmas como restricciones, pasando por los cinco principios SOLID, hasta los seis principios de componentes, connascence y el enforcement de límites vía compilador.</p>
+
+</body>
+</html>

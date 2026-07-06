@@ -1,0 +1,1106 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fase 7 — Comunicación async, EDA y transacciones distribuidas (senior→staff)</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --card: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --green: #3fb950;
+      --yellow: #d29922;
+      --red: #f85149;
+      --purple: #bc8cff;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+      padding: 2rem;
+      max-width: 960px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      font-size: 2rem;
+      margin-bottom: 0.5rem;
+      color: var(--accent);
+    }
+
+    h2 {
+      font-size: 1.5rem;
+      margin-top: 3rem;
+      margin-bottom: 1rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 2px solid var(--accent);
+      color: var(--accent);
+    }
+
+    h3 {
+      font-size: 1.2rem;
+      margin-top: 1.5rem;
+      margin-bottom: 0.5rem;
+      color: var(--purple);
+    }
+
+    h4 {
+      font-size: 1rem;
+      margin-top: 1.2rem;
+      margin-bottom: 0.4rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    p { margin-bottom: 1rem; }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 1rem;
+      margin-bottom: 2rem;
+    }
+
+    .score-badge {
+      display: inline-block;
+      padding: 0.2rem 0.6rem;
+      border-radius: 12px;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+
+    .score-pass { background: rgba(63, 185, 80, 0.2); color: var(--green); }
+    .score-retry { background: rgba(210, 153, 34, 0.2); color: var(--yellow); }
+    .score-fail { background: rgba(248, 81, 73, 0.2); color: var(--red); }
+
+    /* Badges de tipo/dificultad (nuevas, reusan la estetica de score-badge) */
+    .badge-coding { background: rgba(88, 166, 255, 0.2); color: var(--accent); }
+    .badge-sd { background: rgba(188, 140, 255, 0.2); color: var(--purple); }
+    .badge-diff-mid { background: rgba(210, 153, 34, 0.2); color: var(--yellow); }
+    .badge-diff-hard { background: rgba(248, 81, 73, 0.2); color: var(--red); }
+    .badge-diff-core { background: rgba(63, 185, 80, 0.2); color: var(--green); }
+
+    .lesson-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .lesson-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1rem;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .key-concept {
+      background: rgba(88, 166, 255, 0.1);
+      border-left: 3px solid var(--accent);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    .warning {
+      background: rgba(248, 81, 73, 0.1);
+      border-left: 3px solid var(--red);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    .tip {
+      background: rgba(63, 185, 80, 0.1);
+      border-left: 3px solid var(--green);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1rem 0;
+      font-size: 0.9rem;
+    }
+
+    th, td {
+      padding: 0.6rem 0.8rem;
+      text-align: left;
+      border: 1px solid var(--border);
+    }
+
+    th {
+      background: rgba(88, 166, 255, 0.1);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    td { background: var(--card); }
+
+    code {
+      background: rgba(110, 118, 129, 0.2);
+      padding: 0.15rem 0.4rem;
+      border-radius: 4px;
+      font-size: 0.9em;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+    }
+
+    pre {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 1rem;
+      overflow-x: auto;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+      font-size: 0.85rem;
+      line-height: 1.5;
+      margin: 1rem 0;
+    }
+
+    pre code { background: none; padding: 0; }
+
+    ul, ol {
+      margin-left: 1.5rem;
+      margin-bottom: 1rem;
+    }
+
+    li { margin-bottom: 0.4rem; }
+
+    .toc {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 2rem;
+    }
+
+    .toc a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    .toc a:hover { text-decoration: underline; }
+
+    .interview-answer {
+      background: rgba(63, 185, 80, 0.05);
+      border: 1px solid rgba(63, 185, 80, 0.3);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin: 1rem 0;
+    }
+
+    .interview-answer h4 {
+      color: var(--green);
+      margin-bottom: 0.8rem;
+    }
+
+    .q { color: var(--yellow); font-weight: 600; }
+
+    hr {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 2rem 0;
+    }
+
+    .source-ref {
+      color: var(--muted);
+      font-size: 0.85rem;
+      font-style: italic;
+    }
+
+    .bad { color: var(--red); font-weight: 600; }
+    .good { color: var(--green); font-weight: 600; }
+  </style>
+</head>
+<body>
+
+  <h1>Fase 7 — Comunicación async, EDA y transacciones distribuidas</h1>
+  <p class="subtitle">Curso de preparación de entrevistas senior&rarr;staff &mdash; Destilado de <em>Designing Data-Intensive Applications</em> (Kleppmann), <em>Software Architecture: The Hard Parts</em> (Ford &amp; Richards), <em>Fundamentals of Software Architecture</em> (Richards &amp; Ford), <em>Learning Domain-Driven Design</em> (Khononov) y <em>Distributed Systems</em> (Tanenbaum &amp; van Steen).</p>
+
+  <div class="toc">
+    <h3>Tabla de Contenidos</h3>
+    <ol>
+      <li><a href="#l63">Modos de comunicación: RPC, messaging, streams y backpressure</a></li>
+      <li><a href="#l64">Idempotencia, exactly-once y correctness end-to-end</a></li>
+      <li><a href="#l65">Event-driven architecture (choreography y orchestration)</a></li>
+      <li><a href="#l66">Confiabilidad en EDA: outbox, tipos de evento y error handling</a></li>
+      <li><a href="#l67">Sagas, compensating transactions y dynamic coupling</a></li>
+      <li><a href="#l68">Workflows distribuidos y semantic coupling</a></li>
+      <li><a href="#l69">ACID vs BASE y patrones de consistencia eventual</a></li>
+      <li><a href="#l70">Contratos: strict/loose, consumer-driven y stamp coupling</a></li>
+      <li><a href="#l71">Change data capture, batch y stream processing</a></li>
+    </ol>
+    <p style="margin:0.8rem 0 0; font-size:0.85rem; color:var(--muted);">Cada lección: resumen conceptual denso &bull; tablas de trade-offs &bull; ejemplos/diagramas &bull; trampas de entrevista &bull; qué busca el entrevistador (senior vs staff) &bull; preguntas reales con respuesta modelo 10/10.</p>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 63 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l63">Lección 63: Modos de comunicación: RPC, messaging, streams y backpressure</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Clasificar cualquier tecnología de mensajería (RPC / queue / pub-sub / log), elegir sync vs async con sus semánticas de entrega, y controlar el flujo (backpressure) cuando el consumidor se retrasa. Es la lección de fundamentos sobre la que se apoyan idempotencia, EDA, sagas y stream processing.</p>
+  </div>
+
+  <h3>El espacio de diseño de la comunicación</h3>
+  <p>Tanenbaum ordena la comunicación distribuida en dos ejes ortogonales que conviene tener a mano en cualquier system design:</p>
+  <table>
+    <tr><th>Eje</th><th>Opciones</th><th>Qué implica</th></tr>
+    <tr><td><strong>Persistencia</strong></td><td>persistent / transient</td><td>Persistente: el middleware (MOM) guarda el mensaje hasta entregarlo, emisor y receptor no necesitan estar vivos a la vez. Transient: si el receptor no está, se descarta (TCP, RPC).</td></tr>
+    <tr><td><strong>Sincronía</strong></td><td>synchronous / asynchronous</td><td>Sync: el emisor bloquea esperando respuesta. Async: postea y sigue trabajando.</td></tr>
+    <tr><td><strong>Forma del dato</strong></td><td>discrete / streaming</td><td>Discreto: unidades autocontenidas (una request, un evento). Streaming: flujo continuo con relación temporal entre datos (audio/video, series de sensores) que exige QoS y jitter buffering.</td></tr>
+  </table>
+  <div class="key-concept">
+    <strong>Regla de clasificación.</strong> Ante cualquier tecnología, ubicala en el cubo: RPC = transient + (típicamente) sync + discrete. Un message broker clásico = persistent + async + discrete. Un log-based broker (Kafka) = persistent + async + discrete pero <em>durable y multi-subscriber</em>. Un stream de video = transient + async + streaming. Nombrar los tres ejes te da vocabulario para justificar trade-offs en vez de citar productos.
+  </div>
+
+  <h3>RPC: hacer que lo remoto parezca local (y por qué es una mentira)</h3>
+  <p>El modelo RPC (Birrell &amp; Nelson, 1984) intenta que una llamada de red se vea igual que una llamada a función local &mdash; abstracción llamada <em>location transparency</em>. El cliente invoca un <strong>stub</strong> que hace <em>marshaling</em> (serializa parámetros a bytes), los envía, el servidor los <em>unmarshalea</em> y ejecuta. Kleppmann es tajante: <strong>el enfoque es fundamentalmente defectuoso</strong> porque una request de red es distinta de una llamada local:</p>
+  <ul>
+    <li>Una función local es predecible: éxito o fallo según parámetros bajo tu control. La red es impredecible: request o response se pueden perder.</li>
+    <li>Un timeout agrega un resultado nuevo: <strong>no sabés qué pasó</strong>. Puede que la request se haya ejecutado y solo se perdió la response.</li>
+    <li>Reintentar sin dedup ejecuta la acción <strong>múltiples veces</strong> &rarr; hace falta idempotencia (Lección 64).</li>
+    <li>Latencia salvajemente variable; pasar punteros no funciona (hay que serializar todo); traducción de tipos entre lenguajes.</li>
+  </ul>
+  <p>Por eso la generación moderna de RPC (gRPC, Finagle, Rest.li) es explícita sobre que es red: usa <em>futures/promises</em> para encapsular fallos y gRPC soporta <em>streams</em> (varias requests/responses en el tiempo). La compatibilidad forward/backward de un RPC la hereda de su encoding (Protocol Buffers/Thrift/Avro).</p>
+
+  <h3>Message brokers vs log-based brokers</h3>
+  <table>
+    <tr><th>Dimensión</th><th>Broker clásico (JMS/AMQP: RabbitMQ, ActiveMQ)</th><th>Log-based (Kafka, Kinesis, DistributedLog)</th></tr>
+    <tr><td>Modelo</td><td>Cola: mensaje se borra al ser <em>acked</em></td><td>Log append-only particionado; leer no borra</td></tr>
+    <tr><td>Reprocesar / replay</td><td>No: consumir es destructivo</td><td>Sí: el <em>offset</em> lo controla el consumidor, puede rebobinar</td></tr>
+    <tr><td>Consumidor nuevo</td><td>Solo ve mensajes posteriores a su registro</td><td>Puede leer desde offset 0 (toda la historia)</td></tr>
+    <tr><td>Load balancing</td><td>Fino: mensaje por mensaje a cualquier consumer</td><td>Grueso: se asignan <em>particiones</em> enteras a nodos del consumer group</td></tr>
+    <tr><td>Ordenamiento</td><td>Se rompe al combinar load-balancing + redelivery</td><td>Total dentro de una partición (por offset); sin garantía entre particiones</td></tr>
+    <tr><td>Cuándo</td><td>Mensajes caros de procesar, paralelizar 1&times;1, orden no crítico (task queue)</td><td>Alto throughput, cada mensaje rápido, orden importa, derivar estado/CDC</td></tr>
+  </table>
+  <div class="key-concept">
+    <strong>Log compaction.</strong> Para que un log sirva como almacenamiento durable y no solo transporte, Kafka compacta: por cada <em>key</em> conserva solo el último valor (un <em>tombstone</em> con valor null marca borrado). Así el espacio depende del contenido actual de la "base", no del número histórico de writes &mdash; y un consumidor nuevo reconstruye el estado completo escaneando desde el offset 0.
+  </div>
+
+  <h3>Backpressure y flow control</h3>
+  <p>La pregunta central de todo sistema de mensajería (Kleppmann): <strong>¿qué pasa si el productor manda más rápido de lo que el consumidor procesa?</strong> Solo hay tres respuestas:</p>
+  <table>
+    <tr><th>Estrategia</th><th>Cómo</th><th>Costo</th></tr>
+    <tr><td><strong>Drop</strong></td><td>Descartar mensajes (UDP multicast, StatsD)</td><td>Pérdida de datos; métricas aproximadas. OK para sensores periódicos, fatal para contadores</td></tr>
+    <tr><td><strong>Buffer</strong></td><td>Encolar. Si es <em>unbounded</em> &rarr; crece sin límite</td><td>OOM / latencia creciente; si spillea a disco, throughput degrada</td></tr>
+    <tr><td><strong>Backpressure</strong></td><td>Bloquear al productor (flow control). TCP y pipes de Unix: buffer chico fijo, el sender se bloquea si se llena</td><td>Propaga la lentitud aguas arriba; el productor deja de avanzar</td></tr>
+  </table>
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Decir "uso una cola" sin especificar qué pasa cuando el consumidor se atrasa. <strong>Unbounded queueing</strong> es una bomba de tiempo: OOM o latencia sin límite. Siempre acotá el buffer o aplicá backpressure.</li>
+      <li>Confundir el broker log-based (Kafka) con una cola clásica y prometer "reintento fino mensaje-a-mensaje" &mdash; Kafka balancea por particiones, un mensaje lento hace <em>head-of-line blocking</em> de la partición.</li>
+      <li>Asumir que RPC "es como llamar una función". El timeout te deja sin saber si se ejecutó: sin idempotencia, reintentar duplica.</li>
+      <li>Prometer exactly-once "porque el broker lo garantiza" (ver Lección 64).</li>
+      <li>Ignorar que el log implementa un buffer <em>circular</em> acotado por disco: un consumidor que cae detrás del segmento más viejo <strong>pierde mensajes</strong>. Hay que monitorear el lag.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> elige async con broker para desacoplar productor y consumidor (buffer ante picos, redelivery ante crash, no necesita IP del receptor); reconoce que un consumidor lento exige drop/buffer acotado/backpressure.</li>
+      <li><strong>Señal staff:</strong> clasifica la tecnología por los tres ejes (persistent/transient, sync/async, discrete/streaming) antes de nombrar un producto; articula por qué el log-based habilita replay y CDC (offset bajo control del consumidor) y cómo el ordenamiento por partición + log compaction cambian el modelo; cuantifica el riesgo de unbounded queueing y elige la estrategia de flow control según si perder datos es tolerable.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Tu consumidor no da abasto con el ritmo del productor. ¿Qué hacés?"</p>
+    <p>Solo hay tres opciones y las tres tienen costo: <strong>drop</strong> (descartar &mdash; aceptable para sensores/métricas periódicas donde el próximo valor corrige, fatal para contadores porque cada pérdida corrompe la cuenta), <strong>buffer</strong> (encolar &mdash; pero un buffer <em>unbounded</em> lleva a OOM o latencia creciente; hay que acotarlo y monitorear el crecimiento), y <strong>backpressure</strong> (bloquear al productor, como TCP con su buffer fijo &mdash; propaga la lentitud aguas arriba). Elijo según SLA: si el productor puede esperar, backpressure; si no y perder es tolerable, buffer acotado con política de descarte; si necesito replay futuro, un log-based broker (Kafka) que es buffer grande en disco y me deja rebobinar. Lo que nunca hago es cola sin límite: es una bomba de tiempo.</p>
+
+    <p class="q">2. "¿Cuándo elegís Kafka en vez de RabbitMQ?"</p>
+    <p>Son categorías distintas. RabbitMQ (broker clásico JMS/AMQP) es cola: el mensaje se borra al ackearse, load-balancing fino mensaje-a-mensaje, ideal para <em>task queues</em> donde el orden no importa y quiero paralelizar trabajo caro. Kafka (log-based) es un log append-only particionado donde leer no borra: el offset lo controla el consumidor, así que puedo <strong>replay</strong> (rebobinar a ayer, reprocesar con código nuevo), tengo orden total dentro de una partición y con <em>log compaction</em> lo puedo usar como fuente durable para CDC y para derivar índices/caches. Elijo Kafka cuando el throughput es alto, cada mensaje es rápido de procesar, el orden importa, y quiero que múltiples consumidores independientes lean el mismo stream sin afectarse. El precio: balanceo grueso por particiones (el paralelismo máximo es el número de particiones) y head-of-line blocking si un mensaje es lento.</p>
+
+    <p class="q">3. "¿Por qué decís que 'RPC es una mentira'?"</p>
+    <p>Porque vende <em>location transparency</em>: que llamar un servicio remoto es igual que una función local. No lo es. Una función local o retorna, o tira excepción, o cuelga; una request de red agrega un cuarto resultado &mdash; el <strong>timeout</strong>, donde no sabés si se ejecutó o solo se perdió la response. Eso obliga a reintentar, y reintentar sin dedup ejecuta la acción dos veces. Sumá latencia variable, que hay que serializar todo (no podés pasar punteros) y traducción de tipos entre lenguajes. Por eso los RPC modernos (gRPC, Finagle) son honestos: usan futures que pueden fallar y streams, en vez de fingir una llamada local. La consecuencia de diseño: cualquier operación con efecto sobre RPC necesita idempotencia end-to-end.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: designing-data-intensive-applications-the-big-ideas-behind-r/chapters/06-4-encoding-and-evolution.md &bull; designing-data-intensive-applications-the-big-ideas-behind-r/chapters/15-11-stream-processing.md &bull; distributed-systems-principles-and-paradigms/chapters/07-paginas-121140.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 64 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l64">Lección 64: Idempotencia, exactly-once y correctness end-to-end</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Garantizar procesamiento único &mdash; el clásico "¿cómo evito cobrar/procesar dos veces?" &mdash; construyendo exactly-once sobre at-least-once + idempotency keys, y aplicar el <em>end-to-end argument</em> para forzar constraints (unicidad) sobre sistemas async particionados. Esta lección consolida la idempotencia que aparece dispersa en RPC, transaction script, outbox, sagas y stream processing.</p>
+  </div>
+
+  <h3>Exactly-once NO existe en la red</h3>
+  <div class="key-concept">
+    <strong>La tesis central.</strong> "Exactly-once" no es una propiedad de la red ni algo que el broker te regala: es una <em>ilusión</em> que se <strong>construye</strong> con <code>at-least-once delivery + idempotencia</code>. Viktor Klang lo bautizó mejor: <em>effectively-once</em>. Batch lo logra descartando la salida parcial de tareas fallidas (input inmutable, output visible solo al completar). En streaming no podés esperar a "terminar" un stream infinito, así que la salida ya emitida no se puede descartar &mdash; por eso hace falta idempotencia o commit atómico.
+  </div>
+  <p>Procesar dos veces es una forma de <strong>corrupción de datos</strong>: cobrar dos veces (facturar de más) o incrementar un contador dos veces (métrica inflada). El objetivo de exactly-once es que el <em>efecto final</em> sea el mismo que si no hubiera habido fallos, aunque la operación se haya reintentado.</p>
+
+  <h3>Hacer idempotente una operación</h3>
+  <p>Una operación idempotente se puede ejecutar N veces con el mismo efecto que una vez. Setear una key a un valor fijo es idempotente; incrementar un contador NO lo es. Kleppmann da la técnica canónica: agregar metadata.</p>
+  <pre><code>// NO idempotente: reintento => doble crédito
+UPDATE accounts SET balance = balance + 11 WHERE id = 'B';
+
+// Idempotente vía offset/operation-id: solo aplica si no se aplicó antes
+// Al consumir de Kafka, cada msg tiene un offset monotónico persistente.
+// Guardo junto al valor el offset del último msg que lo escribió:
+if (msg.offset > lastAppliedOffset[key]) {
+    apply(msg);
+    lastAppliedOffset[key] = msg.offset;   // "ya vi hasta acá"
+}</code></pre>
+  <p>Relying on idempotence asume: al reintentar se <strong>replayan los mismos mensajes en el mismo orden</strong> (lo garantiza un log-based broker), el procesamiento es <strong>determinístico</strong>, y ningún otro nodo actualiza el mismo valor concurrentemente. Al hacer failover puede hacer falta <em>fencing</em> (Lección de líder/lock) para que un nodo creído muerto pero vivo no interfiera.</p>
+
+  <h3>Idempotency keys / operation IDs</h3>
+  <p>El caso de la transferencia bancaria de Kleppmann es el patrón de entrevista por excelencia. Una transacción atómica en la DB <strong>no basta</strong>: si el cliente hace timeout y reintenta el POST, la transacción se ejecuta dos veces y transfiere $22 en vez de $11 &mdash; el TCP dedup no cubre un reintento a nivel aplicación.</p>
+  <pre><code>// El cliente genera un ID único de operación (UUID o hash de los campos del form)
+// y lo manda como campo oculto. Dos submits => mismo request_id.
+BEGIN;
+  INSERT INTO requests (request_id) VALUES ('a1b2-...');  -- UNIQUE constraint
+  -- si el ID ya existe, el INSERT falla y la tx aborta => no se aplica 2 veces
+  UPDATE accounts SET balance = balance - 11 WHERE id = 'A';
+  UPDATE accounts SET balance = balance + 11 WHERE id = 'B';
+COMMIT;</code></pre>
+  <p>La tabla <code>requests</code> hace doble función: <strong>suprime duplicados</strong> y actúa como un <em>event log</em> (apunta hacia event sourcing). Un <em>uniqueness constraint</em> relacional se mantiene correctamente incluso en isolation débil, mientras que un check-then-insert a nivel aplicación falla bajo isolation no-serializable (write skew / phantoms).</p>
+
+  <h3>The end-to-end argument (Saltzer, Reed &amp; Clark, 1984)</h3>
+  <div class="key-concept">
+    <strong>El principio.</strong> Una función solo se puede implementar <em>correcta y completamente</em> con el conocimiento y la ayuda de la aplicación en los <strong>extremos</strong> del sistema de comunicación. Las capas bajas (TCP dedup, checksums de Ethernet, cifrado WiFi) reducen la probabilidad de problemas pero <em>no son suficientes por sí solas</em> para la correctness end-to-end.
+  </div>
+  <p>Aplicado a duplicados: TCP suprime paquetes duplicados a nivel conexión, y algunos stream processors dan "exactly-once" a nivel procesamiento &mdash; pero <strong>ninguno impide que un usuario reenvíe una request cuando la primera hace timeout</strong>. La única solución es end-to-end: un <em>transaction identifier</em> que viaje desde el cliente hasta la base. Lo mismo con integridad (checksums end-to-end atrapan corrupción por bugs de software que TCP no ve) y con cifrado (solo end-to-end protege contra un servidor comprometido).</p>
+
+  <h4>Forzar constraints sobre un sistema async particionado</h4>
+  <p>Un <em>uniqueness constraint</em> (username único, un asiento por persona, balance no negativo) requiere <strong>consenso</strong>: ante requests concurrentes con el mismo valor, alguien debe decidir cuál gana. Kleppmann muestra cómo lograrlo sin 2PC, con log-based messaging: <strong>rutear todos los writes que puedan conflictuar a la misma partición</strong> (por hash del valor a unificar) y procesarlos secuencialmente. El log da <em>total order broadcast</em> (equivalente a consenso) dentro de la partición; el stream processor aplica lógica arbitraria de validación en orden. Para una transferencia multi-partición: se parte en dos etapas particionadas distinto (débito por cuenta A, crédito por B), cada mensaje lleva el <code>request_id</code>, y los consumidores deduplican por ese ID &mdash; misma correctness que un commit atómico, tolerante a fallos, sin protocolo de commit distribuido.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Prometer "exactly-once" como si el broker lo garantizara. No existe en la red: se construye con at-least-once + idempotencia.</li>
+      <li>Creer que una transacción ACID en la DB resuelve el doble cobro. No cubre el reintento del cliente ante timeout &mdash; hace falta el operation ID <strong>end-to-end</strong>, desde el navegador hasta la base.</li>
+      <li>Hacer idempotente por "chequear-si-existe-y-si-no-insertar" a nivel app: falla bajo isolation débil (phantoms). Usá un <code>UNIQUE constraint</code> real.</li>
+      <li>Suponer que idempotencia funciona sin replay determinístico ni orden: si el reintento no replaya los mismos mensajes en el mismo orden, o hay dos escritores concurrentes, se rompe.</li>
+      <li>Confundir "microbatching/checkpointing me da exactly-once" &mdash; solo <em>dentro</em> del framework; apenas la salida sale (DB externa, email, otro broker) el efecto externo ocurre dos veces salvo idempotencia o commit atómico.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> propone idempotency key generada por el cliente, tabla de dedup con uniqueness constraint, y reconoce que el broker da at-least-once, no exactly-once.</li>
+      <li><strong>Señal staff:</strong> invoca el end-to-end argument por nombre y explica por qué TCP/DB-tx/stream-exactly-once no bastan aislados; muestra que unicidad = consenso y lo implementa particionando por el valor conflictivo sobre un log (total order broadcast) para evitar 2PC; distingue <em>effectively-once</em> (at-least-once + idempotencia) de un imposible exactly-once de red; y sabe que idempotencia exige replay determinístico + fencing en failover.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Cómo garantizás que no cobramos dos veces a un cliente?"</p>
+    <p>Exactly-once no existe a nivel de red, así que lo construyo como at-least-once + idempotencia, aplicando el end-to-end argument. El cliente genera un <strong>operation ID</strong> (UUID o hash de los campos del pago) y lo manda con la request; ese ID viaja hasta la base. En el pago hago un <code>INSERT</code> de ese ID en una tabla con <code>UNIQUE constraint</code> dentro de la misma transacción que el cobro: si el ID ya existe, el insert falla, la tx aborta y el cobro no se repite. Clave: una transacción ACID en la DB por sí sola no alcanza, porque no cubre el reintento del cliente ante timeout &mdash; el dedup tiene que ser end-to-end, desde el navegador. La tabla de request IDs además funciona como event log, lo que me abre la puerta a derivar el efecto (débito/crédito) en un consumidor downstream, siempre que el evento se procese exactly-once vía ese ID.</p>
+
+    <p class="q">2. "Enunciá el end-to-end argument y por qué importa acá."</p>
+    <p>Saltzer, Reed y Clark (1984): una función solo se implementa correcta y completamente con la ayuda de la aplicación en los extremos de la comunicación; las capas bajas ayudan pero no bastan. Aplicado a duplicados: TCP deduplica paquetes a nivel conexión y un stream processor puede dar "exactly-once" a nivel mensaje, pero ninguno de los dos impide que el usuario reenvíe la request cuando la primera hizo timeout. Solucionarlo requiere una solución end-to-end: un identificador de transacción que se pasa desde el cliente hasta la base. El mismo argumento vale para integridad (checksums end-to-end atrapan corrupción por bugs que TCP no ve) y cifrado (solo end-to-end protege contra un servidor comprometido). Las features de bajo nivel siguen siendo útiles porque bajan la probabilidad de problemas, pero no son suficientes para la correctness.</p>
+
+    <p class="q">3. "Necesitás unicidad de username en un sistema distribuido y particionado, sin transacción distribuida. ¿Cómo?"</p>
+    <p>Un uniqueness constraint requiere consenso: si llegan dos requests concurrentes con el mismo username, el sistema debe elegir una y rechazar la otra. Lo logro sin 2PC con log-based messaging: ruteo <strong>todos los intentos de registro con el mismo username a la misma partición</strong> (partition = hash del username) y los proceso secuencialmente con un stream processor. El log garantiza que todos los consumidores ven los mensajes en el mismo orden &mdash; eso es total order broadcast, que es equivalente a consenso. El primer mensaje que llega a esa partición toma el username; los siguientes se rechazan. El cliente puede esperar sincrónicamente a que aparezca el resultado en el stream de salida para saber si su registro fue aceptado. El principio general: cualquier write que pueda conflictuar se rutea a la misma partición y se procesa en orden.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: designing-data-intensive-applications-the-big-ideas-behind-r/chapters/15-11-stream-processing.md &bull; designing-data-intensive-applications-the-big-ideas-behind-r/chapters/16-12-the-future-of-data-systems.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 65 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l65">Lección 65: Event-driven architecture (choreography y orchestration)</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Diseñar arquitecturas orientadas a eventos distinguiendo <em>events</em> de <em>messages</em> y eligiendo entre coreografía y orquestación según la complejidad del workflow. Entender la topología broker/mediator, los antipatrones (poison event, Dynamic Quantum Entanglement) y por qué EDA no es event sourcing.</p>
+  </div>
+
+  <h3>Request-based vs event-based</h3>
+  <p>La mayoría de las apps siguen un modelo <em>request-based</em>: un <em>request orchestrator</em> dirige requests determinísticas y síncronas a <em>request processors</em>. EDA reacciona a un <strong>evento que sucedió</strong>. La diferencia no es sutil: "acabo de colocar una orden" es un evento (algo pasado, broadcast, sin respuesta esperada); "aplicá el pago a esta orden" es un mensaje (un comando, dirigido a uno, espera respuesta).</p>
+  <table>
+    <tr><th></th><th>Event</th><th>Message</th></tr>
+    <tr><td>Semántica</td><td>Algo que <em>ya pasó</em> ("order_placed")</td><td>Algo que <em>hay que hacer</em> ("apply_payment")</td></tr>
+    <tr><td>Respuesta</td><td>Típicamente no requiere</td><td>Usualmente requiere</td></tr>
+    <tr><td>Difusión</td><td>Broadcast a múltiples (pub/sub, 1&rarr;N)</td><td>Point-to-point a uno (queue, 1&rarr;1)</td></tr>
+    <tr><td>Canal</td><td>Topic / stream / notification</td><td>Queue / messaging service</td></tr>
+  </table>
+
+  <h3>Topología: initiating event, broker, processor, derived event</h3>
+  <p>Los cuatro componentes de FoSA: un <strong>initiating event</strong> arranca el flujo; el <strong>event broker</strong> (federado, con topics) lo distribuye; un <strong>event processor</strong> lo procesa y <em>anuncia lo que hizo</em> emitiendo un <strong>derived event</strong>; otros processors reaccionan a él, y así hasta que todos están idle. Analogía: una carrera de relevos &mdash; cada corredor pasa el testigo y queda libre. Cada processor escala independientemente; el event channel actúa como punto de backpressure.</p>
+  <pre><code>place order (initiating)
+     |
+ [Order Placement] --order_placed (derived, broadcast)-->
+     |                       |                    |
+ [Notification]        [Payment]            [Inventory]
+     |                 |        |                 |
+ email_sent      payment_applied payment_denied  inventory_updated
+ (extensible:         |                              |
+  nadie escucha)  [Order Fulfillment]           [Warehouse] --stock_replenished-->
+</code></pre>
+  <div class="warning">
+    <strong>Poison event.</strong> Si <em>Inventory</em> respondiera al <code>stock_replenished</code> emitiendo otro <code>inventory_updated</code> que dispara de nuevo el reabastecimiento, se forma un <strong>loop infinito</strong> de eventos que se disparan y responden para siempre. Diseñá los flujos como grafos acíclicos.
+  </div>
+
+  <h3>Responsiveness vs performance (y Dynamic Quantum Entanglement)</h3>
+  <p>El ejemplo del comentario en FoSA: sync tarda 3.100 ms (el usuario espera), async tarda 25 ms desde la perspectiva del usuario (el sistema sigue tomando 3.025 ms real). <strong>Responsiveness</strong> = tiempo hasta notificar al usuario que se aceptó; <strong>performance</strong> = tiempo end-to-end del procesamiento. Async mejora responsiveness sin tocar performance.</p>
+  <div class="key-concept">
+    <strong>Dynamic Quantum Entanglement (antipatrón).</strong> Cuando dos quanta arquitectónicos se comunican <em>síncronamente</em>, se <strong>entrelazan</strong>: forman un único quantum, comparten características (si el Trade Order System se cae o se pone lento, el Portfolio Management no puede operar y se ralentiza; para escalar uno hay que escalar el otro). Reemplazar la llamada sync por async <em>destangle</em> los quanta &mdash; el Portfolio sigue emitiendo órdenes aunque el Trade Order esté caído, y le llega la confirmación por un canal async separado.
+  </div>
+
+  <h3>Choreography vs Orchestration</h3>
+  <table>
+    <tr><th></th><th>Choreography (broker)</th><th>Orchestration (mediator)</th></tr>
+    <tr><td>Coordinación</td><td>Ninguna central; cada servicio reacciona a eventos</td><td>Un mediator/orquestador conoce y controla el workflow</td></tr>
+    <tr><td>Acoplamiento</td><td>Bajo; semantic decoupling (el emisor no sabe quién escucha)</td><td>Mayor entre mediator y servicios</td></tr>
+    <tr><td>Paralelismo / escala</td><td>Alto; menos choke points</td><td>Menor; el mediator es cuello de botella potencial</td></tr>
+    <tr><td>Error handling</td><td>Difícil; cada servicio necesita saber del workflow</td><td>Mejor; un solo lugar para estado, retries, recuperación</td></tr>
+    <tr><td>State query</td><td>No hay dueño obvio del estado</td><td>Estado del workflow queryable en el mediator</td></tr>
+    <tr><td>Mensajes</td><td>Eventos ("order_placed")</td><td>Comandos ("create_order"); processors no re-broadcastean</td></tr>
+    <tr><td>SPOF</td><td>No</td><td>Sí (mitigable con múltiples mediators por dominio)</td></tr>
+  </table>
+  <div class="key-concept">
+    <strong>La heurística.</strong> A medida que la <em>complejidad semántica del workflow</em> sube, la utilidad del orquestador sube proporcionalmente. Choreography es para workflows que necesitan responsiveness y escala y tienen errores infrecuentes/simples; orchestration para workflows complejos con muchas condiciones de borde y error. En micro&shy;servicios se usa <strong>un orquestador por workflow</strong>, no un ESB global (eso reintroduce acoplamiento).
+  </div>
+
+  <h4>EDA vs Event Sourcing</h4>
+  <p>Khononov lo martilla: <strong>no son lo mismo.</strong> EDA es el mecanismo de comunicación <em>inter-servicio</em> (eventos que cruzan boundaries). Event sourcing es <em>intra-servicio</em>: capturar cambios de estado como serie de eventos <em>dentro</em> de un bounded context, para modelar el dominio. Usar los domain events de event sourcing como eventos de integración expone el modelo interno y crea acoplamiento (ver Lección 66).</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>"Choreography siempre, porque es lo más desacoplado." <em>Always</em> es palabra tramposa en arquitectura. La coreografía se vuelve un infierno de error handling en workflows complejos.</li>
+      <li>Confundir event con message: broadcastear un comando por pub/sub NO lo convierte en evento (el ejemplo de FoSA: "abran el workbook en la página 145" es un comando aunque sea a muchos).</li>
+      <li>Diseñar un loop de eventos &rarr; poison event.</li>
+      <li>Llamadas síncronas entre quanta &rarr; Dynamic Quantum Entanglement: perdés la independencia de escala/disponibilidad.</li>
+      <li>Tratar EDA y event sourcing como sinónimos.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> distingue event de message, dibuja la topología broker con initiating/derived events, elige async para mejorar responsiveness.</li>
+      <li><strong>Señal staff:</strong> justifica choreography vs orchestration con la curva complejidad-del-workflow vs utilidad-del-orquestador; nombra Dynamic Quantum Entanglement al ver una llamada sync entre quanta y explica el impacto en escala/disponibilidad; separa responsiveness de performance con números; y no confunde EDA (inter-servicio) con event sourcing (intra-servicio).</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Cuándo orquestación y cuándo coreografía?"</p>
+    <p>La decisión la gobierna la complejidad semántica del workflow. La relación es proporcional: cuanto más complejo el workflow &mdash; más pasos, más condiciones de error, necesidad de conocer el estado &mdash; más útil es un orquestador, porque concentra estado, error handling, retries y recuperación en un solo lugar y hace el estado del workflow queryable. Coreografía es el sweet spot cuando necesito responsiveness y alta escala y los errores son infrecuentes o simples: menos choke points, más paralelismo, menor acoplamiento. El costo de la coreografía es que el error handling se dispersa &mdash; cada servicio tiene que saber del workflow &mdash; y no hay dueño natural del estado. En microservicios uso un orquestador por workflow, nunca un ESB global, para no reintroducir un punto de acoplamiento.</p>
+
+    <p class="q">2. "Dos sistemas se llaman síncronamente. ¿Qué problema ves?"</p>
+    <p>Dynamic Quantum Entanglement. Al comunicarse de forma síncrona, los dos quanta se entrelazan y forman un único quantum: las características arquitectónicas ahora viven <em>entre</em> ellos. Si el receptor se cae o se pone lento, el emisor no puede completar su trabajo y hereda su lentitud; y para escalar el emisor tengo que escalar también el receptor. Perdí la independencia que justificaba tenerlos separados. La cura es reemplazar la llamada sync por async &mdash; el emisor postea a una cola y sigue, y recibe la confirmación por un canal async separado &mdash; lo que los des-entrelaza en dos quanta con disponibilidad y escala propias. Mejora la responsiveness (el usuario recibe el ack en ~25 ms en vez de esperar los 3 s del procesamiento) sin necesariamente mejorar la performance del procesamiento real.</p>
+
+    <p class="q">3. "¿EDA y event sourcing son lo mismo?"</p>
+    <p>No, y confundirlos lleva a diseños acoplados. EDA es un estilo de comunicación <em>entre</em> servicios: los componentes se integran intercambiando eventos asíncronos que cruzan boundaries. Event sourcing es una técnica <em>dentro</em> de un servicio: persistir los cambios de estado de un agregado como una serie de eventos inmutables que son la fuente de verdad, modelando las intricacies del dominio. El error clásico es tomar los domain events de un agregado event-sourced y publicarlos como eventos de integración: eso expone el modelo de implementación interno y acopla a los consumidores a él, de modo que agregar o cambiar el esquema de un evento interno rompe a todos los suscriptores. La regla: los eventos internos son privados; para integración se diseñan eventos públicos explícitos (published language).</p>
+  </div>
+
+  <p class="source-ref">Fuentes: fundamentals-of-software-architecture/chapters/18-15-event-driven-architecture-style.md &bull; fundamentals-of-software-architecture/chapters/23-20-architectural-patterns.md &bull; learning-domain-driven-design/chapters/22-15-event-driven-architecture.md &bull; software-architecture-the-hard-parts/chapters/14-11-managing-distributed-workflows.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 66 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l66">Lección 66: Confiabilidad en EDA: outbox, tipos de evento y error handling</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Publicar eventos de forma confiable (patrón outbox) y elegir el tipo de evento correcto para evitar el acoplamiento que convierte un EDA en un <em>distributed big ball of mud</em>. Manejar errores async sin sacrificar responsiveness y garantizar entrega sin pérdida de datos.</p>
+  </div>
+
+  <h3>El problema del dual-write y el patrón Outbox</h3>
+  <p>Khononov muestra por qué publicar el evento directo desde el agregado está mal: (1) el evento se despacha <em>antes</em> de commitear el estado &mdash; un suscriptor puede recibir "campaña desactivada" contradiciendo el estado; (2) si la transacción de DB falla o hace rollback, el evento ya salió y no se puede retractar. Mover el publish al application layer <em>después</em> del commit tampoco alcanza: si el proceso muere entre commit y publish, o el bus está caído, el estado queda committeado pero el evento nunca se publica.</p>
+  <div class="key-concept">
+    <strong>Outbox pattern.</strong> (1) El estado del agregado <em>y</em> los domain events se commitean en la <strong>misma transacción atómica</strong> (misma DB, tabla <code>outbox</code>). (2) Un <em>message relay</em> lee los eventos nuevos de la tabla. (3) Los publica al bus. (4) Al publicar con éxito, los marca como publicados o los borra. Garantiza entrega <strong>at-least-once</strong>: si el relay muere justo después de publicar pero antes de marcar, el mismo mensaje se re-publica en la próxima iteración (por eso el consumidor necesita idempotencia, Lección 64).
+  </div>
+  <pre><code>BEGIN;
+  UPDATE campaigns SET status = 'deactivated' WHERE id = 42;   -- estado
+  INSERT INTO outbox (event_type, payload)                     -- evento, MISMA tx
+    VALUES ('CampaignDeactivated', '{...}');
+COMMIT;
+// Relay (pull o push/CDC sobre el log de la DB):
+for e in outbox.where(published = false):
+    bus.publish(e); e.mark_published()   // at-least-once</code></pre>
+  <p>En NoSQL sin transacciones multi-documento, los eventos se <em>embeben</em> en el record del agregado (propiedad <code>outbox</code> en el JSON). El relay puede fetchear pull-based o push-based (CDC sobre el log de la DB, Lección 71).</p>
+
+  <h3>Los 3 tipos de integration event</h3>
+  <table>
+    <tr><th>Tipo</th><th>Qué lleva</th><th>Cuándo usarlo</th></tr>
+    <tr><td><strong>Event notification</strong></td><td>Mínimo: solo el hecho + un link ("PaycheckGenerated" con ID)</td><td>Cuando el consumidor debe leer el <em>last write</em>: query síncrono posterior para dato fresco; también por seguridad (fuerza autorización) y concurrencia (evita datos stale, permite pessimistic locking)</td></tr>
+    <tr><td><strong>Event-carried state transfer (ECST)</strong></td><td>Todos los datos del cambio de estado (snapshot completo o campos modificados)</td><td>Cuando el consumidor puede tolerar eventual consistency: mantiene un <em>cache local</em> del estado del productor &mdash; replicación async, fault tolerance (funciona aunque el productor esté caído), performance (no query por cada dato). Base del BFF</td></tr>
+    <tr><td><strong>Domain event</strong></td><td>Describe un evento del negocio con todos sus datos, modelado para el dominio</td><td>Intra-servicio (event sourcing). Usar con parquedad para integración externa; conviene un set dedicado de domain events públicos</td></tr>
+  </table>
+  <div class="key-concept">
+    <strong>Heurística de consistencia (Khononov).</strong> Si los componentes toleran datos eventualmente consistentes &rarr; ECST. Si el consumidor <em>necesita leer el último write</em> del productor &rarr; event notification + query síncrono posterior. Elegir mal el tipo de evento es lo que <em>hace o rompe</em> un sistema distribuido.
+  </div>
+
+  <h3>Distributed Big Ball of Mud: los 3 acoplamientos</h3>
+  <p>"Los eventos no son salsa secreta que echás sobre un legacy para desacoplarlo &mdash; al contrario, aplicados sin cuidado convierten un monolito modular en un big ball of mud distribuido." El caso real de Khononov (CRM event-sourced expuesto a Marketing/AdsOptimization/Reporting):</p>
+  <ul>
+    <li><strong>Temporal coupling:</strong> dependen de un orden estricto de ejecución (Reporting espera 5 min a que AdsOptimization termine &mdash; frágil: overload, network delay o outage rompen el orden).</li>
+    <li><strong>Functional coupling:</strong> dos componentes implementan la <em>misma</em> lógica de negocio (la misma proyección duplicada) &rarr; cambia una, hay que cambiar la otra a la vez.</li>
+    <li><strong>Implementation coupling:</strong> los suscriptores están atados a <em>todos</em> los domain events del modelo event-sourced del CRM &rarr; agregar/cambiar un evento interno rompe a los suscriptores.</li>
+  </ul>
+  <p><strong>Refactor:</strong> encapsular la proyección en el productor (CRM) siguiendo <em>consumer-driven contract</em> y exponer un <em>published language</em> (ECST) en vez del modelo interno; usar <em>event notification</em> para romper el acoplamiento temporal (AdsOptimization notifica y Reporting fetchea).</p>
+
+  <h3>"Assume the worst" y error handling (Workflow Event pattern)</h3>
+  <p>El <em>driven</em> de EDA significa que todo tu sistema depende de la entrega exitosa de mensajes. Principio de diseño (Grove: "only the paranoid survive"): la red será lenta, los servers fallarán en el peor momento, los eventos llegarán fuera de orden y duplicados &mdash; y sobre todo en fin de semana y feriados. Por eso: outbox para publicar confiable, dedup + reorder en el consumidor (Lección 64), saga/process manager para compensaciones, y <strong>eventos públicos vs privados</strong>.</p>
+  <p>FoSA aporta el <strong>Workflow Event pattern</strong> de arquitectura reactiva: si el consumidor tiene un error, <em>delega</em> el error a un Workflow Processor y sigue con el próximo mensaje (mantiene la responsiveness); el processor repara programáticamente (o lo manda a un dashboard humano) y reencola. Consecuencia: los mensajes reparados se procesan fuera de secuencia &mdash; si el orden importa (mismo account), hay que encolar en FIFO por contexto.</p>
+
+  <h4>Preventing data loss (guaranteed delivery, LPS)</h4>
+  <p>Tres puntos de pérdida y sus mitigaciones (Event Forwarding pattern):</p>
+  <ul>
+    <li>Productor&rarr;broker: <strong>persistent queues</strong> (el broker persiste a disco &mdash; guaranteed delivery) + <strong>synchronous send</strong> (bloquea hasta el ack del broker).</li>
+    <li>Broker&rarr;consumidor (crash al de-encolar): <strong>client acknowledge mode</strong> (el mensaje queda en la cola con el client ID hasta procesarse).</li>
+    <li>Consumidor&rarr;DB: <strong>ACID commit</strong> + <strong>Last Participant Support (LPS)</strong> (saca el mensaje de la cola solo tras confirmar que se persistió).</li>
+  </ul>
+  <p>Con topics JMS, los consumidores deben ser <strong>durable subscribers</strong> (el topic guarda el evento hasta que el suscriptor vuelva).</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Publicar el evento desde el agregado o después del commit "a mano": dual-write &rarr; estado committeado sin evento (o evento sin estado). Usá outbox.</li>
+      <li>Exponer todos los domain events internos como eventos de integración &rarr; implementation coupling. Diseñá published language / eventos públicos.</li>
+      <li>Meter datos sensibles en el payload &mdash; el event notification fuerza query autorizado; ECST los expone en el bus.</li>
+      <li>Usar ECST cuando el consumidor necesita el last write: los datos ECST pueden llegar stale por la naturaleza async. Ahí va event notification + query.</li>
+      <li>Olvidar que outbox garantiza <em>at-least-once</em>: sin dedup en el consumidor, doble procesamiento.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> propone outbox para publicar confiable, conoce durable subscribers / persistent queues, y elige el tipo de evento por payload.</li>
+      <li><strong>Señal staff:</strong> nombra los tres tipos de acoplamiento (temporal/functional/implementation) que arruinan proyectos EDA y cómo el tipo de evento correcto los elimina; deriva outbox desde la falla del dual-write; aplica la heurística de consistencia (ECST vs notification+query) por requisito de frescura; y encadena outbox&rarr;at-least-once&rarr;idempotencia como un solo argumento.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Cómo publicás un evento de forma confiable cuando también escribís a la DB?"</p>
+    <p>Con el patrón outbox, porque el dual-write no es atómico. Si publico desde el agregado, el evento sale antes de commitear y si la tx hace rollback ya no lo puedo retractar; si publico después del commit y el proceso muere o el bus está caído, queda estado sin evento. El outbox resuelve escribiendo el estado <em>y</em> el evento en la <strong>misma transacción</strong> de DB (una tabla outbox). Un message relay separado lee los eventos no publicados y los manda al bus; al confirmar, los marca publicados. Eso me da entrega at-least-once: si el relay muere entre publicar y marcar, re-publica &mdash; por eso el consumidor tiene que ser idempotente. En NoSQL sin tx multi-documento, embebo los eventos en el propio record del agregado. El relay puede ser pull, o push vía CDC sobre el log de la DB.</p>
+
+    <p class="q">2. "Tenés un EDA que se volvió un lío acoplado. ¿Qué mirás?"</p>
+    <p>Busco los tres acoplamientos de Khononov. <strong>Temporal:</strong> ¿hay componentes que dependen de un orden estricto de ejecución, tipo un delay artificial para que otro termine primero? Eso se rompe con overload o network delay. <strong>Functional:</strong> ¿hay dos servicios implementando la misma proyección/lógica que cambian juntos? <strong>Implementation:</strong> ¿los suscriptores están atados a todos los domain events internos de un productor event-sourced, de modo que cambiar un evento interno los rompe? La cura es el tipo de evento: encapsular la proyección en el productor y exponer un published language (ECST) por consumer-driven contract en vez del modelo interno &mdash; eso mata functional e implementation coupling &mdash; y reemplazar el orden implícito por un event notification explícito que dispara el fetch &mdash; eso mata el temporal. Elegir bien el tipo de evento es lo que hace o rompe el sistema.</p>
+
+    <p class="q">3. "¿Event notification o event-carried state transfer?"</p>
+    <p>Depende del requisito de frescura del consumidor. Uso <strong>ECST</strong> si el consumidor tolera eventual consistency y quiere mantener un cache local del estado del productor: mando todos los datos del cambio, el consumidor replica localmente y sigue funcionando aunque el productor se caiga, sin querys por cada dato. Uso <strong>event notification</strong> si el consumidor necesita leer el último write: mando solo el hecho + un link, y el consumidor hace un query síncrono para el dato fresco &mdash; esto además evita exponer datos sensibles en el bus (fuerza autorización) y evita procesar datos stale por race conditions. Como domain events para integración los uso con parquedad, y si lo hago, diseño un set dedicado de eventos públicos en vez de filtrar los internos.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: learning-domain-driven-design/chapters/14-9-communication-patterns.md &bull; learning-domain-driven-design/chapters/22-15-event-driven-architecture.md &bull; fundamentals-of-software-architecture/chapters/18-15-event-driven-architecture-style.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 67 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l67">Lección 67: Sagas, compensating transactions y dynamic coupling</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Diseñar transacciones distribuidas <em>nombrando</em> el patrón de saga elegido y sus trade-offs de coupling/consistencia. Entender las 8 sagas como el cruce de tres fuerzas de dynamic coupling, la correlación inversa coupling&harr;scalability, y cuándo la respuesta correcta es arreglar la granularidad en vez de la transacción cross-service.</p>
+  </div>
+
+  <h3>Dynamic quantum coupling: tres fuerzas entrelazadas</h3>
+  <p>The Hard Parts descompone la comunicación entre quanta en tres dimensiones que <strong>no se pueden decidir en aislamiento</strong> (cada una tiene efecto gravitatorio sobre las otras):</p>
+  <table>
+    <tr><th>Fuerza</th><th>Extremos</th></tr>
+    <tr><td><strong>Communication</strong></td><td>synchronous &harr; asynchronous</td></tr>
+    <tr><td><strong>Consistency</strong></td><td>atomic &harr; eventual</td></tr>
+    <tr><td><strong>Coordination</strong></td><td>orchestrated &harr; choreographed</td></tr>
+  </table>
+  <p>Las 2&times;2&times;2 = 8 combinaciones son las 8 sagas. Los nombres son mnemónicos con superíndice de las tres letras en orden alfabético (communication, consistency, coordination):</p>
+  <table>
+    <tr><th>Saga</th><th>Comm.</th><th>Consist.</th><th>Coord.</th><th>Coupling</th><th>Complejidad</th><th>Escala</th></tr>
+    <tr><td><strong>Epic</strong> (sao)</td><td>sync</td><td>atomic</td><td>orchestr.</td><td>Muy alto</td><td>Baja</td><td>Muy baja</td></tr>
+    <tr><td><strong>Phone Tag</strong> (sac)</td><td>sync</td><td>atomic</td><td>choreogr.</td><td>Alto</td><td>Alta</td><td>Baja</td></tr>
+    <tr><td><strong>Fairy Tale</strong> (seo)</td><td>sync</td><td>eventual</td><td>orchestr.</td><td>Alto</td><td>Muy baja</td><td>Alta</td></tr>
+    <tr><td><strong>Time Travel</strong> (sec)</td><td>sync</td><td>eventual</td><td>choreogr.</td><td>Medio</td><td>Baja</td><td>Alta</td></tr>
+    <tr><td><strong>Fantasy Fiction</strong> (aao)</td><td>async</td><td>atomic</td><td>orchestr.</td><td>Alto</td><td>Alta</td><td>Baja</td></tr>
+    <tr><td><strong>Horror Story</strong> (aac)</td><td>async</td><td>atomic</td><td>choreogr.</td><td>Medio</td><td>Muy alta</td><td>Media</td></tr>
+    <tr><td><strong>Parallel</strong> (aeo)</td><td>async</td><td>eventual</td><td>orchestr.</td><td>Bajo</td><td>Baja</td><td>Alta</td></tr>
+    <tr><td><strong>Anthology</strong> (aec)</td><td>async</td><td>eventual</td><td>choreogr.</td><td>Muy bajo</td><td>Alta</td><td>Muy alta</td></tr>
+  </table>
+
+  <div class="key-concept">
+    <strong>La correlación inversa.</strong> A menor coupling, mayor scalability &mdash; pero mayor complejidad para coordinar (workflows complejos, error handling). Epic (sao) es el más acoplado (modela el monolito) y el de peor escala; Anthology (aec) es el menos acoplado y de mejor escala, pero horrible para workflows complejos o errores. <em>Reducir coupling incrementa escala</em>, casi siempre a costa de complejidad de coordinación.
+    <br><br>
+    <strong>Paradoja del coupling.</strong> El coupling de <em>Horror Story</em> no es el peor (ese "honor" es de Epic); lo que lo hace horrible es la <strong>complejidad</strong>: exige la restricción más estricta (atomicidad) con la combinación más difícil de lograrla (async + coreografía). Coupling y complejidad no son lo mismo.
+  </div>
+
+  <h3>Compensating transactions y sus fallas</h3>
+  <p>El modelo "clásico" de saga (Chris Richardson) es una secuencia de transacciones locales donde cada update publica un evento que dispara el siguiente; si uno falla, se emiten <em>compensating updates</em> para deshacer. The Hard Parts enumera por qué las compensaciones son un campo minado:</p>
+  <ul>
+    <li><strong>Sin aislamiento (isolation):</strong> otros servicios pueden haber actuado sobre el dato antes de que termine la tx distribuida. En el ejemplo Sysops: el Ticket Service mandó info al Analytics Service (paso 4-5); cuando se compensa el ticket (paso 7), Analytics <em>ya procesó</em> el dato viejo &mdash; un <strong>side effect</strong> irreversible.</li>
+    <li><strong>La compensación puede fallar:</strong> el Ticket Service tira error al intentar revertir &rarr; el ticket queda "complete" pero el flujo falló; confusión total sobre qué responderle al usuario.</li>
+    <li><strong>Peor responsiveness:</strong> el usuario debe esperar a que se completen todas las compensaciones antes de recibir el error.</li>
+    <li><strong>El usuario queda semánticamente acoplado al proceso de negocio:</strong> ¿por qué el experto tiene que preocuparse de que la encuesta se envíe?</li>
+  </ul>
+  <p><strong>Alternativa:</strong> state management + eventual consistency (Fairy Tale / Parallel). En vez de compensar, se cambia el estado de la saga (p.ej. <code>NO_SURVEY</code>) y se responde éxito al usuario; el orquestador resuelve el error en background (retries, análisis, o escalado manual). Mejor responsiveness, menos impacto al usuario &mdash; a costa de que los datos queden out of sync un tiempo.</p>
+
+  <h3>Saga state machine</h3>
+  <p>Una <em>state machine</em> describe todos los caminos posibles: un estado inicial que lanza la saga, estados de transición y la acción correspondiente. Ejemplo del ticket: <code>START &rarr; CREATED &rarr; ASSIGNED &rarr; ACCEPTED &rarr; {COMPLETED | REASSIGN}</code>, y <code>COMPLETED &rarr; {CLOSED | NO_SURVEY} &rarr; CLOSED</code>. Se documenta como tabla (estado origen &rarr; estado destino &rarr; acción) que developers implementan en el orquestador (o en cada servicio si es coreografía).</p>
+
+  <div class="key-concept">
+    <strong>Saga vs Process Manager (Khononov).</strong> Regla práctica: <em>"si la saga tiene <code>if/else</code> para elegir el curso de acción, probablemente es un process manager."</em> Una saga es <em>simple, lineal</em>: matchea eventos a comandos y se instancia <em>implícitamente</em> al observar un evento fuente. Un process manager implementa un proceso basado en <em>lógica de negocio</em>, tiene estado explícito, se instancia <em>explícitamente</em> y no está atado a un único evento fuente (ej: reservar un viaje &mdash; ruta, aprobación, hotel, cancelación si no hay hotel).
+  </div>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Caer en <strong>Horror Story (aac)</strong>: empezar con Epic, notar que va lento por workflows complejos, y "mejorarlo" agregando async + coreografía <em>manteniendo atomicidad</em>. Async mejora performance en aislamiento, pero entrelazado con atomicidad + coreografía produce la peor complejidad posible. Mejor: pasar a Anthology (quitar la atomicidad holística).</li>
+      <li>Elegir <strong>Fantasy Fiction (aao)</strong> por "mejorar la performance de Epic manteniendo transaccionalidad" &mdash; usualmente Parallel (aeo) es mejor opción.</li>
+      <li>Asumir que las compensaciones siempre funcionan. No hay isolation: pueden ocurrir side effects irreversibles, y la compensación misma puede fallar.</li>
+      <li>Defaultear a Epic (sao) "porque se parece al monolito" sin considerar que arruina escala/elasticidad/responsiveness.</li>
+      <li>Confundir saga con process manager (poner if/else en una saga).</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> conoce el patrón saga con compensaciones y state machine, elige entre orquestación y coreografía, sabe que distributed transactions no dan ACID.</li>
+      <li><strong>Señal staff:</strong> <em>nombra el patrón de saga</em> (Parallel aeo, Anthology aec...) y lo justifica por el cruce de las tres fuerzas; articula la correlación inversa coupling&harr;escala y que coupling &ne; complejidad (por qué Horror Story es horrible); prefiere state management + eventual consistency sobre compensaciones por los side effects y fallas de compensación; reconoce que muchas veces la respuesta correcta es <strong>arreglar la granularidad de servicios</strong> (Lección 68) para no necesitar una transacción cross-service; y distingue saga de process manager por el if/else.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Necesitás una transacción que abarca 3 microservicios. ¿Cómo la diseñás?"</p>
+    <p>Primero cuestiono si de verdad la necesito cross-service: muchas veces el problema real es una granularidad demasiado fina, y la mejor solución es consolidar esos servicios en un bounded context con una transacción ACID local, no forzar una saga. Si la separación se justifica, elijo la saga nombrando el patrón por las tres fuerzas de dynamic coupling: comunicación (sync/async), consistencia (atomic/eventual) y coordinación (orchestrated/choreographed). Para un workflow complejo que necesita escala, voy a <strong>Parallel (aeo)</strong>: async + eventual + orquestado &mdash; el orquestador maneja el error handling y las compensaciones async, la comunicación async da responsiveness y paralelismo, y aislar la transaccionalidad en cada servicio permite escalar por dominio. Evito la atomicidad holística porque no hay isolation entre servicios: los side effects pueden ser irreversibles. En vez de compensar, prefiero state management + eventual consistency: cambio el estado de la saga y resuelvo el error en background.</p>
+
+    <p class="q">2. "¿Por qué Horror Story es el peor patrón si su coupling es solo 'medio'?"</p>
+    <p>Porque coupling y complejidad no son lo mismo. El coupling de Horror Story (async, atomic, choreographed) es solo medio &mdash; el más acoplado es en realidad Epic. Lo que hace horrible a Horror Story es la <strong>complejidad</strong>: pide la restricción más estricta que existe, la atomicidad, con la combinación de fuerzas más difícil para lograrla &mdash; async (sin orden serial, con race conditions y deadlocks) y coreografía (sin mediador que coordine). Cada servicio tiene que trackear info de undo de múltiples transacciones pendientes, posiblemente fuera de orden por la asincronía, y coordinar compensaciones entre sí. Suele ser el resultado de arrancar con Epic, ver que va lento, y "optimizar" agregando async y coreografía sin darse cuenta de que la atomicidad las vuelve tóxicas al entrelazarse. La salida correcta es Anthology: quitar la atomicidad holística.</p>
+
+    <p class="q">3. "¿Cuándo es saga y cuándo process manager?"</p>
+    <p>Regla de Khononov: si tiene <code>if/else</code> para elegir el curso de acción, es un process manager. Una saga es simple y lineal &mdash; matchea eventos a comandos (CampaignActivated &rarr; SubmitAdvertisement, PublishingConfirmed &rarr; TrackConfirmation) y se instancia implícitamente cuando se observa un evento fuente. Un process manager implementa un proceso basado en lógica de negocio con múltiples pasos y ramas; mantiene estado explícito, se instancia explícitamente (no hay un único evento fuente que lo dispare) y a menudo se implementa como agregado state-based o event-sourced. El ejemplo canónico de process manager es reservar un viaje: elegir ruta, pedir aprobación del empleado, si prefiere otra ruta pedir aprobación del manager, reservar hotel, y si no hay hotel cancelar los vuelos &mdash; todo ese if/else con estado es el proceso, no cabe en una saga.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: software-architecture-the-hard-parts/chapters/04-2-discerning-coupling-in-software-architecture.md &bull; software-architecture-the-hard-parts/chapters/15-12-transactional-sagas.md &bull; learning-domain-driven-design/chapters/14-9-communication-patterns.md &bull; fundamentals-of-software-architecture/chapters/21-18-microservices-architecture.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 68 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l68">Lección 68: Workflows distribuidos y semantic coupling</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Elegir orquestación vs coreografía usando <em>state ownership</em>, y distinguir <strong>semantic coupling</strong> (inherente al dominio, no se puede reducir) de <strong>implementation coupling</strong> (elección del arquitecto, se puede empeorar). Entender por qué el technical partitioning esparce el concepto de dominio y aumenta la complejidad, y cómo el model translation media entre contextos.</p>
+  </div>
+
+  <h3>La ley del semantic coupling</h3>
+  <div class="key-concept">
+    <strong>El teorema central (The Hard Parts).</strong> Todo workflow tiene una cantidad de <em>semantic coupling</em> &mdash; el acoplamiento inherente al dominio del problema. Un arquitecto <strong>nunca puede reducir el semantic coupling vía implementación; solo puede empeorarlo</strong>. La forma en que modelás la interacción es el <em>implementation coupling</em>. La lección de la última década de arquitectura: modelar la semántica del workflow lo más cerca posible de la implementación.
+  </div>
+  <p>Ejemplo: asignar un ticket a un experto tiene un workflow inherente (pedir servicio &rarr; matchear skills &rarr; cruzar con schedules y ubicación). Esa complejidad semántica <em>tiene que vivir en algún lado</em>. Si organizás la arquitectura alineada con los dominios, la implementación del workflow tiene complejidad similar a la semántica. Si imponés capas extra (technical partitioning), <em>aumentás</em> la complejidad total porque ahora hay que diseñar para la semántica <em>más</em> la implementación adicional.</p>
+
+  <h3>Technical vs domain partitioning</h3>
+  <table>
+    <tr><th></th><th>Technical partitioning (layered)</th><th>Domain partitioning (modular monolith)</th></tr>
+    <tr><td>Separa por</td><td>Capacidad técnica (persistence, business rules, presentation)</td><td>Concepto de dominio (Catalog Checkout, Update Inventory)</td></tr>
+    <tr><td>Dónde vive "Catalog Checkout"</td><td><strong>Esparcido</strong> ("smeared") a través de todas las capas</td><td>En un solo componente + su DB</td></tr>
+    <tr><td>Complejidad de un workflow</td><td>Semántica + implementación adicional impuesta</td><td>Similar a la semántica del dominio</td></tr>
+  </table>
+  <p>El technical partitioning a veces se justifica (ej: consolidar connection pooling ahorra costo). Pero por default "smearea" el concepto de dominio a través de las capas, agregando complejidad de implementación sobre la semántica.</p>
+
+  <h3>Orchestrator vs Front Controller: dónde vive el state</h3>
+  <p>Casi todo workflow tiene <em>transient state</em>: qué pasos ejecutaron, cuáles faltan, orden, errores, retries. La pregunta de diseño es <strong>quién es el dueño del estado</strong>:</p>
+  <table>
+    <tr><th>Opción</th><th>Dueño del state</th><th>Trade-off</th></tr>
+    <tr><td><strong>Orchestrator</strong></td><td>El mediador (state, retries, queryable)</td><td>Estado del workflow trivialmente queryable; mejor error handling y recuperación; el mediator es cuello de botella/SPOF</td></tr>
+    <tr><td><strong>Front Controller</strong> (choreography)</td><td>El primer servicio de la cadena (pseudo-orquestador)</td><td>Query de estado fácil, pero agrega estado de workflow a un servicio de dominio y aumenta chatter/overhead de comunicación</td></tr>
+    <tr><td><strong>Stateless choreography</strong></td><td>Nadie; se reconstruye consultando cada servicio</td><td>Alta performance/escala, extremadamente desacoplado; el estado hay que armarlo on-the-fly, se vuelve complejo y costoso con workflows complejos</td></tr>
+    <tr><td><strong>Stamp coupling</strong></td><td>El propio contrato/mensaje lleva el estado</td><td>Pasa estado sin querys extra al owner; contratos más grandes; no da query just-in-time (ver Lección 70)</td></tr>
+  </table>
+  <div class="key-concept">
+    <strong>La curva de decisión.</strong> A medida que la complejidad del workflow sube, la utilidad del orquestador sube proporcionalmente. Sweet spot de la coreografía: workflows que necesitan responsiveness y escala, con errores infrecuentes o simples. Orquestación: workflows complejos con muchas condiciones de borde y error &mdash; concentra el error handling en un lugar. Como en Sysops (lost/misrouted tickets, state query, error handling &rarr; se eligió orquestación por ADR).
+  </div>
+
+  <h3>Model translation: mediar entre contextos</h3>
+  <p>Cuando dos bounded contexts no pueden conformar al mismo modelo, hace falta traducir. Khononov: el downstream usa un <strong>anticorruption layer (ACL)</strong>; el upstream expone un <strong>open-host service (OHS)</strong> con un <em>published language</em>. La traducción puede ser:</p>
+  <ul>
+    <li><strong>Stateless:</strong> on-the-fly con un proxy (sync: en el codebase o en un API gateway; async: un <em>message proxy</em> que se suscribe, transforma y reenvía &mdash; esencial para convertir domain events privados en published language público).</li>
+    <li><strong>Stateful:</strong> requiere DB propia &mdash; para agregar datos (batching de requests, unificar múltiples eventos finos en uno) o unificar múltiples fuentes (el patrón <em>backend-for-frontend</em>). Un ACL que agrega datos de varios contextos se llama <em>interchange context</em>.</li>
+  </ul>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Prometer "voy a desacoplar el dominio" &mdash; no podés reducir el semantic coupling; solo lo empeorás con implementación torpe.</li>
+      <li>Elegir technical partitioning (layered) para un workflow con fuerte alineación de dominio: smearea el concepto y sumás complejidad de implementación sobre la semántica.</li>
+      <li>Coreografía sin decidir dónde vive el state: te quedás sin poder responder "¿cuál es el estado de mi orden?".</li>
+      <li>Stateless choreography en un workflow complejo: el chatter para reconstruir estado explota en escala.</li>
+      <li>Exponer el modelo interno como contrato en vez de un published language vía OHS/ACL.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> elige orquestación para workflows complejos con error handling y state query, sabe que el orquestador es SPOF potencial mitigable con redundancia.</li>
+      <li><strong>Señal staff:</strong> separa semantic de implementation coupling y afirma que la semántica no se reduce, solo se empeora; conecta technical partitioning con el "smearing" del dominio y el aumento de complejidad; razona la decisión orq/coreo por <em>state ownership</em> (orchestrator / front controller / stateless / stamp coupling) y sus trade-offs de chatter y query; y usa OHS/ACL + published language + interchange context para mediar modelos sin filtrar implementación.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Explicá semantic coupling vs implementation coupling."</p>
+    <p>El semantic coupling es el acoplamiento inherente al dominio del problema: asignar un ticket <em>requiere</em> matchear skills, cruzar schedules y ubicación &mdash; esa complejidad existe independientemente de cómo la implemente. El implementation coupling es cómo modelo esa interacción. La ley clave: un arquitecto <strong>nunca puede reducir el semantic coupling vía implementación; solo puede empeorarlo</strong>. La semántica tiene que vivir en algún lado &mdash; en un orquestador o esparcida por los servicios. Por eso la lección de la última década es alinear la implementación lo más cerca posible de la semántica del dominio: si organizo la arquitectura por dominios, la complejidad de implementar el workflow es similar a su complejidad semántica; si impongo un technical partitioning en capas, "smeareo" el concepto de dominio a través de las capas y sumo complejidad de implementación sobre la semántica, empeorando el total.</p>
+
+    <p class="q">2. "En coreografía, ¿dónde vive el estado del workflow?"</p>
+    <p>No hay dueño obvio, así que hay que elegir explícitamente entre tres o cuatro opciones con trade-offs distintos. <strong>Front Controller:</strong> el primer servicio de la cadena guarda el estado &mdash; hace el query trivial pero lo convierte en un pseudo-orquestador, le agrega responsabilidad de workflow y aumenta el chatter porque otros servicios tienen que comunicarle updates. <strong>Stateless choreography:</strong> no guardo estado, lo reconstruyo consultando cada servicio &mdash; máxima performance y desacople, pero armar el estado on-the-fly explota en chatter y complejidad con workflows complejos. <strong>Stamp coupling:</strong> el estado viaja en el propio contrato entre servicios, cada uno actualiza su parte &mdash; evita querys al owner pero engorda el contrato y no da query just-in-time. Si necesito responder "¿estado de mi orden?" en cualquier momento y el workflow es complejo, esto es señal de que un orquestador sería más apropiado.</p>
+
+    <p class="q">3. "Dos bounded contexts tienen que integrarse pero sus modelos difieren. ¿Cómo?"</p>
+    <p>Con model translation, sin filtrar el modelo interno. El downstream se protege con un anticorruption layer y el upstream expone un open-host service con un published language &mdash; un modelo específico de integración desacoplado del de implementación. Si la traducción es simple, la hago stateless con un proxy: sync en el codebase o en un API gateway, async con un message proxy que se suscribe a los domain events, los transforma al published language y los reenvía (esto además me deja diferenciar eventos privados de públicos). Si necesito agregar &mdash; batching, unificar varios eventos finos en uno, o combinar múltiples fuentes como en un backend-for-frontend &mdash; hace falta traducción stateful con su propia DB; un ACL que agrega datos de varios contextos se vuelve un interchange context. La regla es que el consumidor nunca se acople al modelo de implementación del productor.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: software-architecture-the-hard-parts/chapters/14-11-managing-distributed-workflows.md &bull; learning-domain-driven-design/chapters/14-9-communication-patterns.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 69 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l69">Lección 69: ACID vs BASE y patrones de consistencia eventual</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Explicar por qué no hay transacciones ACID entre servicios (las cuatro propiedades se rompen), qué garantiza BASE en su lugar, y elegir entre los tres patrones de consistencia eventual (background sync, orchestrated request-based, event-based) según los trade-offs de responsiveness, consistencia, acoplamiento y error handling.</p>
+  </div>
+
+  <h3>ACID: las 4 propiedades (y por qué se rompen)</h3>
+  <p>Sin entender ACID no se puede hacer el trade-off analysis de cuándo (y cuándo no) usar una transacción distribuida. The Hard Parts:</p>
+  <table>
+    <tr><th>Propiedad</th><th>Qué garantiza</th><th>Por qué se rompe entre servicios</th></tr>
+    <tr><td><strong>Atomicity</strong></td><td>Todo commitea o todo rollback como una unidad</td><td>Cada servicio commitea lo suyo; la atomicidad está atada al <em>servicio</em>, no al business request</td></tr>
+    <tr><td><strong>Consistency</strong></td><td>Nunca deja la DB en estado inconsistente / viola constraints</td><td>Un fallo en un servicio deja las tablas out of sync; no hay FK cross-service</td></tr>
+    <tr><td><strong>Isolation</strong></td><td>Datos no committeados invisibles a otras transacciones</td><td>Apenas el Profile Service inserta, el dato es visible a cualquiera aunque el registro global no terminó</td></tr>
+    <tr><td><strong>Durability</strong></td><td>Tras el commit, los datos son permanentes pese a fallos</td><td>Solo por servicio individual; el commit de uno no asegura que todo el business request sea permanente</td></tr>
+  </table>
+
+  <h3>BASE: lo opuesto químico de ACID</h3>
+  <div class="key-concept">
+    <strong>BASE.</strong> <strong>B</strong>asic <strong>A</strong>vailability (todos los servicios de la tx se esperan disponibles), <strong>S</strong>oft state (el estado del business request está en progreso &mdash; a veces ni se conoce, sobre todo con async paralelo), <strong>E</strong>ventual consistency (dado tiempo suficiente, todo se sincroniza; el patrón elegido y el error handling dictan cuánto tarda). ACID y BASE son opuestos, como ácido y base en química.
+  </div>
+  <p>Los servicios distribuidos dependen de eventual consistency como trade-off por mejores características operacionales (performance, escala, elasticidad, fault tolerance, disponibilidad).</p>
+
+  <h3>Los 3 patrones de consistencia eventual</h3>
+  <table>
+    <tr><th>Patrón</th><th>Cómo</th><th>Responsiveness</th><th>Consistencia</th><th>Contra</th></tr>
+    <tr><td><strong>Background sync</strong></td><td>Proceso externo (batch nocturno o periódico) chequea y sincroniza</td><td>Buena (el usuario no espera)</td><td>La más lenta</td><td><strong>Rompe los bounded contexts</strong>: el proceso necesita write access a todas las tablas &rarr; ownership compartido; lógica de negocio duplicada</td></tr>
+    <tr><td><strong>Orchestrated request-based</strong></td><td>Un orquestador sincroniza todo <em>durante</em> el request (usuario esperando)</td><td>Peor (hops + coordinación)</td><td>Timeliness alta (atomic business request)</td><td>Error handling complejo: si falla a mitad, ¿reintentar? ¿compensar? ¿ignorar? Compensaciones pueden fallar</td></tr>
+    <tr><td><strong>Event-based</strong></td><td>pub/sub async: el servicio publica evento, otros reaccionan en paralelo</td><td>Rápida</td><td>Timeliness buena (paralelo, corto)</td><td>Error handling complejo: durable subscribers + DLQ; si el servicio falla procesando, se complica</td></tr>
+  </table>
+  <div class="key-concept">
+    <strong>El default moderno.</strong> El patrón <strong>event-based</strong> es el más popular y confiable para arquitecturas distribuidas modernas (microservicios, EDA): servicios altamente desacoplados, buena responsiveness (el disparador no espera la sincronización). Requiere <em>durable subscribers</em> (topics) o un broker que persista (Kafka), y un <strong>dead letter queue (DLQ)</strong> para mensajes que fallan repetidamente &mdash; se almacenan hasta reparación automática o manual.
+  </div>
+  <p>El background sync es apropiado solo para sistemas cerrados y heterogéneos que no comparten data (ej: order entry &rarr; invoicing en plataformas distintas), <strong>no</strong> para arquitecturas que requieren bounded contexts tight como microservicios, porque acopla las fuentes de datos y duplica lógica de negocio.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Prometer ACID entre servicios. No existe: las cuatro propiedades se rompen. Lo que hay es BASE.</li>
+      <li>Elegir background sync en microservicios: rompe los bounded contexts (el proceso necesita write access a todas las tablas &rarr; ownership compartido) y duplica la lógica de negocio (el ejemplo del <code>remove_date</code>: la lógica vive en dos servicios <em>y</em> en el batch).</li>
+      <li>Usar orchestrated request-based sin plan para el error a mitad de camino &mdash; compensaciones que pueden fallar y dejar todo peor.</li>
+      <li>Event-based sin durable subscribers ni DLQ: pérdida de mensajes o mensajes envenenados sin destino.</li>
+      <li>Presentar "eventual consistency" como si fuera gratis, sin nombrar el trade-off responsiveness vs consistencia vs coupling vs error handling.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> explica ACID vs BASE, sabe que las transacciones distribuidas no dan ACID, elige event-based con durable subscribers + DLQ.</li>
+      <li><strong>Señal staff:</strong> deriva la ruptura de cada propiedad ACID (atomicidad atada al servicio, sin isolation, sin FK cross-service, durability por servicio); elige el patrón por el eje responsiveness/consistencia/coupling/error-handling; descarta background sync en microservicios porque rompe bounded contexts y duplica lógica; y conecta con las sagas (Lección 67): orchestrated request-based es el terreno de las compensaciones y sus fallas.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Por qué no podés tener una transacción ACID entre microservicios?"</p>
+    <p>Porque las cuatro propiedades se rompen cuando la unidad de trabajo se reparte en servicios desplegados por separado. <strong>Atomicity:</strong> cada servicio commitea lo suyo; la atomicidad queda atada al servicio, no al business request &mdash; si el tercero falla, los dos primeros ya committearon. <strong>Consistency:</strong> ese fallo deja las tablas out of sync, y no puedo aplicar constraints tipo foreign key entre bases de servicios distintos. <strong>Isolation:</strong> apenas el primer servicio inserta, el dato es visible a cualquier otro request aunque el registro global no haya terminado. <strong>Durability:</strong> solo se garantiza por servicio individual. Lo que obtengo en su lugar es BASE: basic availability, soft state (el estado del request está en progreso, a veces ni se conoce) y eventual consistency. El corolario práctico: no fuerzo transaccionalidad holística; elijo un patrón de eventual consistency y acepto su trade-off.</p>
+
+    <p class="q">2. "Un cliente se da de baja y hay que borrar sus datos en 3 servicios. ¿Qué patrón?"</p>
+    <p>Depende del requisito de frescura, pero por default voy a <strong>event-based</strong>. El Customer Profile Service recibe la baja, borra su registro, publica un evento "customer_unsubscribed" y responde éxito al usuario en un segundo; en paralelo, Support Contract y Billing reaccionan al evento y limpian lo suyo. Es el más popular en microservicios porque desacopla y da buena responsiveness &mdash; el disparador no espera la sincronización. Requiere durable subscribers (o Kafka persistiendo) para no perder mensajes si un servicio está caído, y un DLQ para los que fallan repetidamente. Descarto el <strong>background sync</strong> aunque acá los datos stale no molesten (que el contrato exista una noche más da igual), porque rompe los bounded contexts: el proceso batch necesitaría write access a las tres tablas, creando ownership compartido, y duplicaría la lógica de negocio &mdash; como la regla del <code>remove_date</code> que terminaría viviendo en los servicios <em>y</em> en el batch. Si necesitara atomicidad durante el request usaría orchestrated request-based, asumiendo su error handling complejo con compensaciones.</p>
+
+    <p class="q">3. "¿Qué trade-offs balanceás al elegir el patrón de consistencia eventual?"</p>
+    <p>Cuatro ejes: responsiveness, timeliness de la consistencia, acoplamiento y complejidad del error handling. Background sync da buena responsiveness (el usuario no espera) pero la consistencia más lenta y, peor, acopla las fuentes de datos rompiendo bounded contexts y duplicando lógica &mdash; solo sirve para sistemas cerrados heterogéneos. Orchestrated request-based favorece consistencia sobre responsiveness: sincroniza todo mientras el usuario espera, con hops extra y error handling complejo porque si falla a mitad tengo que decidir entre reintentar, compensar (y las compensaciones pueden fallar) o ignorar. Event-based da la mejor responsiveness y timeliness con máximo desacople, a costa de error handling async que resuelvo con durable subscribers y DLQ. La decisión sale de cuánto tolera el negocio de inconsistencia temporal versus cuánta responsiveness necesita el usuario.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: software-architecture-the-hard-parts/chapters/12-9-data-ownership-and-distributed-transactions.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 70 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l70">Lección 70: Contratos: strict/loose, consumer-driven y stamp coupling</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Diseñar contratos de API eligiendo el nivel de rigidez en el espectro strict&rarr;loose, aplicar consumer-driven contracts como fitness function para tener loose coupling <em>y</em> fidelidad de contrato, y distinguir el uso legítimo del stamp coupling (workflow state) de su anti-patrón (over-fetching, bandwidth fallacy).</p>
+  </div>
+
+  <h3>El espectro de contratos (strict &rarr; loose)</h3>
+  <p>The Hard Parts define contrato ampliamente: <em>el formato que usan las partes de una arquitectura para transmitir información o dependencias</em> &mdash; incluye REST, gRPC, dependencias transitivas de librerías, caches, todo. No es binario, es un espectro:</p>
+  <pre><code>gRPC / RMI          JSON+schema      REST      GraphQL      name-value (JSON/YAML)
+[STRICT] ------------------------------------------------------ [LOOSE]
+ fidelidad, versioning,                          evolvable, decoupled,
+ brittle                                          necesita governance</code></pre>
+  <table>
+    <tr><th></th><th>Strict (gRPC, RMI)</th><th>Loose (name-value pairs)</th></tr>
+    <tr><td>Ventajas</td><td>Fidelidad garantizada, versionado, verificable en build-time, buena documentación</td><td>Altamente desacoplado, fácil de evolucionar</td></tr>
+    <tr><td>Desventajas</td><td>Tight coupling (si el contrato cambia, ambos servicios cambian); infierno de versiones sin estrategia de deprecación</td><td>Contract management: nombres mal escritos, campos faltantes; requiere fitness functions</td></tr>
+    <tr><td>Cuándo</td><td>Info altamente acoplada semánticamente, cambia junta, necesita fidelidad</td><td>Cambia lento, se busca máximo desacople (microservicios, apps con deploy lento por app store)</td></tr>
+  </table>
+  <p>Incluso REST es más loose que RPC: modela recursos, no métodos &mdash; agregar un campo a un recurso no rompe consultas existentes. GraphQL da vistas agregadas read-only sin orquestación costosa.</p>
+
+  <h3>Consumer-driven contracts (CDC)</h3>
+  <div class="key-concept">
+    <strong>Resolviendo la contradicción loose coupling + fidelidad.</strong> Normalmente el <em>provider</em> empuja un contrato a los consumidores (push). El CDC invierte la relación (pull): el <strong>consumidor arma un contrato con lo que necesita del provider</strong> y se lo pasa; el provider lo incluye en su build/CI y <strong>mantiene el test del consumidor en verde siempre</strong>. Así cada equipo especifica el contrato tan estricto o loose como necesite, garantizando fidelidad como parte del build.
+  </div>
+  <p>Ventajas: name-value pairs (el coupling más loose posible) con verificación tan estricta como quieras (fitness functions pueden validar rangos que un schema no expresa), y evolvabilidad. Desventaja: requiere <strong>madurez de ingeniería</strong> (si los equipos ignoran tests fallidos o no los corren a tiempo, los integration points quedan rotos más de lo deseado) y usa dos mecanismos interlocking (name-value + CDC) en vez de uno. En EDA es difícil aplicar CDC porque el broadcast no sabe qué processors responderán (Lección 66).</p>
+
+  <h3>Stamp coupling: legítimo vs anti-patrón</h3>
+  <p><strong>Stamp coupling</strong> = pasar una estructura de datos grande entre servicios donde cada uno usa solo una parte chica. Tiene dos caras:</p>
+  <table>
+    <tr><th>Uso legítimo</th><th>Anti-patrón</th></tr>
+    <tr><td><strong>Workflow management:</strong> el contrato lleva el estado del workflow (status, transactional state), cada servicio actualiza su parte y lo pasa &mdash; permite workflows complejos en soluciones coreografiadas (Lección 68). Documento estándar de industria (ej: itinerarios de viaje en XML)</td><td><strong>Over-coupling:</strong> el arquitecto sobre-especifica el contrato "por las dudas" (Wishlist necesita solo <code>name</code> de Profile pero acopla toda la estructura). Si Profile cambia un campo que Wishlist no usa (ej: <code>state</code>), igual rompe el contrato</td></tr>
+  </table>
+  <div class="warning">
+    <strong>Bandwidth fallacy.</strong> La tercera falacia de la computación distribuida: "bandwidth is infinite". No lo es &mdash; en la nube es lo que más cuesta. Ejemplo de The Hard Parts: 2.000 req/s con payload de 500 KB = <strong>1.000.000 KB/s</strong> de bandwidth. Si el coupling llevara solo lo necesario (<code>name</code>, 200 bytes), serían 400 KB/s. Over-specificar contratos no solo genera brittleness sino que quema bandwidth por nada.
+  </div>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>"Usemos gRPC porque es rápido" &mdash; eso es una <em>implementación</em>, no una decisión de arquitectura. Primero decidí strict vs loose; después cómo implementarlo.</li>
+      <li>Meter todos los campos de Profile en el contrato de Wishlist "por si acaso" (future-proofing): introduce breaking changes donde no hacen falta &mdash; brittleness + bandwidth.</li>
+      <li>Elegir strict sin estrategia de versionado/deprecación &rarr; infierno de versiones.</li>
+      <li>Prometer CDC sin reconocer que exige madurez de ingeniería (CI disciplinado, no ignorar tests rojos).</li>
+      <li>Confundir stamp coupling siempre malo &mdash; es legítimo para pasar workflow state en coreografía.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> ubica gRPC/REST/GraphQL/name-value en el espectro strict-loose, elige loose para desacoplar, conoce consumer-driven contracts.</li>
+      <li><strong>Señal staff:</strong> separa la decisión de contrato (arquitectura) de su implementación; justifica el nivel de rigidez por acoplamiento semántico + rate of change (ej: contrato loose con la app móvil por el ciclo del app store); presenta CDC como fitness function que reconcilia loose coupling y fidelidad, con la advertencia de madurez de ingeniería; y distingue stamp coupling legítimo (workflow state) del anti-patrón, invocando la bandwidth fallacy con números.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Contratos strict o loose para tus microservicios?"</p>
+    <p>No es binario, es un espectro, y la decisión es de arquitectura antes que de implementación &mdash; "usemos gRPC porque es rápido" es elegir la herramienta antes que el tipo. Elijo por dos factores: acoplamiento semántico y rate of change. Uso <strong>strict</strong> (gRPC/schema) donde la información está muy acoplada semánticamente y cambia junta, y valoro fidelidad garantizada, versionado y verificación en build-time &mdash; asumiendo el tight coupling y una estrategia de deprecación para no caer en el infierno de versiones. Uso <strong>loose</strong> (name-value pairs) donde busco máximo desacople y la info cambia lento: el ejemplo canónico es el contrato con una app móvil que se despliega por app store con delays, donde un contrato loose me da flexibilidad y menor rate of change. La looseness la compenso con fitness functions para no perder fidelidad.</p>
+
+    <p class="q">2. "¿Cómo tenés loose coupling y fidelidad de contrato a la vez?"</p>
+    <p>Con consumer-driven contracts. Normalmente el provider empuja el contrato a los consumidores (push); el CDC invierte a un modelo pull: cada <strong>consumidor</strong> arma un contrato con exactamente lo que necesita del provider y se lo pasa, y el provider lo incluye en su pipeline de CI manteniendo ese test en verde siempre. Así uso name-value pairs &mdash; el coupling más loose posible, que permite al provider evolucionar su implementación sin romper &mdash; pero con verificación tan estricta como quiera, incluso rangos de valores que un schema no expresa. El precio es doble: requiere dos mecanismos interlocking en vez de uno, y sobre todo <strong>madurez de ingeniería</strong> &mdash; si los equipos ignoran tests rojos o no corren el CI a tiempo, los integration points quedan rotos sin que nadie se entere. En EDA es difícil aplicarlo porque el broadcast no sabe de antemano qué processors van a responder.</p>
+
+    <p class="q">3. "¿Qué es stamp coupling y cuándo está bien?"</p>
+    <p>Es pasar una estructura de datos grande entre servicios donde cada uno usa solo una parte chica. Tiene dos caras. El <strong>anti-patrón</strong> es over-coupling: el arquitecto acopla toda la estructura "por las dudas" &mdash; Wishlist necesita solo el <code>name</code> de Profile pero recibe los 45 campos, así que si Profile cambia un campo que Wishlist ni usa, igual rompe el contrato. Y dispara la bandwidth fallacy: 2.000 req/s con 500 KB son un millón de KB/s de red, cuando con solo el <code>name</code> serían 400 KB/s &mdash; en la nube la bandwidth es lo que cuesta. El <strong>uso legítimo</strong> es workflow management: en una solución coreografiada que además es compleja, hago que el contrato lleve el estado del workflow &mdash; status, estado transaccional &mdash; y cada servicio actualiza su parte y lo pasa al siguiente. Eso me permite workflows complejos sin orquestador, porque el semantic coupling tiene que vivir en algún lado. La regla: mantené los contratos a nivel "need to know".</p>
+  </div>
+
+  <p class="source-ref">Fuentes: software-architecture-the-hard-parts/chapters/16-13-contracts.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 71 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l71">Lección 71: Change data capture, batch y stream processing</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Mantener índices, caches y warehouses sincronizados con CDC (una DB como leader de sistemas derivados), y procesar streams con ventanas y semántica exactly-once. Entender batch (Unix philosophy, MapReduce, tipos de join, skew), la diferencia event time vs processing time, y el <em>unbundling the database</em>.</p>
+  </div>
+
+  <h3>El problema del dual-write y CDC</h3>
+  <p>Toda app no trivial combina tecnologías (OLTP + cache + search index + warehouse), cada una con su copia del dato que hay que mantener en sync. El <strong>dual-write</strong> (la app escribe a cada sistema) tiene dos problemas graves:</p>
+  <ul>
+    <li><strong>Race condition:</strong> dos writes concurrentes (X&rarr;A y X&rarr;B) pueden llegar en orden distinto a la DB y al índice &rarr; quedan <em>permanentemente</em> inconsistentes sin que ningún error se dispare (Figura 11-4 de Kleppmann).</li>
+    <li><strong>Fault tolerance:</strong> un write puede tener éxito y el otro fallar (problema de atomic commit, caro de resolver con 2PC).</li>
+  </ul>
+  <div class="key-concept">
+    <strong>Change Data Capture.</strong> CDC observa <em>todos</em> los cambios escritos a una DB y los extrae como stream para replicarlos a otros sistemas. Hace <strong>una DB el leader</strong> (de la que se capturan los cambios) y convierte a los demás en <em>followers</em>: si se aplican los cambios <em>en el mismo orden</em>, el índice de búsqueda coincide con la DB. Un log-based broker es ideal para transportar los change events porque preserva el orden (evita el reordenamiento del load-balancing). Implementaciones: parsear el replication log (Debezium/MySQL binlog, Bottled Water/PostgreSQL WAL, GoldenGate/Oracle) &mdash; más robusto que triggers, que son frágiles y costosos.
+  </div>
+  <p>CDC es async: la DB de record no espera a que se apliquen los cambios a los consumidores. Necesita un <em>initial snapshot</em> (correspondiente a un offset conocido del log) o <em>log compaction</em> para poder agregar un sistema derivado nuevo sin replay completo.</p>
+
+  <h4>CDC vs Event Sourcing, y CQRS sobre el log</h4>
+  <table>
+    <tr><th></th><th>Change Data Capture</th><th>Event Sourcing</th></tr>
+    <tr><td>Nivel</td><td>Bajo: la app usa la DB mutable; el log se extrae por debajo</td><td>Alto: la app se construye sobre eventos inmutables explícitos</td></tr>
+    <tr><td>Eventos</td><td>Reflejan cambios de estado (last write por key &rarr; log compaction OK)</td><td>Reflejan intención del usuario (necesitás toda la historia para reconstruir; compaction NO aplica igual)</td></tr>
+    <tr><td>Conciencia de la app</td><td>La app no sabe que ocurre CDC</td><td>La app está construida sobre el event log</td></tr>
+  </table>
+  <p>"The truth is the log. The database is a cache of a subset of the log" (Pat Helland). El estado mutable y el log append-only de eventos inmutables son <em>dos caras de la misma moneda</em>: el estado es lo que obtenés al integrar el stream sobre el tiempo; el change stream es la derivada del estado. De ahí <strong>CQRS</strong>: derivar múltiples vistas read-optimized del mismo event log (Druid, Pistachio, Kafka Connect sinks) &mdash; separar la forma en que se escribe el dato de cómo se lee.</p>
+
+  <h3>Batch processing: Unix philosophy y MapReduce</h3>
+  <p>Batch asume input <strong>bounded</strong> (tamaño conocido y finito). Hereda la <em>Unix philosophy</em> (McIlroy): programas chicos conectados por pipes, cada uno hace una cosa. MapReduce es "Unix distribuido a través de miles de máquinas":</p>
+  <ul>
+    <li><strong>Map:</strong> extrae key-value de cada record. <strong>Shuffle:</strong> el framework particiona por key, ordena, y copia a los reducers (no hay azar pese al nombre). <strong>Reduce:</strong> procesa todos los valores de una key.</li>
+    <li>Localidad: "putting the computation near the data" &mdash; corre el mapper donde vive el replica del input, ahorra red.</li>
+    <li>Fault tolerance simple: input inmutable, output visible solo al completar &rarr; una tarea fallida se reintenta y su output parcial se descarta (base del exactly-once).</li>
+  </ul>
+
+  <h4>Tipos de join en batch</h4>
+  <table>
+    <tr><th>Join</th><th>Cómo</th><th>Cuándo</th></tr>
+    <tr><td><strong>Sort-merge (reduce-side)</strong></td><td>Mapper emite por key; el shuffle ordena y agrupa; el reducer mergea (secondary sort para ver el record de usuario primero)</td><td>Sin asunciones sobre el input; costoso (sort + copia + merge)</td></tr>
+    <tr><td><strong>Broadcast hash (map-side)</strong></td><td>Dataset chico entra en memoria de cada mapper como hash table; el mapper escanea el grande y hace lookup</td><td>Un dataset grande &times; uno chico que entra en RAM</td></tr>
+    <tr><td><strong>Partitioned hash (map-side)</strong></td><td>Ambos inputs particionados igual (misma key, misma hash function); cada mapper une una partición</td><td>Inputs ya particionados por jobs previos</td></tr>
+  </table>
+  <div class="warning">
+    <strong>Skew (hot keys / linchpin objects).</strong> Si una key concentra muchísimos datos (una celebridad con millones de followers), un reducer procesa mucho más que los otros &mdash; hot spot, y el job no termina hasta el reducer más lento. Mitigaciones: <em>skewed join</em> (Pig samplea keys hot, las manda a reducers al azar y replica el otro input), <em>sharded join</em> (Crunch, keys hot explícitas), o grouping en dos etapas (pre-agregar en reducers random, luego combinar).
+  </div>
+
+  <h3>Stream processing: event time y ventanas</h3>
+  <div class="key-concept">
+    <strong>Event time vs processing time.</strong> El <em>event time</em> es cuándo ocurrió el evento; el <em>processing time</em> es cuándo la máquina lo procesa. Usar processing time para windowing rompe ante lag: si redeployás y procesás un backlog, aparece un pico falso de requests que en realidad fue estable. Por eso hay que windowear por el timestamp del evento &mdash; pero nunca sabés con certeza cuándo recibiste <em>todos</em> los eventos de una ventana (los <em>straggler events</em> pueden llegar tarde por buffering o red). Opciones: ignorarlos (trackear el % descartado) o publicar una corrección.
+  </div>
+  <table>
+    <tr><th>Ventana</th><th>Definición</th></tr>
+    <tr><td><strong>Tumbling</strong></td><td>Largo fijo, cada evento en exactamente una ventana (1 min: 10:03:00&ndash;10:03:59)</td></tr>
+    <tr><td><strong>Hopping</strong></td><td>Largo fijo pero se solapan (5 min con hop de 1 min) &mdash; suavizado</td></tr>
+    <tr><td><strong>Sliding</strong></td><td>Todos los eventos dentro de un intervalo entre sí (no bordes fijos)</td></tr>
+    <tr><td><strong>Session</strong></td><td>Sin duración fija; agrupa eventos del mismo usuario cercanos en tiempo, cierra tras inactividad</td></tr>
+  </table>
+
+  <h4>Stream joins</h4>
+  <ul>
+    <li><strong>Stream-stream (window join):</strong> ambos inputs son eventos; se buscan relacionados dentro de una ventana (búsqueda + click por session ID para click-through rate). Mantiene estado indexado.</li>
+    <li><strong>Stream-table (enrichment):</strong> un stream de actividad + una tabla; se enriquece cada evento con el perfil. Se mantiene una copia local de la DB actualizada por CDC (ventana "hasta el principio del tiempo").</li>
+    <li><strong>Table-table (materialized view):</strong> ambos inputs son changelogs; mantiene una vista materializada (timeline de Twitter).</li>
+  </ul>
+  <p>Los joins dependen del tiempo: si una tabla cambia (tasa de impuesto), ¿con qué versión unís? Se resuelve versionando (slowly changing dimension), a costa de perder log compaction.</p>
+
+  <h3>Exactly-once en streams: checkpointing e idempotencia</h3>
+  <p>Batch tolera fallos fácil (reintenta la tarea, descarta output parcial). En streaming no podés esperar a "terminar". Soluciones (que consolidan la Lección 64):</p>
+  <ul>
+    <li><strong>Microbatching (Spark Streaming):</strong> partir el stream en bloques ~1 s, tratar cada uno como mini-batch. Da una tumbling window implícita por processing time.</li>
+    <li><strong>Checkpointing (Flink):</strong> snapshots periódicos del estado a storage durable, disparados por <em>barriers</em>; al fallar, reinicia del último checkpoint y descarta lo emitido en el medio.</li>
+    <li><strong>Atomic commit:</strong> outputs, side effects, state changes y avance del offset ocurren atómicamente o nada (Kafka transactions, Dataflow) &mdash; sin cruzar tecnologías heterogéneas como XA.</li>
+    <li><strong>Idempotencia:</strong> escribir con el offset del mensaje que disparó el write; si ya se aplicó, se ignora. Requiere replay en el mismo orden + determinismo + fencing.</li>
+  </ul>
+  <div class="key-concept">
+    <strong>Unbundling the database y lambda architecture.</strong> Al separar el estado mutable del event log inmutable, la base "se desarma": el log ordena, y los sistemas derivados (índices, caches, warehouses) se mantienen consumiendo el log con writes idempotentes &mdash; una alternativa más robusta y feasible que las transacciones distribuidas cross-tecnología. La <em>lambda architecture</em> combinó batch (recálculo confiable sobre datos históricos) + stream (baja latencia); Kreps luego cuestionó su duplicación de lógica ("Questioning the Lambda Architecture").
+  </div>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Resolver el sync entre DB e índice con dual-write. Race condition &rarr; inconsistencia permanente y silenciosa. Usá CDC (una DB leader, log-based transport que preserva orden).</li>
+      <li>Windowear por processing time: picos falsos ante backlog/redeploy. Windoweá por event time y manejá stragglers.</li>
+      <li>Prometer exactly-once con solo microbatching/checkpointing: apenas la salida sale del framework (DB externa, email), el efecto ocurre dos veces sin idempotencia o commit atómico.</li>
+      <li>Ignorar el skew: un job MapReduce no termina hasta el reducer más lento; una hot key lo mata.</li>
+      <li>Aplicar log compaction a un event log de intención (event sourcing): perdés la historia necesaria para reconstruir.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> propone CDC para mantener un search index sincronizado, conoce los tipos de ventana y de join, sabe que MapReduce ordena en el shuffle.</li>
+      <li><strong>Señal staff:</strong> deriva CDC desde la falla del dual-write (race + atomic commit) y lo modela como leader/followers con transporte log-based ordenado; articula "the log is the truth, the DB is a cache" y de ahí CQRS/unbundling; distingue CDC (last-write, compactable) de event sourcing (intención, no compactable); separa event time de processing time con el ejemplo del backlog; y construye exactly-once en streams con checkpointing + idempotencia (offset), reconociendo el límite del framework al emitir efectos externos.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Tenés una DB y un search index que hay que mantener sincronizados. ¿Cómo?"</p>
+    <p>No con dual-write. Si la app escribe a la DB y al índice por separado, dos problemas: una race condition &mdash; dos writes concurrentes pueden llegar en orden distinto a cada sistema y quedar permanentemente inconsistentes sin ningún error &mdash; y la falta de atomicidad, donde un write tiene éxito y el otro falla. La solución es <strong>Change Data Capture</strong>: hago la DB el <em>leader</em> y el índice un <em>follower</em>. Capturo todos los cambios de la DB (parseando el replication log &mdash; binlog de MySQL vía Debezium, WAL de PostgreSQL &mdash; que es más robusto que triggers) y los transporto por un log-based broker que preserva el orden. Si aplico los cambios al índice en el mismo orden en que se escribieron, el índice coincide con la DB. Es async (la DB no espera al consumidor) y para agregar un sistema derivado nuevo uso un initial snapshot en un offset conocido o log compaction en vez de replay completo.</p>
+
+    <p class="q">2. "Diferencia entre event time y processing time, y por qué importa."</p>
+    <p>Event time es cuándo ocurrió el evento; processing time es cuándo la máquina lo procesa. Importa para windowing. Si mido, por ejemplo, requests por segundo usando processing time y redeployo el stream processor, cuando vuelve procesa el backlog acumulado de golpe y aparece un <strong>pico falso</strong> de requests &mdash; cuando en realidad el ritmo real fue estable. Por eso hay que windowear por el timestamp del evento. El problema que eso introduce es que nunca sé con certeza cuándo recibí <em>todos</em> los eventos de una ventana: los stragglers pueden llegar tarde por buffering en el dispositivo o demoras de red (un móvil offline que sincroniza días después). Tengo dos opciones: ignorar los stragglers trackeando el porcentaje descartado como métrica, o publicar una corrección de la ventana &mdash; a veces retractando el output previo. Con relojes de dispositivos no confiables, logueo tres timestamps (evento, envío, recepción) para estimar el offset del reloj.</p>
+
+    <p class="q">3. "¿Cómo lográs exactly-once en un stream processor?"</p>
+    <p>Reconociendo primero que exactly-once real no existe: lo construyo como effectively-once. Dentro del framework, dos técnicas dan la ilusión: <strong>microbatching</strong> (Spark parte el stream en bloques de ~1 s y trata cada uno como mini-batch) y <strong>checkpointing</strong> (Flink toma snapshots periódicos del estado a storage durable, disparados por barriers, y al fallar reinicia del último checkpoint descartando lo emitido en el medio). El punto crítico: eso solo vale <em>dentro</em> del framework. Apenas la salida sale &mdash; escribir a una DB externa, mandar un email, publicar a otro broker &mdash; el framework ya no puede descartar el efecto, y reintentar lo produce dos veces. Ahí necesito o un <strong>commit atómico</strong> que agrupe outputs, state y avance del offset (Kafka transactions, Dataflow &mdash; sin cruzar tecnologías como XA), o <strong>idempotencia</strong>: escribo incluyendo el offset del mensaje que disparó el write y, si ya se aplicó, lo ignoro. La idempotencia exige que el reintento replaye los mismos mensajes en el mismo orden (log-based broker), determinismo, y fencing en el failover. Es el mismo argumento de la Lección 64: at-least-once + idempotencia.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: designing-data-intensive-applications-the-big-ideas-behind-r/chapters/14-10-batch-processing.md &bull; designing-data-intensive-applications-the-big-ideas-behind-r/chapters/15-11-stream-processing.md &bull; designing-data-intensive-applications-the-big-ideas-behind-r/chapters/16-12-the-future-of-data-systems.md</p>
+
+  <hr>
+  <p class="source-ref" style="text-align:center;">Fase 7 &mdash; <em>Comunicación async, EDA y transacciones distribuidas</em>. Destilado de <em>Designing Data-Intensive Applications</em> (Kleppmann), <em>Software Architecture: The Hard Parts</em> y <em>Fundamentals of Software Architecture</em> (Richards &amp; Ford), <em>Learning Domain-Driven Design</em> (Khononov) y <em>Distributed Systems: Principles and Paradigms</em> (Tanenbaum &amp; van Steen).</p>
+
+</body>
+</html>
