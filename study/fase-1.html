@@ -1,0 +1,1205 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fase 1 — Fundamentos de código y diseño local (senior→staff)</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --card: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --green: #3fb950;
+      --yellow: #d29922;
+      --red: #f85149;
+      --purple: #bc8cff;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+      padding: 2rem;
+      max-width: 960px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      font-size: 2rem;
+      margin-bottom: 0.5rem;
+      color: var(--accent);
+    }
+
+    h2 {
+      font-size: 1.5rem;
+      margin-top: 3rem;
+      margin-bottom: 1rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 2px solid var(--accent);
+      color: var(--accent);
+    }
+
+    h3 {
+      font-size: 1.2rem;
+      margin-top: 1.5rem;
+      margin-bottom: 0.5rem;
+      color: var(--purple);
+    }
+
+    h4 {
+      font-size: 1rem;
+      margin-top: 1.2rem;
+      margin-bottom: 0.4rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    p { margin-bottom: 1rem; }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 1rem;
+      margin-bottom: 2rem;
+    }
+
+    .score-badge {
+      display: inline-block;
+      padding: 0.2rem 0.6rem;
+      border-radius: 12px;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+
+    .score-pass { background: rgba(63, 185, 80, 0.2); color: var(--green); }
+    .score-retry { background: rgba(210, 153, 34, 0.2); color: var(--yellow); }
+    .score-fail { background: rgba(248, 81, 73, 0.2); color: var(--red); }
+
+    /* Badges de tipo/dificultad (nuevas, reusan la estetica de score-badge) */
+    .badge-coding { background: rgba(88, 166, 255, 0.2); color: var(--accent); }
+    .badge-sd { background: rgba(188, 140, 255, 0.2); color: var(--purple); }
+    .badge-diff-mid { background: rgba(210, 153, 34, 0.2); color: var(--yellow); }
+    .badge-diff-hard { background: rgba(248, 81, 73, 0.2); color: var(--red); }
+    .badge-diff-core { background: rgba(63, 185, 80, 0.2); color: var(--green); }
+
+    .lesson-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .lesson-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1rem;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .key-concept {
+      background: rgba(88, 166, 255, 0.1);
+      border-left: 3px solid var(--accent);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    .warning {
+      background: rgba(248, 81, 73, 0.1);
+      border-left: 3px solid var(--red);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    .tip {
+      background: rgba(63, 185, 80, 0.1);
+      border-left: 3px solid var(--green);
+      padding: 1rem 1.2rem;
+      margin: 1rem 0;
+      border-radius: 0 6px 6px 0;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1rem 0;
+      font-size: 0.9rem;
+    }
+
+    th, td {
+      padding: 0.6rem 0.8rem;
+      text-align: left;
+      border: 1px solid var(--border);
+    }
+
+    th {
+      background: rgba(88, 166, 255, 0.1);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    td { background: var(--card); }
+
+    code {
+      background: rgba(110, 118, 129, 0.2);
+      padding: 0.15rem 0.4rem;
+      border-radius: 4px;
+      font-size: 0.9em;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+    }
+
+    pre {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 1rem;
+      overflow-x: auto;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+      font-size: 0.85rem;
+      line-height: 1.5;
+      margin: 1rem 0;
+    }
+
+    pre code { background: none; padding: 0; }
+
+    ul, ol {
+      margin-left: 1.5rem;
+      margin-bottom: 1rem;
+    }
+
+    li { margin-bottom: 0.4rem; }
+
+    .toc {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 2rem;
+    }
+
+    .toc a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    .toc a:hover { text-decoration: underline; }
+
+    .interview-answer {
+      background: rgba(63, 185, 80, 0.05);
+      border: 1px solid rgba(63, 185, 80, 0.3);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin: 1rem 0;
+    }
+
+    .interview-answer h4 {
+      color: var(--green);
+      margin-bottom: 0.8rem;
+    }
+
+    .q { color: var(--yellow); font-weight: 600; }
+
+    hr {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 2rem 0;
+    }
+
+    .source-ref {
+      color: var(--muted);
+      font-size: 0.85rem;
+      font-style: italic;
+    }
+
+    .bad { color: var(--red); font-weight: 600; }
+    .good { color: var(--green); font-weight: 600; }
+  </style>
+</head>
+<body>
+
+  <h1>Fase 1 — Fundamentos de código y diseño local</h1>
+  <p class="subtitle">Curso de preparación de entrevistas senior&rarr;staff &mdash; Destilado de <em>Clean Code</em> (Robert C. Martin) y <em>The Pragmatic Programmer, 1&ordf; ed.</em> (Hunt &amp; Thomas)</p>
+
+  <div class="toc">
+    <h3>Tabla de Contenidos</h3>
+    <ol>
+      <li><a href="#l1">Naming y expresividad</a></li>
+      <li><a href="#l2">Funciones pequeñas, niveles de abstracción y Command-Query Separation</a></li>
+      <li><a href="#l3">DRY y eliminación de duplicación</a></li>
+      <li><a href="#l4">Ortogonalidad, desacoplamiento y Law of Demeter</a></li>
+      <li><a href="#l5">Objetos vs estructuras de datos (DTO / Active Record)</a></li>
+      <li><a href="#l6">Manejo de errores, recursos, Design by Contract y crash early</a></li>
+      <li><a href="#l7">Complejidad algorítmica (Big-O) en la práctica</a></li>
+      <li><a href="#l8">Code smells, comentarios y formato como comunicación</a></li>
+      <li><a href="#l9">Diseño emergente y las 4 reglas de diseño simple</a></li>
+      <li><a href="#l10">Refactoring como proceso disciplinado respaldado por tests</a></li>
+    </ol>
+    <p style="margin:0.8rem 0 0; font-size:0.85rem; color:var(--muted);">Cada lección: resumen conceptual denso &bull; ejemplos malo&rarr;bueno &bull; trampas de entrevista &bull; qué busca el entrevistador (senior vs staff) &bull; preguntas reales con respuesta modelo 10/10.</p>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 1 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l1">Lección 1: Naming y expresividad</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-diff-core">Fundamento</span>
+      </span>
+    </div>
+    <p>Elegir nombres que revelen intención hasta el punto de que el código no necesite comentarios. Un nombre es la unidad más pequeña de diseño: si nombrás bien, la estructura del módulo se aclara sola. En Clean Code, "los nombres son el 90% de lo que hace legible al software".</p>
+  </div>
+
+  <h3>Reglas de nombres (Clean Code, cap. 2)</h3>
+
+  <div class="key-concept">
+    <strong>Intention-Revealing Names.</strong> El nombre de una variable, función o clase debe responder las tres grandes preguntas: <strong>por qué existe, qué hace y cómo se usa</strong>. Si un nombre necesita un comentario, entonces el nombre no revela su intención.
+  </div>
+
+  <table>
+    <tr><th>Regla</th><th>Qué significa</th><th>Ejemplo malo &rarr; bueno</th></tr>
+    <tr><td><strong>Reveal intent</strong></td><td>El nombre dice qué se mide y en qué unidad</td><td><code>int d;</code> &rarr; <code>int elapsedTimeInDays;</code></td></tr>
+    <tr><td><strong>Avoid disinformation</strong></td><td>No usar palabras con significado entrenado distinto</td><td><code>accountList</code> (si no es una List) &rarr; <code>accounts</code></td></tr>
+    <tr><td><strong>Meaningful distinctions</strong></td><td>No noise words ni number-series</td><td><code>ProductInfo/ProductData</code>, <code>a1,a2</code> &rarr; <code>source, destination</code></td></tr>
+    <tr><td><strong>Pronounceable</strong></td><td>Programar es actividad social; hay que poder hablarlo</td><td><code>genymdhms</code> &rarr; <code>generationTimestamp</code></td></tr>
+    <tr><td><strong>Searchable</strong></td><td>El largo del nombre &prop; tamaño del scope</td><td><code>7</code> &rarr; <code>WORK_DAYS_PER_WEEK</code></td></tr>
+    <tr><td><strong>Avoid encodings</strong></td><td>Sin notación húngara ni prefijos <code>m_</code>; interfaces sin <code>I</code></td><td><code>PhoneNumber phoneString;</code> &rarr; <code>PhoneNumber phone;</code></td></tr>
+    <tr><td><strong>Class = noun</strong></td><td>Sustantivo o frase nominal; evitar <code>Manager/Processor/Data/Info</code></td><td><code>Customer</code>, <code>WikiPage</code>, <code>AddressParser</code></td></tr>
+    <tr><td><strong>Method = verb</strong></td><td>Verbo; accessors/mutators/predicados con <code>get/set/is</code></td><td><code>postPayment</code>, <code>isPosted()</code></td></tr>
+    <tr><td><strong>One word per concept</strong></td><td>Léxico consistente en todo el codebase</td><td>No mezclar <code>fetch</code>/<code>retrieve</code>/<code>get</code> como sinónimos</td></tr>
+    <tr><td><strong>Add meaningful context</strong></td><td>Agrupar en clase antes que prefijar</td><td><code>state</code> suelto &rarr; campo de una clase <code>Address</code></td></tr>
+  </table>
+
+  <h3>Ejemplo canónico malo &rarr; bueno</h3>
+  <pre><code>// MALO: contexto implícito, magic numbers, tipos opacos
+public List&lt;int[]&gt; getThem() {
+  List&lt;int[]&gt; list1 = new ArrayList&lt;int[]&gt;();
+  for (int[] x : theList)
+    if (x[0] == 4) list1.add(x);
+  return list1;
+}
+
+// BUENO: mismos operadores, misma complejidad, pero explícito
+public List&lt;Cell&gt; getFlaggedCells() {
+  List&lt;Cell&gt; flaggedCells = new ArrayList&lt;Cell&gt;();
+  for (Cell cell : gameBoard)
+    if (cell.isFlagged()) flaggedCells.add(cell);
+  return flaggedCells;
+}</code></pre>
+  <p>Clave: la simplicidad del código <em>no cambió</em> (mismo número de operadores, constantes y niveles de anidamiento). Lo que cambió es que el contexto se hizo <strong>explícito</strong>: <code>theList</code>&rarr;<code>gameBoard</code>, <code>x[0]==4</code>&rarr;<code>cell.isFlagged()</code>.</p>
+
+  <h3>Pragmatic: "It's All Writing" (cap. 44)</h3>
+  <div class="key-concept">
+    <strong>Tip 67: Trata al inglés como otro lenguaje de programación más.</strong> Nombres significativos son documentación que no se desincroniza. Peor que un nombre sin sentido es un nombre <strong>engañoso</strong>: <code>getData</code> que en realidad escribe a disco dispara el <em>Stroop Effect</em> &mdash; tu cerebro lee el nombre, no el comportamiento, y se equivoca una y otra vez. Escribí <code>connectionPool</code>, no <code>cp</code>: el código se lee cientos de veces y se escribe pocas.
+  </div>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Defender nombres cortos "por eficiencia de tipeo". El costo real es de <em>lectura</em>, y con IDEs modernos el largo no cuesta nada.</li>
+      <li>Codificar el tipo en el nombre (<code>phoneString</code>, húngaro): cuando cambia el tipo, el nombre miente.</li>
+      <li>Usar <code>l</code> (ele) y <code>O</code> como variables: se confunden con <code>1</code> y <code>0</code>.</li>
+      <li>Prefijar todo con el nombre del proyecto (<code>GSDAccountAddress</code>): peleás contra el autocompletado del IDE.</li>
+      <li>"Ser cute": <code>HolyHandGrenade()</code> en vez de <code>deleteItems()</code>, <code>whack()</code> por <code>kill()</code>. Claridad &gt; humor.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> renombra sin miedo mientras codea, elige verbos para métodos y sustantivos para clases, usa constantes con nombre en lugar de magic numbers.</li>
+      <li><strong>Señal staff:</strong> articula que <em>naming es diseño</em> &mdash; que buscar un buen nombre a menudo revela una mejor estructura ("hunting for a good name results in a favorable restructuring"); distingue nombres del <em>solution domain</em> (<code>JobQueue</code>, <code>Visitor</code>) de los del <em>problem domain</em>; impone un léxico consistente a nivel de equipo/codebase, no solo de archivo.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Este método se llama <code>checkPassword</code> pero además llama a <code>Session.initialize()</code>. ¿Qué está mal?"</p>
+    <p>El nombre miente por omisión: promete solo verificar, pero tiene un <em>side effect</em> que crea un <strong>temporal coupling</strong> (solo se puede llamar cuando es seguro inicializar la sesión). Un caller que confía en el nombre puede borrar datos de sesión sin querer. Dos arreglos: (a) si la temporalidad es esencial, hacerla visible en el nombre &mdash; <code>checkPasswordAndInitializeSession</code> &mdash; aunque eso ya delata que viola "do one thing"; (b) mejor: separar las dos responsabilidades en dos métodos. La regla es <em>"say what you mean, mean what you say"</em>: el nombre debe cubrir <strong>todo</strong> lo que el método hace, o el método hace de más.</p>
+
+    <p class="q">2. "¿Cuándo un nombre de una letra es aceptable?"</p>
+    <p>Solo como variable local dentro de un método muy corto donde no hay conflicto y la convención es fuerte: un contador de loop <code>i/j/k</code> (nunca <code>l</code>). La regla de Clean Code es que <strong>el largo del nombre debe corresponder al tamaño de su scope</strong>: variable de scope amplio o buscable (constante, campo) exige nombre descriptivo y greppable. <code>e</code> es pésimo nombre porque es la letra más común del inglés y aparece en cada búsqueda. Fuera de loops cortos, una letra suelta obliga al lector a mapear mentalmente el placeholder al concepto real, lo que es puro costo cognitivo.</p>
+
+    <p class="q">3. "¿Por qué preferís crear una clase <code>Address</code> a prefijar <code>addrFirstName, addrState</code>...?"</p>
+    <p>Prefijar agrega contexto pero es la solución de último recurso. Envolver las variables en una clase <code>Address</code> hace que <strong>el compilador</strong> sepa que pertenecen a un concepto mayor, habilita métodos que operan sobre ese concepto, y a menudo destraba partir una función larga en piezas más chicas (como en el ejemplo <code>GuessStatisticsMessage</code> de Clean Code, donde mover <code>number/verb/pluralModifier</code> a campos de una clase permitió romper el algoritmo en métodos pequeños con contexto claro). El prefijo es "context by convention"; la clase es "context by structure", y estructura &gt; convención.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: clean-code/chapters/03-chapter-2-meaningful-names.md &bull; the-pragmatic-programmer/chapters/54-44-it-s-all-writing.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 2 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l2">Lección 2: Funciones pequeñas, niveles de abstracción y Command-Query Separation</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-diff-core">Fundamento</span>
+      </span>
+    </div>
+    <p>Escribir funciones que hagan una sola cosa, mantengan un único nivel de abstracción, tengan pocos argumentos y no tengan side effects. Es el capítulo más citado de Clean Code y el que más aparece en entrevistas de code review.</p>
+  </div>
+
+  <h3>Las reglas de funciones (Clean Code, cap. 3)</h3>
+  <div class="key-concept">
+    <ul>
+      <li><strong>Small!</strong> "La primera regla es que sean pequeñas. La segunda es que sean más pequeñas que eso." Los bloques dentro de <code>if/else/while</code> deberían ser de una línea &mdash; probablemente una llamada a función. El nivel de indentación no debería pasar de 1 o 2.</li>
+      <li><strong>Do One Thing.</strong> "Las funciones deben hacer una cosa. Deben hacerla bien. Deben hacerla solo a ella." Una función hace una cosa si todos sus pasos están <strong>un nivel de abstracción por debajo</strong> de su nombre. Test: si podés extraer otra función con un nombre que <em>no</em> sea un mero replanteo de su implementación, hacía más de una cosa.</li>
+      <li><strong>One Level of Abstraction per Function.</strong> No mezclar <code>getHtml()</code> (alto) con <code>PathParser.render(...)</code> (medio) con <code>.append("\n")</code> (bajo) en la misma función.</li>
+      <li><strong>Stepdown Rule.</strong> El código se lee como una narrativa top-down: cada función es seguida por las del siguiente nivel de abstracción hacia abajo ("párrafos TO").</li>
+    </ul>
+  </div>
+
+  <h3>Argumentos: menos es más</h3>
+  <table>
+    <tr><th>Aridad</th><th>Nombre</th><th>Veredicto</th></tr>
+    <tr><td>0</td><td>niládica</td><td>Ideal</td></tr>
+    <tr><td>1</td><td>monádica</td><td>Muy bien (pregunta sobre el arg, transforma el arg, o evento)</td></tr>
+    <tr><td>2</td><td>diádica</td><td>Aceptable si hay orden/cohesión natural (<code>new Point(0,0)</code>)</td></tr>
+    <tr><td>3</td><td>triádica</td><td>Evitar donde se pueda</td></tr>
+    <tr><td>3+</td><td>poliádica</td><td>Requiere justificación especial; casi nunca</td></tr>
+  </table>
+  <ul>
+    <li><strong>Flag arguments</strong> (booleanos) son terribles: proclaman que la función hace más de una cosa. <code>render(true)</code> &rarr; partir en <code>renderForSuite()</code> y <code>renderForSingleTest()</code>.</li>
+    <li><strong>Output arguments</strong> confunden: <code>appendFooter(s)</code> &mdash; ¿<code>s</code> es input u output? En OO, hacé que la función cambie el estado de su objeto dueño: <code>report.appendFooter()</code>.</li>
+    <li>Cuando hay muchos args que van juntos, envolvelos en un objeto: <code>makeCircle(double x, double y, double radius)</code> &rarr; <code>makeCircle(Point center, double radius)</code>.</li>
+  </ul>
+
+  <h3>Command-Query Separation (CQS)</h3>
+  <div class="key-concept">
+    <strong>Una función o hace algo, o responde algo, pero no ambas.</strong> O cambia el estado de un objeto, o devuelve información sobre él.
+  </div>
+  <pre><code>// MALO: set() cambia estado Y devuelve status → ambigüedad
+if (set("username", "unclebob")) ...
+// ¿"si el username YA ERA unclebob" o "seteá y si funcionó..."?
+
+// BUENO: separá command de query
+if (attributeExists("username")) {
+  setAttribute("username", "unclebob");
+  ...
+}</code></pre>
+
+  <h3>Have No Side Effects</h3>
+  <p>"Side effects son mentiras." Tu función promete una cosa pero hace otras ocultas &mdash; cambios inesperados a variables de su clase, a los parámetros, o a globales. Producen temporal couplings y dependencias de orden. El ejemplo clásico: <code>checkPassword</code> que además hace <code>Session.initialize()</code>.</p>
+
+  <h3>Prefer Exceptions to Returning Error Codes</h3>
+  <pre><code>// MALO: error codes fuerzan al caller a chequear inmediato → anidamiento
+if (deletePage(page) == E_OK) {
+  if (registry.deleteReference(page.name) == E_OK) {
+    if (configKeys.deleteKey(page.name.makeKey()) == E_OK) { ... }
+  }
+}
+
+// BUENO: excepciones separan happy path del error handling
+try {
+  deletePage(page);
+  registry.deleteReference(page.name);
+  configKeys.deleteKey(page.name.makeKey());
+} catch (Exception e) {
+  logger.log(e.getMessage());
+}</code></pre>
+  <p>Además: <strong>Error Handling Is One Thing</strong> &mdash; si hay un <code>try</code>, debe ser la primera palabra de la función y no debe haber nada después del <code>catch/finally</code>. Extraé el cuerpo del <code>try/catch</code> a funciones propias.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Tomar "funciones pequeñas" como dogma y crear 40 funciones de una línea sin valor. La regla real es <em>un nivel de abstracción</em> y <em>una responsabilidad</em>, no un límite de líneas ciego (ver Lección 9: minimizar clases/métodos es la 4&ordf; regla de diseño simple).</li>
+      <li>Justificar un switch gigante "porque es rápido". El switch se tolera solo si aparece una vez, crea objetos polimórficos y está escondido detrás de un Abstract Factory (regla "ONE SWITCH").</li>
+      <li>Devolver <code>boolean</code> de un command y usarlo en un <code>if</code> (viola CQS).</li>
+      <li>Pasar un flag booleano y defenderlo "para no duplicar código".</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> extrae funciones con nombres descriptivos, mantiene indentación baja, prefiere excepciones a error codes, respeta CQS.</li>
+      <li><strong>Señal staff:</strong> explica el <em>test</em> de "una cosa" (¿puedo extraer una función cuyo nombre no sea replanteo de la implementación?); reconoce el Error enum como <em>dependency magnet</em> (cambiarlo obliga a recompilar medio sistema, presiona a reusar códigos viejos); admite que "no escribo funciones así de primera &mdash; salen largas y las masajeo con tests en verde", es decir, entiende que funciones limpias son producto de refactoring, no de un primer draft.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Cómo sabés que una función hace 'una sola cosa'?"</p>
+    <p>Dos criterios de Clean Code. Primero: todos sus statements están <strong>un solo nivel de abstracción por debajo</strong> del nombre de la función &mdash; la puedo describir como un párrafo "TO &lt;nombre&gt;: hacemos A, luego B, luego C". Segundo, el test operativo: si puedo <strong>extraer otra función con un nombre que no sea un mero replanteo del código</strong>, entonces hacía más de una cosa. Ojo: una función que "hace 3 cosas" al mismo nivel de abstracción (chequear si es test page, incluir setups, renderizar) sí hace una cosa, porque esos 3 pasos están todos un nivel por debajo del nombre. Otra señal de que hace de más: si se puede dividir en <em>secciones</em> (declaraciones, inicialización, procesamiento).</p>
+
+    <p class="q">2. "Tenés un <code>switch</code> sobre el tipo de empleado para calcular el pago. ¿Está mal? ¿Qué harías?"</p>
+    <p>El switch en sí no es el problema; el problema es que <strong>se va a repetir</strong>. La misma estructura va a aparecer en <code>isPayday</code>, <code>deliverPay</code>, etc. &mdash; viola SRP (múltiples razones para cambiar) y OCP (cambia al agregar un tipo). La solución: enterrar <em>un</em> switch en el sótano de un <strong>Abstract Factory</strong> que crea el derivado correcto de <code>Employee</code>, y despachar <code>calculatePay/isPayday/deliverPay</code> polimórficamente por la interfaz. Regla "ONE SWITCH": puede haber a lo sumo un switch por tipo de selección, y sus casos crean los objetos polimórficos que reemplazan a todos los demás switches. Matiz staff: si el eje de cambio real es "agregar funciones" y no "agregar tipos", el switch/estructura de datos puede ser lo correcto (ver Lección 5).</p>
+
+    <p class="q">3. "¿Por qué es mala una función con un output argument como <code>void appendFooter(StringBuffer report)</code>?"</p>
+    <p>Porque leemos los argumentos como <em>inputs</em>; un output argument obliga a un "double-take" &mdash; hay que ir a la firma para entender que <code>report</code> se muta. Es un quiebre cognitivo. En OO desaparece la necesidad: <code>this</code> ya actúa como el output. Debería ser <code>report.appendFooter()</code>. Regla general: si tu función debe cambiar el estado de algo, que cambie el estado de su objeto dueño, no de un parámetro.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: clean-code/chapters/04-chapter-3-functions.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 3 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l3">Lección 3: DRY y eliminación de duplicación</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-diff-core">Fundamento</span>
+      </span>
+    </div>
+    <p>Reconocer las formas de duplicación (obvia, estructural, algorítmica, de conocimiento) y eliminarlas con la abstracción correcta. La duplicación es, según Clean Code, "la raíz de todo mal en el software"; según Pragmatic, "una de las herramientas más importantes de la caja".</p>
+  </div>
+
+  <h3>El principio DRY (Pragmatic, cap. 7)</h3>
+  <div class="key-concept">
+    <strong>Tip 11 &mdash; DRY: Don't Repeat Yourself.</strong> "Cada pieza de conocimiento debe tener una representación única, no ambigua y autoritativa dentro de un sistema." La alternativa es tener lo mismo en dos lugares: cambiás uno, tenés que acordarte de cambiar el otro. No es cuestión de <em>si</em> te vas a olvidar, sino de <em>cuándo</em>.
+  </div>
+
+  <h3>Los cuatro tipos de duplicación (las "4 i")</h3>
+  <table>
+    <tr><th>Tipo</th><th>Causa</th><th>Estrategia</th></tr>
+    <tr><td><strong>Imposed</strong> (impuesta)</td><td>El entorno parece forzarla (múltiples lenguajes/plataformas, headers, docs+código)</td><td>Code generators, hacer el proceso <em>activo</em> (regenerar en cada build, no una vez); comentar el <em>por qué</em>, no el <em>cómo</em></td></tr>
+    <tr><td><strong>Inadvertent</strong> (inadvertida)</td><td>Errores de diseño; datos no normalizados o mutuamente dependientes</td><td>Normalizar según el modelo de negocio; campos calculados (la <code>length</code> se deriva de <code>start</code>/<code>end</code>); accessor functions</td></tr>
+    <tr><td><strong>Impatient</strong> (impaciente)</td><td>Copy-paste por presión de tiempo</td><td>Disciplina: "shortcuts make for long delays" (raíz del fiasco Y2K)</td></tr>
+    <tr><td><strong>Interdeveloper</strong> (entre devs)</td><td>Varias personas implementan lo mismo (un estado de EE.UU. tenía &gt;10.000 validaciones de Social Security)</td><td>Comunicación activa, project librarian, code reviews; <strong>Tip 12: Make It Easy to Reuse</strong></td></tr>
+  </table>
+
+  <h3>Formas de duplicación en el código (Clean Code)</h3>
+  <ol>
+    <li><strong>Líneas idénticas</strong> (copy-paste) &rarr; extraer a un método.</li>
+    <li><strong>Cadenas <code>switch/case</code> o <code>if/else</code></strong> que se repiten testeando las mismas condiciones &rarr; polimorfismo.</li>
+    <li><strong>Algoritmos similares</strong> que no comparten líneas idénticas &rarr; patrón <strong>Template Method</strong> o <strong>Strategy</strong>.</li>
+    <li><strong>Duplicación de implementación</strong>: atar <code>isEmpty()</code> a <code>size()</code> en vez de mantener dos estados.</li>
+  </ol>
+
+  <pre><code>// Duplicación de implementación → eliminarla atando una def a la otra
+boolean isEmpty() { return 0 == size(); }
+
+// Template Method: US y EU comparten todo menos el mínimo legal
+abstract public class VacationPolicy {
+  public void accrueVacation() {
+    calculateBaseVacationHours();
+    alterForLegalMinimums();   // ← el único "hueco" que varía
+    applyToPayroll();
+  }
+  abstract protected void alterForLegalMinimums();
+}</code></pre>
+
+  <div class="key-concept">
+    <strong>G5 (Smells &amp; Heuristics, cap. 17):</strong> "Cada vez que ves duplicación, representa una oportunidad perdida de abstracción." Al plegar la duplicación en una abstracción, aumentás el vocabulario del diseño y otros pueden reusar esa abstracción. La mayoría de los design patterns de los últimos 15 años son, en el fondo, formas conocidas de eliminar duplicación &mdash; igual que las formas normales de Codd para datos, la OO y la programación estructurada.
+  </div>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Confundir <em>código idéntico por coincidencia</em> con <em>conocimiento duplicado</em>. Dos piezas que hoy son iguales pero cambian por razones distintas NO deben unificarse (acoplamiento accidental). DRY es sobre conocimiento único, no sobre texto igual.</li>
+      <li>Sobre-abstraer prematuramente (WET&rarr;DRY con la abstracción incorrecta) creando una jerarquía rígida difícil de deshacer.</li>
+      <li>No mencionar que DRY se puede violar <em>conscientemente</em> por performance (caching), siempre que se <strong>localice el impacto</strong>: solo los métodos internos de la clase mantienen la coherencia; el mundo exterior no ve la violación.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> detecta las 3-4 formas de duplicación y sabe la herramienta para cada una (extract method, polimorfismo, Template Method/Strategy).</li>
+      <li><strong>Señal staff:</strong> encuadra DRY como duplicación de <em>conocimiento</em>, no de texto; identifica la duplicación <em>inadvertida</em> (datos no normalizados, campos derivados) que es la más peligrosa; conoce el trade-off DRY vs performance y cómo localizar el impacto; y conecta DRY con ortogonalidad (Lección 4) &mdash; DRY minimiza duplicación, ortogonalidad minimiza interdependencia; son las dos caras de un diseño mantenible.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Ves dos métodos con el mismo código de arranque y cierre pero distinto núcleo. ¿Qué hacés?"</p>
+    <p>Es la tercera forma de duplicación: algoritmos similares que no comparten líneas idénticas. La herramienta es <strong>Template Method</strong> si la relación es de herencia (subí el esqueleto común a una clase base abstracta y dejá métodos abstractos para los "huecos" que varían &mdash; como <code>alterForLegalMinimums</code> en el ejemplo de vacaciones), o <strong>Strategy</strong> si querés inyectar el comportamiento variable por composición. Pragmatic recomienda Strategy explícitamente para "conjuntos de funciones que comparten código al inicio y al final pero cada una con un algoritmo central distinto".</p>
+
+    <p class="q">2. "¿DRY significa que nunca puede haber dos líneas iguales?"</p>
+    <p>No. DRY es sobre <strong>conocimiento único</strong>, no sobre texto. Dos fragmentos idénticos que representan <em>decisiones independientes</em> que van a evolucionar por separado deben quedar separados &mdash; unirlos crea acoplamiento accidental y hace que un cambio en un concepto rompa el otro. La pregunta correcta no es "¿se ven iguales?" sino "¿representan el mismo conocimiento? ¿si cambia la regla, cambian ambos a la vez?". Además, DRY se viola conscientemente para cachear operaciones caras, siempre localizando el impacto dentro de la clase para que el exterior no vea la inconsistencia.</p>
+
+    <p class="q">3. "Un estado tenía 10.000 copias de la validación de un número de identificación. ¿Cómo se llega a eso y cómo se previene?"</p>
+    <p>Es <strong>interdeveloper duplication</strong> &mdash; el tipo más difícil de detectar, porque nadie ve la duplicación entre equipos/personas y puede pasar años sin notarse. Se previene a dos niveles: a alto nivel, con un diseño claro, un líder técnico fuerte y división de responsabilidades bien entendida; a nivel de módulo, fomentando comunicación activa (foros, un "project librarian" que facilite el intercambio de conocimiento, un lugar central en el árbol de fuentes para utilidades) y leyendo el código ajeno en reviews. El objetivo es el Tip 12: <em>hacer que sea más fácil encontrar y reusar lo que existe que escribirlo de nuevo</em> &mdash; si no es fácil, la gente no lo hace y duplica.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: clean-code/chapters/04-chapter-3-functions.md (§Don't Repeat Yourself) &bull; clean-code/chapters/18-chapter-17-smells-and-heuristics.md (G5) &bull; clean-code/chapters/13-chapter-12-emergence.md (No Duplication) &bull; the-pragmatic-programmer/chapters/11-7-the-evils-of-duplication.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 4 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l4">Lección 4: Ortogonalidad, desacoplamiento y Law of Demeter</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Diseñar componentes independientes (ortogonales) y escribir "shy code" que minimice el acoplamiento entre módulos. La Law of Demeter es la táctica concreta a nivel de método; la ortogonalidad es la estrategia a nivel de arquitectura.</p>
+  </div>
+
+  <h3>Qué es la ortogonalidad (Pragmatic, cap. 8)</h3>
+  <div class="key-concept">
+    <strong>Dos o más cosas son ortogonales si cambios en una no afectan a las otras.</strong> El término viene de geometría: dos líneas en ángulo recto son independientes. En un sistema bien diseñado, el código de base de datos es ortogonal a la UI: cambiás la interfaz sin tocar la DB, y cambiás de DB sin tocar la interfaz. <strong>Tip 13: Eliminate Effects Between Unrelated Things.</strong>
+  </div>
+
+  <h4>Los dos beneficios: productividad y reducción de riesgo</h4>
+  <table>
+    <tr><th>Gain Productivity</th><th>Reduce Risk</th></tr>
+    <tr><td>Cambios localizados &rarr; menos tiempo de desarrollo y testing</td><td>Código enfermo queda aislado (no contagia)</td></tr>
+    <tr><td>Promueve reuso (componentes combinables)</td><td>Sistema menos frágil: los problemas quedan restringidos a un área</td></tr>
+    <tr><td>Combinar M cosas &times; N cosas ortogonales = M&times;N funcionalidad; si no son ortogonales, hay overlap y da menos</td><td>Mejor testeable (más tests a nivel de módulo, no de integración); menos atado a un vendor</td></tr>
+  </table>
+
+  <div class="tip">
+    <strong>Test de diseño ortogonal:</strong> "Si cambio dramáticamente los requisitos detrás de una función, ¿cuántos módulos se afectan?" En un sistema ortogonal, la respuesta ideal es <strong>uno</strong>. Mover un botón en la GUI no debería requerir cambiar el schema de la DB. Otro test: para buildear un unit test, ¿tenés que arrastrar medio sistema para que compile/linkee? Si sí, ese módulo no está bien desacoplado.
+  </div>
+
+  <h4>Técnicas para mantener ortogonalidad al codear</h4>
+  <ul>
+    <li><strong>Keep code decoupled</strong> &mdash; escribí "shy code" que no revela nada innecesario y no depende de la implementación de otros módulos (Law of Demeter). Si necesitás cambiar el estado de un objeto, pedile al objeto que lo haga.</li>
+    <li><strong>Avoid global data</strong> &mdash; cada referencia a datos globales te ata a los otros componentes que los comparten. Cuidado con Singletons usados como globales encubiertas.</li>
+    <li><strong>Avoid similar functions</strong> &mdash; código duplicado es síntoma de problemas estructurales (usá Strategy).</li>
+  </ul>
+
+  <h3>Decoupling y la Law of Demeter (Pragmatic, cap. 26 &bull; Clean Code, cap. 6)</h3>
+  <div class="key-concept">
+    <strong>Law of Demeter for Functions.</strong> Un método <code>f</code> de una clase <code>C</code> solo debería llamar métodos de:
+    <ul>
+      <li><code>C</code> (la propia clase)</li>
+      <li>un objeto creado por <code>f</code></li>
+      <li>un objeto pasado como argumento a <code>f</code></li>
+      <li>un objeto guardado en una variable de instancia de <code>C</code></li>
+    </ul>
+    En una frase: <strong>"talk to friends, not to strangers"</strong>. No invoques métodos sobre objetos devueltos por otras llamadas.
+  </div>
+
+  <pre><code>// TRAIN WRECK: viola Demeter (si son objetos con comportamiento)
+final String outputDir = ctxt.getOptions().getScratchDir().getAbsolutePath();
+
+// La calling function "sabe" navegar por ctxt → Options → ScratchDir → path.
+// Demasiado conocimiento de los innards de otros objetos.
+
+// MEJOR: decile al objeto qué hacer, no le preguntes sus internals
+BufferedOutputStream bos = ctxt.createScratchFileStream(classFileName);</code></pre>
+
+  <p>El ejemplo de Pragmatic: en vez de <code>plotDate(aSelection.getRecorder().getLocation().getTimeZone(), ...)</code>, agregá un método <code>aSelection.getTimeZone()</code> que delega. Así el plotting no se acopla a <code>Recorder</code> ni a <code>Location</code>; si Fred cambia <code>Location</code> para que ya no contenga un <code>TimeZone</code>, tu código no se rompe. <strong>Tip 36: Minimize Coupling Between Modules.</strong></p>
+
+  <div class="key-concept">
+    <strong>Matiz crítico (Clean Code):</strong> si <code>ctxt</code>, <code>Options</code>, <code>ScratchDir</code> son <strong>data structures</strong> (variables públicas, sin comportamiento), entonces exponen su estructura por naturaleza y <strong>Demeter no aplica</strong>. La confusión la crean los accessors: <code>ctxt.options.scratchDir.absolutePath</code> con campos públicos no dispararía la pregunta de Demeter. La ley es sobre <em>objetos</em> que deben ocultar sus innards, no sobre estructuras de datos que deben exponerlos (esto conecta directo con la Lección 5).
+  </div>
+
+  <h4>El costo de Demeter</h4>
+  <p>No es gratis: como "general contractor", tu módulo debe delegar y gestionar a los subcontratistas, lo que significa escribir muchos <strong>wrapper methods</strong> que solo reenvían la llamada. Tienen un costo de runtime y de espacio. Como toda técnica, hay que balancear: igual que se "desnormaliza" un schema de DB por performance, a veces acoplar deliberadamente dos módulos bien conocidos es aceptable.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Aplicar Demeter mecánicamente a estructuras de datos / DTOs, donde no aplica.</li>
+      <li>Confundir "cantidad de puntos en una cadena" con violación. Lo que importa no es el número de <code>.</code> sino si estás navegando por los <em>innards</em> de objetos con comportamiento. <code>a.b().c()</code> sobre data structures está bien.</li>
+      <li>No mencionar el costo (explosión de wrappers) ni el balance pro/contra.</li>
+      <li>Tratar ortogonalidad y DRY como lo mismo. DRY = minimizar duplicación; ortogonalidad = minimizar interdependencia. Son complementarias.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> reconoce train wrecks, escribe shy code, evita datos globales, sabe delegar.</li>
+      <li><strong>Señal staff:</strong> separa infraestructura de aplicación en el diseño de equipos y capas (cada capa usa solo las abstracciones de la de abajo); aplica el "test del módulo afectado" para medir ortogonalidad; entiende que Demeter <em>no aplica a data structures</em>; cuantifica el trade-off (wrappers vs acoplamiento) y sabe cuándo violarlo a propósito. Cita evidencia empírica: clases con response sets más grandes son más propensas a errores (Basili et al.), y seguir Demeter reduce el response set.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Es <code>ctxt.getOptions().getScratchDir().getAbsolutePath()</code> siempre una violación de la Law of Demeter?"</p>
+    <p>No &mdash; <strong>depende de si son objetos o estructuras de datos</strong>. Si <code>ctxt</code>, <code>Options</code> y <code>ScratchDir</code> son objetos (encapsulan comportamiento y deberían ocultar su estructura), entonces sí es violación: la función conoce demasiado sobre los innards de objetos por los que no debería navegar. Pero si son data structures (público, sin comportamiento), exponen su estructura por diseño y Demeter no aplica &mdash; de hecho <code>ctxt.options.scratchDir.absolutePath</code> con campos públicos ni siquiera despertaría la pregunta. Los accessors confunden porque hacen que una data structure <em>parezca</em> un objeto. Si son objetos, la solución no es partir la cadena en tres líneas (sigue conociendo los innards) sino preguntarme <em>por qué</em> quería el path: si era para crear un scratch file, entonces decile al objeto <code>ctxt.createScratchFileStream(name)</code>.</p>
+
+    <p class="q">2. "Definí ortogonalidad y decime cómo la medirías en un sistema existente."</p>
+    <p>Dos componentes son ortogonales si cambiar uno no afecta al otro &mdash; independencia/desacoplamiento. Da dos beneficios: productividad (cambios localizados, reuso, funcionalidad combinatoria M&times;N) y reducción de riesgo (fallas aisladas, sistema menos frágil, mejor testeable). Para medirla uso tres tests concretos: (1) el <em>test del cambio</em> &mdash; ante un cambio de requisito, ¿cuántos módulos toco? Idealmente uno. (2) el <em>test del unit test</em> &mdash; ¿tengo que arrastrar medio sistema para compilar/linkear un test de un módulo? Si sí, está mal desacoplado. (3) el <em>test del bug fix</em> &mdash; cuando arreglo algo, ¿el fix es localizado o esparcido, y aparecen problemas nuevos misteriosamente? A nivel de equipo, cuenta cuánta gente necesita estar en la reunión por cada cambio: más gente = menos ortogonal.</p>
+
+    <p class="q">3. "¿Cuál es la relación entre ortogonalidad, DRY y refactoring?"</p>
+    <p>Son un triángulo. <strong>DRY</strong> minimiza la <em>duplicación</em> dentro del sistema; <strong>ortogonalidad</strong> minimiza la <em>interdependencia</em> entre componentes. Usadas juntas producen sistemas más flexibles, entendibles y fáciles de debuggear/testear. <strong>Refactoring</strong> es el mecanismo continuo para mantener ambas: cada vez que escribo código corro el riesgo de reducir la ortogonalidad (duplicar funcionalidad o expresar conocimiento dos veces), así que hay que ser críticamente consciente del contexto más amplio y reorganizar apenas se detecta un problema. Cuando entrás a un proyecto donde "cada cambio hace que otras cuatro cosas se rompan", el diagnóstico es falta de ortogonalidad, y el tratamiento es refactorizar.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: the-pragmatic-programmer/chapters/12-8-orthogonality.md &bull; the-pragmatic-programmer/chapters/33-26-decoupling-and-the-law-of-demeter.md &bull; clean-code/chapters/07-chapter-6-objects-and-data-structures.md (§The Law of Demeter, Train Wrecks) &bull; clean-code/chapters/18-chapter-17-smells-and-heuristics.md (G36 Avoid Transitive Navigation)</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 5 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l5">Lección 5: Objetos vs estructuras de datos (DTO / Active Record)</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Entender la <em>anti-simetría</em> fundamental entre objetos y estructuras de datos, y por qué "todo es un objeto" es un mito. Saber cuándo cada uno es la herramienta correcta según el eje de cambio esperado.</p>
+  </div>
+
+  <h3>Data Abstraction (Clean Code, cap. 6)</h3>
+  <div class="key-concept">
+    Ocultar implementación <strong>no</strong> es poner una capa de getters/setters sobre variables. Es exponer <strong>interfaces abstractas</strong> que dejan al usuario manipular la <em>esencia</em> de los datos sin conocer su implementación. Agregar getters/setters a ciegas es la peor opción.
+  </div>
+  <pre><code>// CONCRETO: delata que son coordenadas rectangulares
+public interface Vehicle {
+  double getFuelTankCapacityInGallons();
+  double getGallonsOfGasoline();
+}
+// ABSTRACTO: no revela la forma del dato
+public interface Vehicle {
+  double getPercentFuelRemaining();
+}</code></pre>
+
+  <h3>Data/Object Anti-Symmetry</h3>
+  <table>
+    <tr><th></th><th>Objetos</th><th>Estructuras de datos</th></tr>
+    <tr><td><strong>Qué hacen</strong></td><td>Ocultan sus datos detrás de abstracciones, exponen <em>funciones</em> que operan sobre esos datos</td><td>Exponen sus datos, no tienen funciones significativas</td></tr>
+    <tr><td><strong>Fácil agregar</strong></td><td>Nuevas <em>clases/tipos</em> sin cambiar funciones existentes</td><td>Nuevas <em>funciones</em> sin cambiar las estructuras existentes</td></tr>
+    <tr><td><strong>Difícil agregar</strong></td><td>Nuevas funciones (todas las clases deben cambiar)</td><td>Nuevas estructuras (todas las funciones deben cambiar)</td></tr>
+    <tr><td><strong>Estilo</strong></td><td>OO / polimorfismo</td><td>Procedural</td></tr>
+  </table>
+
+  <div class="key-concept">
+    <strong>La dicotomía fundamental:</strong> "Las cosas que son difíciles para OO son fáciles para procedural, y viceversa." Código procedural (con data structures) facilita agregar funciones sin cambiar las estructuras. Código OO facilita agregar clases sin cambiar funciones. No hay un ganador universal &mdash; <strong>"la idea de que todo es un objeto es un mito"</strong>. A veces realmente querés estructuras de datos simples con procedimientos operando sobre ellas.
+  </div>
+
+  <pre><code>// PROCEDURAL: agregar perimeter() no toca las shapes. Agregar Triangle SÍ toca Geometry.
+public class Geometry {
+  public double area(Object shape) {
+    if (shape instanceof Square)      { ... }
+    else if (shape instanceof Circle) { ... }
+    throw new NoSuchShapeException();
+  }
+}
+
+// OO: agregar Triangle no toca las demás. Agregar perimeter() toca TODAS las shapes.
+public class Circle implements Shape {
+  public double area() { return PI * radius * radius; }
+}</code></pre>
+
+  <h3>DTO, Bean, Active Record</h3>
+  <ul>
+    <li><strong>DTO (Data Transfer Object):</strong> la forma quintaesencial de una data structure &mdash; clase con variables públicas y sin funciones. Útil comunicándose con DBs, parseando mensajes de sockets, como primera etapa de traducción de datos crudos a objetos.</li>
+    <li><strong>Bean:</strong> variables privadas manipuladas por getters/setters. La "quasi-encapsulación" hace sentir mejor a algunos puristas OO pero normalmente no aporta otro beneficio.</li>
+    <li><strong>Active Record:</strong> forma especial de DTO &mdash; data structure con variables públicas (o bean-accessed) más métodos navegacionales como <code>save</code> y <code>find</code>. Suelen ser traducciones directas de tablas de DB.</li>
+  </ul>
+
+  <h3>Hybrids: lo peor de ambos mundos</h3>
+  <div class="warning">
+    Un <strong>híbrido</strong> es mitad objeto, mitad data structure: tiene funciones que hacen cosas significativas <em>y</em> variables/accessors públicos que tientan a otras funciones a usarlas como data structure. Resultado: es difícil agregar funciones nuevas <strong>y</strong> difícil agregar data structures nuevas. Son indicativos de un diseño confuso cuyos autores no saben si necesitan protección de funciones o de tipos. <strong>Evitá crearlos.</strong>
+    <p style="margin-top:0.6rem;"><strong>Error clásico con Active Record:</strong> meterle reglas de negocio (métodos) tratándolo como si fuera un objeto. Eso crea un híbrido. La solución: tratar el Active Record como <em>data structure</em> y crear objetos separados que contengan las reglas de negocio y oculten sus datos internos.</p>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> distingue objetos (ocultan datos, exponen comportamiento) de data structures (exponen datos), y no le pone lógica de negocio a los DTOs/Active Records.</li>
+      <li><strong>Señal staff:</strong> razona sobre <em>el eje de cambio esperado</em> para elegir &mdash; "¿este sistema va a crecer agregando tipos o agregando operaciones?" &mdash; y elige OO o procedural en consecuencia, sin dogma; reconoce híbridos como smell; conecta con Demeter (Lección 4: la ley aplica a objetos, no a data structures) y con OCP/Visitor (agregar operaciones a una jerarquía cerrada es donde OO duele y Visitor/dual-dispatch ayuda a costa de volver a estructura procedural).</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Cuándo elegirías un diseño procedural con data structures sobre uno OO con polimorfismo?"</p>
+    <p>Depende del <strong>eje de cambio esperado</strong>, por la anti-simetría objeto/dato. Si el sistema va a crecer principalmente <em>agregando operaciones</em> sobre un conjunto de tipos relativamente estable (ej: un módulo de reporting/analytics sobre shapes fijas), el código procedural con data structures gana: agregar <code>perimeter()</code> no toca ninguna shape. Si va a crecer <em>agregando tipos</em> con un conjunto de operaciones estable (ej: nuevos tipos de <code>Shape</code> que deben soportar <code>area()</code>), OO/polimorfismo gana: agregar <code>Triangle</code> no toca las demás clases ni las funciones existentes (OCP). El error es aplicar OO por default; "todo es objeto" es un mito. Mature programmers eligen sin prejuicio la herramienta según qué cosa quieren que sea barata de cambiar.</p>
+
+    <p class="q">2. "¿Qué problema tiene meterle métodos de reglas de negocio a un Active Record?"</p>
+    <p>Crea un <strong>híbrido</strong>: mitad data structure (variables públicas/bean, traducción directa de una tabla) y mitad objeto (comportamiento de negocio). Eso te da lo peor de ambos mundos &mdash; difícil agregar funciones nuevas <em>y</em> difícil agregar estructuras nuevas &mdash; y delata un diseño confuso. La solución de Clean Code: tratar el Active Record estrictamente como data structure (con save/find, sí, que son navegacionales de persistencia) y poner las reglas de negocio en <strong>objetos separados</strong> que oculten sus datos internos (probablemente instancias del Active Record). Así mantenés la separación entre "el dato que viaja" y "el comportamiento que decide".</p>
+
+    <p class="q">3. "Un compañero agrega getters/setters a todos los campos privados de una clase de dominio 'por encapsulación'. ¿Estás de acuerdo?"</p>
+    <p>No necesariamente &mdash; eso es <em>quasi-encapsulación</em> que hace sentir mejor a los puristas pero normalmente no aporta beneficio real: si todos los campos tienen get/set, las variables privadas son públicas de hecho, y tentás a otras funciones a usar la clase como data structure procedural (Feature Envy). Ocultar implementación es sobre <strong>abstracciones</strong>, no sobre poner una capa de funciones triviales sobre variables. La pregunta correcta es: ¿esta clase es un objeto (debería exponer <em>comportamiento</em> abstracto tipo <code>getPercentFuelRemaining()</code> y ocultar la forma del dato) o es un DTO (entonces campos públicos y listo)? El peor camino es el intermedio ciego de getters/setters, que produce híbridos.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: clean-code/chapters/07-chapter-6-objects-and-data-structures.md (Data Abstraction, Data/Object Anti-Symmetry, DTO, Active Record, Hybrids)</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 6 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l6">Lección 6: Manejo de errores, recursos, Design by Contract y crash early</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Escribir código robusto que trate el error handling como una <em>concern separada</em>, defina contratos claros, falle rápido ante lo imposible, y balancee la adquisición/liberación de recursos. Combina Clean Code cap. 7 con cinco capítulos de "Pragmatic Paranoia".</p>
+  </div>
+
+  <h3>Manejo de errores (Clean Code, cap. 7)</h3>
+  <div class="key-concept">
+    "El error handling es importante, pero si <strong>oscurece la lógica, está mal</strong>." La conexión con clean code: podemos escribir código robusto y limpio a la vez si vemos el error handling como una concern separada, viewable independientemente de la lógica principal.
+  </div>
+  <ul>
+    <li><strong>Usá excepciones, no return codes</strong> &mdash; los return codes ensucian al caller (debe chequear inmediato, es fácil olvidarse) y anidan la lógica.</li>
+    <li><strong>Write Your Try-Catch-Finally First</strong> &mdash; el <code>try</code> define un scope tipo transacción; el <code>catch</code> debe dejar el programa en estado consistente pase lo que pase. Empezá por el try/catch y construí la lógica con TDD dentro.</li>
+    <li><strong>Use Unchecked Exceptions</strong> &mdash; "el debate terminó". Las checked exceptions violan OCP: un cambio en un nivel bajo fuerza cambios de firma en cascada hacia arriba, rompiendo encapsulación. C#, C++, Python, Ruby no las tienen y producen software robusto.</li>
+    <li><strong>Provide Context with Exceptions</strong> &mdash; el stack trace no dice la <em>intención</em> de la operación que falló. Pasá mensajes informativos (operación + tipo de falla).</li>
+    <li><strong>Define Exception Classes by Caller's Needs</strong> &mdash; lo que importa es <em>cómo se atrapan</em>. Envolvé APIs de terceros (wrapping es best practice): minimizás dependencia, podés cambiar de librería, testear con mocks, y traducir muchas excepciones a un tipo común.</li>
+    <li><strong>Special Case Pattern</strong> (Fowler) &mdash; configurá un objeto que maneje el caso especial para que el client no tenga que lidiar con comportamiento excepcional (ej: <code>PerDiemMealExpenses</code> que devuelve el per diem en vez de tirar <code>MealExpensesNotFound</code>).</li>
+    <li><strong>Don't Return Null / Don't Pass Null</strong> &mdash; devolver null crea trabajo y bugs (una sola falta de check descontrola la app). Devolvé un special case object o <code>Collections.emptyList()</code>. Pasar null es peor: prohibilo por default.</li>
+  </ul>
+
+  <h3>Design by Contract (Pragmatic, cap. 21)</h3>
+  <div class="key-concept">
+    <strong>DBC (Bertrand Meyer/Eiffel):</strong> documentar y verificar los derechos y responsabilidades de los módulos. Un programa "correcto" hace <em>ni más ni menos</em> que lo que dice hacer. <strong>Tip 31: Design with Contracts.</strong>
+    <ul>
+      <li><strong>Preconditions:</strong> qué debe ser verdad para llamar a la rutina. Responsabilidad del <em>caller</em> pasar datos buenos. Una precondición violada nunca debería ocurrir &mdash; por eso <strong>no</strong> se usan para validar input de usuario.</li>
+      <li><strong>Postconditions:</strong> qué garantiza la rutina al terminar (implica que <em>termina</em>: no loops infinitos).</li>
+      <li><strong>Class invariants:</strong> condición siempre verdadera desde la perspectiva del caller.</li>
+    </ul>
+    Contrato: <em>"si el caller cumple todas las preconditions, la rutina garantiza que todas las postconditions e invariants se cumplirán al terminar."</em>
+  </div>
+  <p>Filosofía: escribí código <strong>"lazy"</strong> &mdash; estricto en lo que aceptás antes de empezar, y prometé lo mínimo posible a cambio. DBC encaja con el <strong>Liskov Substitution Principle</strong>: una subclase puede aceptar <em>más</em> input y garantizar <em>más</em>, pero debe aceptar y garantizar al menos tanto como su padre.</p>
+
+  <h3>Crash Early (Pragmatic, cap. 22 "Dead Programs Tell No Lies")</h3>
+  <div class="key-concept">
+    <strong>Tip 32: Crash Early.</strong> "Un programa muerto normalmente hace mucho menos daño que uno lisiado." Cuando tu código descubre que pasó algo que se suponía imposible, ya no es viable &mdash; cualquier cosa que haga desde ese punto es sospechosa (escribir data corrupta a una DB vital, etc.). Terminá lo antes posible, en el sitio del problema, donde es más fácil diagnosticar. Todo <code>switch/case</code> necesita un <code>default</code> para saber cuándo pasó lo "imposible". <strong>Crash, don't trash.</strong>
+  </div>
+
+  <h3>Assertive Programming (Pragmatic, cap. 23)</h3>
+  <ul>
+    <li><strong>Tip 33: If It Can't Happen, Use Assertions to Ensure That It Won't.</strong> Cada vez que pensás "esto nunca podría pasar", agregá un assert.</li>
+    <li><strong>No uses assertions en lugar de error handling real</strong> &mdash; los asserts son para lo que <em>nunca</em> debería pasar, no para validar input de usuario.</li>
+    <li><strong>Leave Assertions Turned On.</strong> El mito de "los asserts son solo para debug, apagalos en producción" descansa en dos suposiciones falsas: (1) que el testing encuentra todos los bugs, (2) que producción es un entorno tan seguro como testing. Apagar asserts en producción es como cruzar la cuerda floja sin red porque una vez lo lograste en práctica.</li>
+    <li><strong>Cuidado con side effects</strong> en la condición del assert (Heisenbug): <code>ASSERT(iter.nextElement() != null)</code> avanza el iterador.</li>
+  </ul>
+
+  <h3>How to Balance Resources (Pragmatic, cap. 25)</h3>
+  <div class="key-concept">
+    <strong>Tip 35: Finish What You Start.</strong> La rutina/objeto que <em>aloca</em> un recurso es responsable de <em>desalocarlo</em>. Patrón: open y close en el mismo lugar, balanceados. Evita el bug clásico de <code>readCustomer</code>/<code>writeCustomer</code> acopladas por una global <code>cFile</code> que deja files abiertos cuando un nuevo branch salta el close.
+  </div>
+  <ul>
+    <li><strong>Nest allocations:</strong> desalocá en orden inverso al que alocaste (para no orfanar); alocá el mismo set de recursos siempre en el mismo orden (para evitar deadlock).</li>
+    <li><strong>Con excepciones:</strong> en C++ usá objetos en el stack (destructor automático) o wrappers tipo <code>auto_ptr</code>; en Java usá <code>finally</code>, que se ejecuta pase lo que pase (incluso con <code>return</code> en el try).</li>
+    <li>Cuando no se puede balancear (estructuras dinámicas): establecé un <strong>semantic invariant</strong> sobre quién es responsable de liberar.</li>
+  </ul>
+
+  <h3>When to Use Exceptions (Pragmatic, cap. 24)</h3>
+  <div class="key-concept">
+    <strong>Tip 34: Use Exceptions for Exceptional Problems.</strong> Las excepciones rara vez deberían ser parte del flujo normal &mdash; son un "cascading goto" que rompe encapsulación y produce spaghetti. Test: "¿este código seguiría corriendo si quito todos los exception handlers?" Si la respuesta es "no", estás usando excepciones en circunstancias no excepcionales. Ejemplo: abrir <code>/etc/passwd</code> (que <em>debería</em> existir) y fallar &rarr; excepción justificada; abrir un archivo que el usuario especificó y que quizás no existe &rarr; un error return convencional es más apropiado.
+  </div>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Usar excepciones para control de flujo normal (no-excepcional).</li>
+      <li>Usar precondiciones/asserts para validar input de usuario &mdash; las preconditions son responsabilidad del caller y un fallo es un <em>bug</em>, no un caso de negocio.</li>
+      <li>Proponer devolver null "para señalar ausencia" en vez de special case / empty collection.</li>
+      <li>Recomendar apagar asserts en producción por performance (apagá solo los pocos que realmente te pegan).</li>
+      <li>No mencionar quién libera un recurso &mdash; el que aloca es el que libera.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> separa error handling de la lógica, prefiere excepciones a return codes, no devuelve null, libera recursos donde los aloca (finally/RAII).</li>
+      <li><strong>Señal staff:</strong> articula el trade-off checked vs unchecked (OCP, encapsulación); distingue <em>precondition violada</em> (bug, crash early) de <em>error esperado</em> (flujo de negocio); conecta DBC con crash early y con Liskov; usa el "test de quitar los handlers" para decidir si algo es excepcional; define clases de excepción por cómo se atrapan (wrapping de terceros); y trata las assertions como red de seguridad permanente, no como herramienta de debug.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Cuándo un error debería ser una excepción y cuándo un error return / valor especial?"</p>
+    <p>Uso el test de Pragmatic: "¿este código seguiría corriendo si quito todos los exception handlers?" Si no, la excepción se está usando para flujo normal, y eso es malo &mdash; una excepción es un <em>cascading goto</em>, rompe encapsulación (acopla rutina y caller vía el handler) y produce los mismos problemas de legibilidad que el spaghetti. La regla concreta: reservar excepciones para eventos <strong>inesperados</strong>. Abrir <code>/etc/passwd</code>, que debe existir en todo Unix, y que falte &rarr; excepción (algo muy raro pasó). Abrir un archivo que el usuario tipeó en la línea de comandos y que no exista &rarr; no es excepcional, un error return convencional es apropiado. Y para "ausencia de resultado" prefiero un <strong>Special Case object</strong> o una colección vacía antes que null, para no propagar checks de null por todo el código.</p>
+
+    <p class="q">2. "Explicá Design by Contract y por qué las preconditions no sirven para validar input de usuario."</p>
+    <p>DBC (Meyer/Eiffel) documenta y verifica derechos/responsabilidades: <strong>preconditions</strong> (qué debe cumplir el caller antes de llamar), <strong>postconditions</strong> (qué garantiza la rutina al terminar) e <strong>invariants</strong> (qué es siempre verdad desde afuera). El contrato: si el caller cumple las precondiciones, la rutina garantiza post/invariants. La clave es que <strong>violar una precondición es un bug, no un caso de negocio</strong> &mdash; una precondición <em>nunca debería</em> ocurrir violada. El input de usuario, en cambio, <em>se espera</em> que sea inválido a veces; validarlo es lógica de negocio normal, responsabilidad del código de UI/entrada, no una precondición. Ejemplo de Meyer: <code>sqrt</code> tiene precondición "arg &ge; 0"; si el usuario tipea un número negativo, es el <em>caller</em> quien debe interceptarlo (terminar, re-pedir, o devolver <code>i</code>), no <code>sqrt</code>. Esto encaja con crash early: si una precondición se viola, algo muy malo pasó, y crashear en el sitio del problema es mejor que propagar un <code>NaN</code> que explota millones de instrucciones después.</p>
+
+    <p class="q">3. "Un servicio deja file handles abiertos bajo carga y colapsa a las horas. ¿Cómo lo prevenís por diseño?"</p>
+    <p>Es el anti-patrón de <em>How to Balance Resources</em>: la apertura y el cierre están en rutinas distintas acopladas por una variable global (como <code>readCustomer</code> abre y guarda <code>cFile</code>, y <code>writeCustomer</code> cierra). Cuando un maintainer agrega un branch que saltea <code>writeCustomer</code> (ej: "no actualizar si el balance es negativo"), el file no se cierra. La regla es <strong>Tip 35: Finish What You Start</strong> &mdash; la rutina que aloca el recurso debe liberarlo; open y close balanceados en el mismo lugar. Refactorizo para que <code>updateCustomer</code> abra y cierre el file, eliminando la global. Para garantizar la liberación ante excepciones uso <code>finally</code> en Java (corre incluso con <code>return</code> en el try) o RAII/destructores en C++. Con múltiples recursos: desalocar en orden inverso (evita orfanar) y alocar siempre en el mismo orden (evita deadlock). Y como "no confío en nadie, ni en mí mismo", pongo wrappers que verifican en el tope del loop de procesamiento que el uso de recursos no creció desde la iteración anterior.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: clean-code/chapters/08-chapter-7-error-handling.md &bull; the-pragmatic-programmer/chapters/27-21-design-by-contract.md &bull; /28-22-dead-programs-tell-no-lies.md &bull; /29-23-assertive-programming.md &bull; /30-24-when-to-use-exceptions.md &bull; /31-25-how-to-balance-resources.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 7 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l7">Lección 7: Complejidad algorítmica (Big-O) en la práctica</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Estimar el orden de tiempo/memoria de un algoritmo con la notación O(), usando sentido común, y saber cuándo importa y cuándo la teoría no alcanza. Pragmatic cap. 32 lo trata como una habilidad de estimación diaria, no académica.</p>
+  </div>
+
+  <h3>La notación O() (Pragmatic, cap. 32)</h3>
+  <div class="key-concept">
+    O() es una forma matemática de manejar aproximaciones. Pensá el O como <em>"on the order of"</em> &mdash; pone una <strong>cota superior</strong> al recurso medido (tiempo, memoria) según el tamaño de la entrada <code>n</code>. <code>O(n²)</code> significa que en el peor caso el tiempo varía con el cuadrado de <code>n</code>: duplicás la entrada, el tiempo se cuadruplica. Convención: se descartan los términos de menor orden y los factores constantes multiplicativos &mdash; <code>O(n²/2 + 3n)</code> = <code>O(n²)</code>.
+  </div>
+
+  <div class="warning">
+    <strong>Debilidad de O():</strong> un algoritmo <code>O(n²)</code> puede ser 1.000 veces más rápido que otro <code>O(n²)</code>, pero la notación no te lo dice. Por eso "el más rápido en notación no siempre es el mejor" (ver abajo).
+  </div>
+
+  <h3>Estimación por sentido común</h3>
+  <table>
+    <tr><th>Patrón de código</th><th>Orden típico</th><th>Ejemplos</th></tr>
+    <tr><td>Loop simple 1..n</td><td>O(n) &mdash; lineal</td><td>búsqueda exhaustiva, máximo de un array, checksums</td></tr>
+    <tr><td>Loops anidados</td><td>O(m&times;n), a menudo O(n²)</td><td>bubble sort y sorts simples</td></tr>
+    <tr><td>Binary chop (parte a la mitad)</td><td>O(lg n) &mdash; logarítmico</td><td>búsqueda binaria, recorrer árbol binario</td></tr>
+    <tr><td>Divide and conquer</td><td>O(n lg n)</td><td>quicksort (avg; worst O(n²) con input ordenado)</td></tr>
+    <tr><td>Combinatoric (permutaciones)</td><td>O(n!) / O(2ⁿ) &mdash; se descontrola</td><td>traveling salesman, packing, particionar sets</td></tr>
+  </table>
+
+  <h3>El costo real de cada orden</h3>
+  <p>Rutina que tarda 1&nbsp;s con 100 registros; ¿cuánto con 1.000?</p>
+  <table>
+    <tr><th>Orden</th><th>Tiempo con 1.000 registros</th></tr>
+    <tr><td>O(1)</td><td>1 s</td></tr>
+    <tr><td>O(lg n)</td><td>~3 s</td></tr>
+    <tr><td>O(n)</td><td>10 s</td></tr>
+    <tr><td>O(n lg n)</td><td>~33 s</td></tr>
+    <tr><td>O(n²)</td><td>100 s</td></tr>
+    <tr><td>O(2ⁿ)</td><td>~10²⁶³ años ("avisanos cómo termina el universo")</td></tr>
+  </table>
+
+  <div class="key-concept">
+    <strong>Tip 45: Estimate the Order of Your Algorithms.</strong> Cada vez que escribís un loop simple, es O(n). Si tiene un loop interno, O(m&times;n) &mdash; preguntate qué tan grandes pueden ser <code>m</code> y <code>n</code>. Si están acotados, sabés cuánto va a tardar. Si dependen de factores externos (cantidad de registros en un batch nocturno, nombres en una lista), pará y considerá el efecto de valores grandes. Si tenés un O(n²), buscá un enfoque divide-and-conquer que lo baje a O(n lg n).
+  </div>
+
+  <h3>La teoría no alcanza: "Best Isn't Always Best"</h3>
+  <ul>
+    <li><strong>Tip 46: Test Your Estimates.</strong> Lo único que cuenta es la velocidad del código en producción con datos reales. Si es difícil medir tiempos, usá profilers para contar cuántas veces se ejecuta cada paso y graficalo contra el tamaño de entrada.</li>
+    <li>Para <code>n</code> chico, un simple insertion sort O(n²) puede rendir tan bien como un quicksort y toma menos tiempo escribirlo/debuggearlo. Cuidado con algoritmos de <strong>alto costo de setup</strong>: para input chico, el setup puede eclipsar el runtime.</li>
+    <li>Cuidado con casos límite prácticos: el runtime parece lineal para sets chicos, pero con millones de registros el sistema empieza a hacer <em>thrashing</em> (swap) y los tiempos se degradan dramáticamente (los autores se quedaron sin RAM con radix sort de &gt;7M números).</li>
+    <li><strong>Evitá la optimización prematura:</strong> asegurate de que un algoritmo <em>realmente</em> es un bottleneck antes de invertir tiempo en mejorarlo.</li>
+  </ul>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Dar solo el best case o el average sin aclarar el <em>worst case</em> (quicksort es O(n lg n) promedio pero O(n²) con input ordenado).</li>
+      <li>Olvidar la <strong>complejidad de memoria/espacio</strong> &mdash; O() también aplica a memoria (ej: stack de una recursión).</li>
+      <li>Optimizar sin haber demostrado que ese código es el bottleneck.</li>
+      <li>Ignorar constantes y setup cuando <code>n</code> es chico: elegir el algoritmo "asintóticamente mejor" que en la práctica es más lento.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> deriva el orden de un fragmento a ojo (loops &rarr; O(n), anidados &rarr; O(n²), binary chop &rarr; O(lg n)), distingue best/avg/worst.</li>
+      <li><strong>Señal staff:</strong> conecta la teoría con la práctica &mdash; "el único timing que cuenta es producción con datos reales"; considera memoria además de tiempo; reconoce cuándo la constante/setup/thrashing invalida la comparación asintótica; y no cae en optimización prematura, exigiendo evidencia de bottleneck antes de invertir.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Tenés un loop que llama a otro loop, ambos sobre la misma lista de N ítems. ¿Qué orden es y qué te preocupa?"</p>
+    <p>Loops anidados &rarr; <code>O(n²)</code>. Lo primero que me pregunto es <strong>qué tan grande puede ser N</strong>. Si está acotado por diseño (ej: máx 50 elementos), O(n²) es perfectamente aceptable y no vale la pena complicarlo. Si N depende de factores externos &mdash; registros de un batch nocturno, usuarios en una lista &mdash; entonces valores grandes van a doler y busco bajarlo: típicamente un enfoque <strong>divide-and-conquer</strong> a O(n lg n), o precomputar con un HashMap para volver la búsqueda interna O(1) y dejar todo en O(n). Pero antes de refactorizar, aplico el Tip 46: mido/perfileo con datos reales, porque para N chico un O(n²) simple puede ganarle a un O(n lg n) con inner loop caro, y porque tal vez ni siquiera es el bottleneck (evitar optimización prematura).</p>
+
+    <p class="q">2. "¿Por qué se dice que quicksort es O(n lg n) si su peor caso es O(n²)?"</p>
+    <p>Porque quicksort es divide-and-conquer: particiona los datos en dos mitades y ordena cada una recursivamente, lo que da <code>O(n lg n)</code> en el caso <em>promedio</em>. Su comportamiento se degrada a <code>O(n²)</code> cuando recibe input ya ordenado (particiones desbalanceadas). En una entrevista siempre aclaro los tres casos, porque O() por convención descarta constantes y términos menores, y dos algoritmos O(n lg n) pueden diferir 1000&times; en la práctica &mdash; la notación no captura eso. Práctica: si sé que puedo recibir input casi-ordenado, elijo pivote aleatorio/mediana-de-tres, o uso el sort de la librería (casi siempre le gana a lo que escriba yo sin esfuerzo sustancial). Y para N chico, un insertion sort O(n²) es igual de bueno y más fácil de escribir y debuggear.</p>
+
+    <p class="q">3. "¿La notación Big-O solo mide tiempo?"</p>
+    <p>No &mdash; O() modela cualquier recurso, y en la práctica la <strong>memoria</strong> suele ser tan importante como el tiempo. Ejemplo típico: una recursión que imprime un árbol balanceado de 1.000.000 de nodos usa espacio de stack proporcional a la profundidad, O(lg n), más el buffer por frame. En entrevistas de staff esto importa porque un algoritmo puede ser óptimo en tiempo pero explotar la memoria: el propio Pragmatic cuenta cómo un radix sort "lineal" empezó a usar swap con &gt;7M números y los tiempos se degradaron dramáticamente &mdash; el thrashing convirtió lo teóricamente lineal en algo mucho peor. Por eso el cierre es siempre empírico: estimo el orden (tiempo <em>y</em> espacio) por sentido común, pero lo valido midiendo en el entorno de producción con datos reales.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: the-pragmatic-programmer/chapters/40-32-algorithm-speed.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 8 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l8">Lección 8: Code smells, comentarios y formato como comunicación</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Reconocer los code smells más comunes, entender que los comentarios son "a lo sumo un mal necesario", y que el formato es <em>comunicación</em>, no estética. Cubre tres capítulos de Clean Code más "Programming by Coincidence" de Pragmatic.</p>
+  </div>
+
+  <h3>Comentarios: "un mal necesario" (Clean Code, cap. 4)</h3>
+  <div class="key-concept">
+    <strong>"El uso apropiado de comentarios es compensar nuestra falla en expresarnos en código."</strong> Los comentarios son, en el mejor caso, un mal necesario. ¿Por qué? Porque <strong>mienten</strong> &mdash; no siempre ni a propósito, pero demasiado seguido. El código cambia y evoluciona; los comentarios no siempre lo siguen y se convierten en "islas flotantes de irrelevancia". La verdad solo está en un lugar: <strong>el código</strong>. Un comentario impreciso es peor que ningún comentario.
+  </div>
+  <pre><code>// MALO: el comentario dice lo que el código debería decir
+// Check to see if the employee is eligible for full benefits
+if ((employee.flags &amp; HOURLY_FLAG) &amp;&amp; (employee.age &gt; 65))
+
+// BUENO: expresá la intención EN el código
+if (employee.isEligibleForFullBenefits())</code></pre>
+
+  <table>
+    <tr><th>Buenos comentarios</th><th>Malos comentarios</th></tr>
+    <tr><td>Legales (copyright)</td><td>Mumbling (murmullos), redundantes, ruido</td></tr>
+    <tr><td>Informativos / explicación de intención</td><td>Engañosos, obligatorios (mandated javadocs)</td></tr>
+    <tr><td>Clarificación (de código ajeno)</td><td>Journal / logs de cambios (usá el VCS)</td></tr>
+    <tr><td>Advertencia de consecuencias</td><td>Atribuciones / bylines (usá el VCS)</td></tr>
+    <tr><td>TODO (con moderación)</td><td><span class="bad">Código comentado</span> (una abominación &mdash; borralo, el VCS lo recuerda)</td></tr>
+    <tr><td>Amplificación, Javadoc en APIs públicas</td><td>Position markers, closing brace comments, HTML en comentarios</td></tr>
+  </table>
+  <p><strong>Pragmatic</strong> lo cristaliza: los comentarios deben discutir <strong>por qué</strong> algo se hace (propósito, trade-offs de ingeniería, alternativas descartadas), no <em>cómo</em> &mdash; el código ya muestra el cómo, comentarlo es duplicación y viola DRY. <strong>Tip 68: Build Documentation In, Don't Bolt It On.</strong></p>
+
+  <h3>Formato: comunicación, no religión (Clean Code, cap. 5)</h3>
+  <div class="key-concept">
+    "El formato de código es sobre <strong>comunicación</strong>, y la comunicación es la primera orden del día del desarrollador profesional." La funcionalidad de hoy probablemente cambie; la legibilidad afecta <em>todos</em> los cambios futuros. <em>"Tu estilo y disciplina sobreviven, aunque tu código no."</em>
+  </div>
+  <ul>
+    <li><strong>Vertical: The Newspaper Metaphor.</strong> El archivo se lee como un artículo de diario: nombre/headline arriba, conceptos de alto nivel primero, detalles crecientes hacia abajo. Archivos chicos (200 líneas típico, ~500 máx) son más fáciles de entender.</li>
+    <li><strong>Vertical openness/density.</strong> Líneas en blanco separan conceptos; líneas relacionadas van juntas y densas.</li>
+    <li><strong>Vertical distance.</strong> Conceptos relacionados van cerca. Variables cerca de su uso; instance variables arriba; <strong>funciones dependientes:</strong> el caller arriba del callee (Stepdown Rule).</li>
+    <li><strong>Horizontal:</strong> líneas cortas (límite ~120); white space para agrupar/separar según precedencia de operadores.</li>
+    <li><strong>Team Rules:</strong> "Every programmer has his own favorite formatting rules, but if he works in a team, then <em>the team</em> rules." Acordar un estilo único y automatizarlo en el IDE.</li>
+  </ul>
+
+  <h3>Smells and Heuristics destacados (Clean Code, cap. 17)</h3>
+  <table>
+    <tr><th>Código</th><th>Smell</th></tr>
+    <tr><td>G5</td><td><strong>Duplication</strong> (la regla más importante &mdash; ver Lección 3)</td></tr>
+    <tr><td>G6 / G34</td><td>Código en el <strong>nivel de abstracción equivocado</strong> / funciones que bajan más de un nivel</td></tr>
+    <tr><td>G14</td><td><strong>Feature Envy</strong> (un método usa más los datos de <em>otra</em> clase que los propios)</td></tr>
+    <tr><td>G15</td><td><strong>Selector Arguments</strong> (el flag booleano colgando &mdash; ver Lección 2)</td></tr>
+    <tr><td>G19</td><td><strong>Use Explanatory Variables</strong> (romper cálculos en valores intermedios con nombre)</td></tr>
+    <tr><td>G20</td><td><strong>Function Names Should Say What They Do</strong> (<code>date.add(5)</code> &mdash; ¿días? ¿muta?)</td></tr>
+    <tr><td>G23</td><td><strong>Prefer Polymorphism to If/Else or Switch/Case</strong> (regla ONE SWITCH)</td></tr>
+    <tr><td>G25</td><td><strong>Replace Magic Numbers with Named Constants</strong></td></tr>
+    <tr><td>G28 / G29</td><td><strong>Encapsulate Conditionals</strong> / <strong>Avoid Negative Conditionals</strong></td></tr>
+    <tr><td>G31</td><td><strong>Hidden Temporal Couplings</strong> (exponé el orden con "bucket brigade")</td></tr>
+    <tr><td>N1</td><td><strong>Choose Descriptive Names</strong> (los nombres son el 90% de la legibilidad)</td></tr>
+  </table>
+
+  <h3>Programming by Coincidence (Pragmatic, cap. 31)</h3>
+  <div class="key-concept">
+    <strong>Tip 44: Don't Program by Coincidence.</strong> Como el soldado que cruza el campo minado sin señales y concluye erróneamente que es seguro &mdash; hasta que explota. Fred escribe código que "parece funcionar", pero no sabe <em>por qué</em> funciona, así que cuando falla no sabe por qué falla. Tipos de coincidencia: <strong>accidents of implementation</strong> (dependés de comportamiento no documentado o de boundary conditions que "casualmente" andan), <strong>accidents of context</strong> (asumís GUI, usuarios que hablan inglés), e <strong>implicit assumptions</strong> no documentadas.
+  </div>
+  <p><strong>Program deliberately:</strong> siempre saber qué estás haciendo; no codear a ciegas en tecnología que no dominás; proceder desde un plan; confiar solo en cosas confiables (comportamiento documentado); documentar tus supuestos; testear tus supuestos con asserts; priorizar lo difícil/fundamental; no ser esclavo de la historia (estar listo para refactorizar).</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Defender comentarios redundantes ("documentan el código"). Un comentario que repite el código es ruido que se aprende a ignorar y termina mintiendo.</li>
+      <li>Dejar código comentado "por si acaso". Borralo &mdash; el VCS lo recuerda.</li>
+      <li>Tratar el formato como preferencia personal en un equipo (debe ser regla de equipo automatizada).</li>
+      <li>"Funciona, mejor no lo toco" cuando no sabés por qué funciona: es programming by coincidence.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> prefiere expresar intención en código a comentar; borra código muerto/comentado; nombra los smells por nombre y aplica el refactor.</li>
+      <li><strong>Señal staff:</strong> encuadra comentarios como violación potencial de DRY (comentar el "cómo" duplica conocimiento) y reserva el comentario para el "por qué"/trade-offs; ve el formato como comunicación de equipo (Newspaper Metaphor, Stepdown Rule) automatizada; y detecta <em>programming by coincidence</em> &mdash; distingue "funciona" de "sé por qué funciona", y exige depender solo de comportamiento documentado.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "¿Cuándo un comentario está justificado?"</p>
+    <p>Regla de Clean Code: "el único comentario verdaderamente bueno es el que encontraste la forma de no escribir". Antes de comentar, intento expresar la intención <em>en</em> el código &mdash; extraer un método con buen nombre (<code>isEligibleForFullBenefits()</code>) casi siempre reemplaza al comentario. Los comentarios se justifican cuando el código no puede hablar por sí mismo: legales/copyright, explicación de <strong>intención</strong> detrás de una decisión, clarificación de una API ajena que no puedo cambiar, advertencia de consecuencias (ej: "SimpleDateFormat no es thread-safe"), y TODOs con moderación. Pragmatic lo afina: el comentario debe decir el <strong>por qué</strong> (propósito, trade-offs, alternativas descartadas), nunca el <em>cómo</em> &mdash; comentar el cómo duplica lo que el código ya dice y viola DRY, así que el comentario se desincroniza y termina mintiendo. Y jamás dejo código comentado: es una abominación, el VCS ya lo recuerda.</p>
+
+    <p class="q">2. "¿Qué es 'programming by coincidence' y cómo lo evitás?"</p>
+    <p>Es confiar en suerte y éxitos accidentales en vez de programar deliberadamente. El síntoma es "parece funcionar" sin entender por qué &mdash; dependés de <em>accidents of implementation</em> (comportamiento no documentado o boundary conditions que casualmente andan), <em>accidents of context</em> (asumís GUI/idioma) o supuestos implícitos. El peligro: cuando el código falla, no sabés por qué, porque nunca supiste por qué funcionaba; y "funciona ahora, mejor no lo toco" te deja con llamadas espurias que hacen el código más lento y frágil. Lo evito programando deliberadamente: proceder desde un plan, confiar solo en comportamiento <strong>documentado</strong>, documentar mis supuestos y <em>testearlos con assertions</em> (si el assert acierta, mejoré la documentación; si falla, tuve suerte de descubrir el error), priorizar los fundamentos difíciles, y estar listo para refactorizar en vez de ser esclavo del código existente.</p>
+
+    <p class="q">3. "¿Por qué decís que el formato del código importa si el compilador lo ignora?"</p>
+    <p>Porque el formato es <strong>comunicación</strong>, y comunicar es la primera orden del día del profesional &mdash; no "hacer que funcione". La funcionalidad de hoy probablemente cambie en el próximo release, pero la legibilidad afecta <em>todos</em> los cambios futuros: tu estilo y disciplina sobreviven aunque tu código no. Concretamente aplico la <em>Newspaper Metaphor</em> (headline/nombre arriba, conceptos de alto nivel primero, detalle creciente hacia abajo), la <em>Stepdown Rule</em> (el caller arriba del callee, para leer top-down), openness vertical (líneas en blanco separan conceptos) y líneas cortas. Y crucialmente: en un equipo, el formato no es preferencia personal &mdash; el equipo acuerda un estilo único y lo automatiza en el IDE, para que el lector confíe en que un gesto de formato significa lo mismo en todos los archivos.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: clean-code/chapters/05-chapter-4-comments.md &bull; clean-code/chapters/06-chapter-5-formatting.md &bull; clean-code/chapters/18-chapter-17-smells-and-heuristics.md &bull; the-pragmatic-programmer/chapters/39-31-programming-by-coincidence.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 9 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l9">Lección 9: Diseño emergente y las 4 reglas de diseño simple</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-mid">Intermedio</span>
+      </span>
+    </div>
+    <p>Entender cómo un buen diseño <em>emerge</em> de seguir cuatro reglas simples de Kent Beck, en orden de prioridad. Es el capítulo que unifica todo lo anterior: tests, DRY, expresividad y minimalismo.</p>
+  </div>
+
+  <h3>Las 4 reglas de Simple Design (Clean Code, cap. 12)</h3>
+  <div class="key-concept">
+    Según Kent Beck, un diseño es "simple" si sigue estas reglas, <strong>en orden de importancia</strong>:
+    <ol>
+      <li><strong>Runs all the tests</strong> (corre todos los tests)</li>
+      <li><strong>Contains no duplication</strong> (no tiene duplicación)</li>
+      <li><strong>Expresses the intent of the programmer</strong> (expresa la intención)</li>
+      <li><strong>Minimizes the number of classes and methods</strong> (minimiza clases y métodos)</li>
+    </ol>
+  </div>
+
+  <h4>Regla 1: Runs All the Tests</h4>
+  <p>Un sistema debe actuar como se pretende. Un sistema comprehensivamente testeado que pasa todos sus tests todo el tiempo es <strong>verificable</strong>; uno no testeable no es verificable y, se argumenta, no debería deployarse. Lo notable: hacer el sistema testeable <strong>empuja</strong> hacia mejor diseño &mdash; para testear fácil, las clases tienden a ser chicas y de propósito único (SRP), y el acoplamiento apretado dificulta testear, así que escribir tests te lleva a usar DIP, dependency injection, interfaces y abstracción para minimizar coupling. <strong>"Writing tests leads to better designs."</strong></p>
+
+  <h4>Reglas 2-4: Refactoring</h4>
+  <p>Una vez que tenés tests, estás empoderado para mantener el código limpio incrementalmente: por cada pocas líneas que agregás, pausás y reflexionás &mdash; ¿degradé el diseño? Si sí, limpiás y corrés los tests para demostrar que no rompiste nada. <strong>Los tests eliminan el miedo</strong> a que limpiar rompa. Durante el refactoring aplicás todo el cuerpo de conocimiento de buen diseño: aumentar cohesión, bajar coupling, separar concerns, achicar funciones/clases, mejores nombres.</p>
+
+  <ul>
+    <li><strong>No Duplication</strong> (regla 2, la más importante después de los tests): "el enemigo primario de un sistema bien diseñado". Extraer commonality &mdash; incluso pocas líneas &mdash; hace reconocer violaciones de SRP; ese "reuse in the small" puede hacer que la complejidad del sistema se encoja dramáticamente. Herramienta: Template Method para duplicación de más alto nivel.</li>
+    <li><strong>Expressive</strong> (regla 3): la mayoría del costo de un proyecto está en el <em>mantenimiento a largo plazo</em>. El código debe expresar claramente la intención del autor. Te expresás con buenos nombres, funciones/clases pequeñas, nomenclatura estándar (nombres de design patterns como <code>Command</code>/<code>Visitor</code>), y tests bien escritos (documentación por ejemplo). "La forma más importante de ser expresivo es <em>intentarlo</em>."</li>
+    <li><strong>Minimal Classes and Methods</strong> (regla 4, la de menor prioridad): incluso eliminar duplicación y ser expresivo se puede llevar demasiado lejos, creando demasiadas clases/métodos diminutos. Resistir el dogmatismo (ej: "una interfaz por cada clase", "siempre separar data classes de behavior classes"). Mantener el conteo bajo, pero <em>esta es la regla de menor prioridad</em>.</li>
+  </ul>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Recitar las 4 reglas sin el <strong>orden de prioridad</strong>. El orden es la clave: tests &gt; sin duplicación &gt; expresividad &gt; minimalismo.</li>
+      <li>Tomar "minimizar clases/métodos" como excusa para funciones gigantes &mdash; es la regla <em>menos</em> importante, subordinada a las otras tres.</li>
+      <li>Presentar "diseño emergente" como "no diseñar/no pensar". Emerge <em>de</em> aplicar disciplina (tests + refactoring continuo), no de la ausencia de esfuerzo.</li>
+      <li>Olvidar que las 4 reglas "no reemplazan la experiencia" &mdash; son una forma cristalizada de décadas de experiencia que <em>acelera</em> el aprendizaje.</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> conoce las 4 reglas y las aplica; refactoriza con tests en verde; elimina duplicación al vuelo.</li>
+      <li><strong>Señal staff:</strong> enfatiza el <em>orden de prioridad</em> y por qué; explica el bucle causal "testeable &rarr; clases chicas/SRP &rarr; bajo coupling/alta cohesión &rarr; mejor diseño"; entiende que expresividad importa porque el costo está en el mantenimiento; y sabe que la regla 4 es la de menor prioridad y por qué el dogmatismo (interfaz por clase) la malinterpreta.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Enumerá las 4 reglas de diseño simple y explicá por qué el orden importa."</p>
+    <p>En orden de prioridad: (1) corre todos los tests, (2) no tiene duplicación, (3) expresa la intención, (4) minimiza el número de clases y métodos. El orden es esencial porque cada regla es un <em>gate</em> para las siguientes. La regla 1 va primero porque un diseño no verificable no debería deployarse, y porque tener tests es lo que <strong>habilita</strong> aplicar las reglas 2-4 sin miedo &mdash; refactorizás y los tests te confirman que no rompiste nada. Las reglas 2 y 3 son el corazón del refactoring: eliminar duplicación (el enemigo primario) y hacer el código expresivo (porque el costo del software está en el mantenimiento a largo plazo). La regla 4 va <em>última</em> a propósito: minimizar clases/métodos importa, pero es más importante tener tests, eliminar duplicación y expresarte &mdash; nunca sacrifico las tres primeras por bajar el conteo.</p>
+
+    <p class="q">2. "¿Cómo puede 'emerger' un buen diseño en vez de diseñarse por adelantado?"</p>
+    <p>No es ausencia de diseño &mdash; emerge <em>de</em> aplicar disciplina continua. El mecanismo: primero hago el sistema testeable, y el solo hecho de escribir tests me empuja hacia mejor diseño, porque para testear fácil las clases tienen que ser chicas y de responsabilidad única (SRP), y el acoplamiento apretado dificulta testear, así que naturalmente uso DIP, dependency injection, interfaces y abstracción para bajar el coupling. Segundo, con los tests como red, refactorizo incrementalmente: por cada par de líneas que agrego, pauso y me pregunto si degradé el diseño; si sí, limpio y corro los tests. Aplicando así las reglas 2-4 repetidamente, el diseño converge. Es "diseño emergente" en el sentido de que la estructura buena aparece del ciclo test&rarr;refactor, no de un blueprint gigante hecho antes de escribir una línea.</p>
+
+    <p class="q">3. "Un compañero insiste en crear una interfaz para cada clase 'por buena arquitectura'. ¿Qué le decís?"</p>
+    <p>Que eso es exactamente el dogmatismo que la <strong>regla 4</strong> (minimizar clases/métodos) nos pide resistir. Clean Code cita "una interfaz para cada clase" y "separar siempre data classes de behavior classes" como ejemplos de conteos altos de clases/métodos que resultan de "dogmatismo sin sentido". Una interfaz se justifica cuando hay (o habrá plausiblemente) más de una implementación, o cuando necesito el seam para testear/desacoplar &mdash; no como ritual. Ahora, matizo: esta es la regla de <em>menor</em> prioridad, así que si agregar una abstracción elimina duplicación real (regla 2) o mejora la expresividad (regla 3), vale la pena aunque suba el conteo. El criterio es pragmático, no dogmático: mantener el sistema chico <em>mientras</em> mantengo funciones y clases chicas, sin que ninguna de las dos metas se vuelva un fin en sí mismo.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: clean-code/chapters/13-chapter-12-emergence.md</p>
+
+  <!-- ============================================================ -->
+  <!-- LECCION 10 -->
+  <!-- ============================================================ -->
+
+  <h2 id="l10">Lección 10: Refactoring como proceso disciplinado respaldado por tests</h2>
+
+  <div class="lesson-card">
+    <div class="lesson-header">
+      <strong>Objetivo de aprendizaje</strong>
+      <span>
+        <span class="score-badge badge-coding">Coding</span>
+        <span class="score-badge badge-sd">Diseño</span>
+        <span class="score-badge badge-diff-hard">Avanzado</span>
+      </span>
+    </div>
+    <p>Entender el refactoring como un proceso disciplinado de pasos pequeños respaldados por tests &mdash; no una "reescritura heroica". Cubre "Successive Refinement" de Clean Code (el caso Args) y "Refactoring" de Pragmatic.</p>
+  </div>
+
+  <h3>Software es jardinería, no construcción (Pragmatic, cap. 33)</h3>
+  <div class="key-concept">
+    La metáfora de la construcción (arquitecto&rarr;blueprint&rarr;contratistas&rarr;inquilinos felices) es errónea. El software es más como <strong>jardinería</strong>: es orgánico, no concreto. Plantás según un plan inicial; algunas cosas prosperan, otras terminan como compost. Podás lo que crece de más, movés lo que no funciona, fertilizás lo que necesita ayuda. Monitoreás la salud y ajustás constantemente. Reescribir, retrabajar y re-arquitecturar código se conoce colectivamente como <strong>refactoring</strong>.
+  </div>
+
+  <h4>Cuándo refactorizar</h4>
+  <p><strong>Tip 47: Refactor Early, Refactor Often.</strong> Cuando encontrás un obstáculo porque el código ya no encaja, o notás dos cosas que deberían fusionarse, o algo se siente "mal", <strong>no dudes en cambiarlo &mdash; no hay mejor momento que el presente</strong>. Detonadores: <em>Duplication</em> (violación de DRY), <em>Nonorthogonal design</em>, <em>Outdated knowledge</em> (los requisitos cambiaron), <em>Performance</em>.</p>
+  <p>Analogía médica para el jefe: pensá el código a refactorizar como un "tumor". Sacarlo requiere cirugía invasiva. Podés entrar ahora, cuando es chico, o esperar a que crezca y se disperse &mdash; sacarlo entonces será más caro y peligroso. La presión de tiempo es la excusa habitual, pero no se sostiene: no refactorizar ahora significa una inversión de tiempo mucho mayor después, cuando hay más dependencias.</p>
+
+  <h4>Cómo refactorizar (los 3 tips de Fowler)</h4>
+  <ol>
+    <li><strong>No refactorices y agregues funcionalidad al mismo tiempo.</strong></li>
+    <li><strong>Asegurate de tener buenos tests antes de empezar</strong> y corrélos tan seguido como puedas, para saber rápido si algo se rompió.</li>
+    <li><strong>Tomá pasos cortos y deliberados</strong> (mover un campo de una clase a otra, fusionar dos métodos en una superclase). Refactoring suele ser muchos cambios localizados que dan un cambio mayor; pasos chicos + test tras cada uno = evitás debugging prolongado.</li>
+  </ol>
+
+  <h3>El caso Args: Successive Refinement (Clean Code, cap. 14)</h3>
+  <div class="key-concept">
+    <strong>"No alcanza con que el código funcione."</strong> Código que funciona suele estar mal roto. Nada tiene un efecto degradante más profundo y de largo plazo que el mal código: los malos schedules se rehacen, los malos requisitos se redefinen, la mala dinámica de equipo se repara &mdash; pero el mal código se pudre y fermenta, arrastrando al equipo. La solución: <strong>mantener el código continuamente tan limpio y simple como se pueda. Nunca dejes que la podredumbre empiece.</strong>
+  </div>
+
+  <h4>La lección clave: "So I Stopped" + Incrementalism</h4>
+  <p>Uncle Bob construyó el parser <code>Args</code> hasta que se convirtió en un "pile" que empezaba a fermentar. Con dos tipos de argumento más por agregar, se dio cuenta de que si seguía "bulldozeando" dejaría un desastre demasiado grande para arreglar. <strong>Así que paró de agregar features y empezó a refactorizar.</strong></p>
+  <div class="key-concept">
+    <strong>On Incrementalism:</strong> "Una de las mejores formas de arruinar un programa es hacer cambios masivos a su estructura en nombre de la mejora." El problema es que es muy difícil volver a hacer que funcione igual que antes de la "mejora". La disciplina que lo evita es <strong>TDD</strong>: no está permitido hacer un cambio que rompa el sistema. Cada cambio debe mantenerlo funcionando como antes, verificado por una suite de tests que se puede correr en cualquier momento.
+  </div>
+  <p>Bob procedió con "un gran número de cambios muy pequeños", cada uno moviendo la estructura hacia el concepto <code>ArgumentMarshaler</code>, y cada uno manteniendo el sistema funcionando. <em>"Refactoring es como resolver un cubo de Rubik: muchos pasos pequeños para lograr una meta grande; cada paso habilita el siguiente."</em> A veces poner algo para después sacarlo ("putting things in so you can take them out again") es común en refactoring.</p>
+
+  <p>Mucho del buen diseño es simplemente <strong>partitioning</strong> &mdash; crear lugares apropiados para poner distintos tipos de código. La mayoría de los cambios al refactorizar <code>Args</code> fueron <em>borrados</em>: código que se movió de <code>Args</code> a <code>ArgsException</code> y a los marshalers en sus propios archivos. Esta separación de concerns hace el código más simple de entender y mantener.</p>
+
+  <div class="warning">
+    <strong>Trampas comunes / errores en entrevista:</strong>
+    <ul>
+      <li>Proponer una <strong>reescritura grande</strong> ("big bang rewrite") en vez de pasos incrementales. Es la mejor forma de arruinar un programa &mdash; muchos nunca se recuperan.</li>
+      <li>Refactorizar y agregar features a la vez (regla #1 de Fowler: no lo hagas).</li>
+      <li>Refactorizar sin tests de regresión. Sin la red, no podés refactorizar con confianza.</li>
+      <li>Aceptar "no hay tiempo para refactorizar" &mdash; el costo de no hacerlo crece con las dependencias.</li>
+      <li>Confundir refactoring (cambiar estructura <em>sin</em> cambiar comportamiento) con "arreglar bugs" o "agregar features".</li>
+    </ul>
+  </div>
+
+  <div class="tip">
+    <strong>Qué busca el entrevistador:</strong>
+    <ul>
+      <li><strong>Señal senior:</strong> refactoriza en pasos pequeños con tests en verde; separa refactor de feature; sabe los detonadores (duplicación, diseño no ortogonal, conocimiento obsoleto, performance).</li>
+      <li><strong>Señal staff:</strong> articula la disciplina de TDD/incrementalism como lo que hace el refactoring seguro ("nunca romper el sistema"); reconoce el momento "So I Stopped" &mdash; parar de agregar features <em>antes</em> de que el pile sea inarreglable; encuadra el buen diseño como partitioning/separación de concerns; usa argumentos de negocio (analogía del tumor, costo creciente) para justificar el tiempo de refactor ante management; y entiende que "funciona" no es suficiente &mdash; código que solo funciona es comportamiento no profesional.</li>
+    </ul>
+  </div>
+
+  <div class="interview-answer">
+    <h4>Preguntas de entrevista &mdash; respuestas modelo</h4>
+
+    <p class="q">1. "Tenés un módulo que se volvió un desastre y hay que agregarle dos features más. ¿Reescribís o refactorizás?"</p>
+    <p>Refactorizo incrementalmente &mdash; casi nunca reescribo de cero. La reescritura big-bang es "una de las mejores formas de arruinar un programa": es muy difícil volver a hacer que funcione exactamente igual que antes, y muchos proyectos nunca se recuperan. Aplico la lección "So I Stopped" del caso Args: <strong>paro de agregar features</strong> apenas veo que seguir empujando dejaría un desastre demasiado grande para arreglar, y refactorizo <em>primero</em>, porque ahora es el momento más barato (después habrá más dependencias). El método es TDD/incrementalism: una suite de tests que puedo correr en cualquier momento, y una secuencia de cambios muy pequeños que mueven la estructura hacia el diseño objetivo, corriendo los tests tras cada uno &mdash; nunca hago un cambio que rompa el sistema. Es como un cubo de Rubik: muchos pasos chicos, cada uno habilita el siguiente. Recién con la estructura limpia agrego las dos features nuevas (nunca refactor + feature a la vez).</p>
+
+    <p class="q">2. "El jefe dice que no hay tiempo para refactorizar. ¿Cómo lo justificás?"</p>
+    <p>Con la analogía del tumor de Pragmatic: el código que necesita refactor es un crecimiento. Sacarlo requiere cirugía invasiva. Puedo entrar <em>ahora</em>, cuando es chico, o esperar a que crezca y se disperse &mdash; sacarlo entonces será más caro y más peligroso, y si espero demasiado puedo perder al paciente. "No hay tiempo" no se sostiene como excusa: no refactorizar ahora significa una inversión mucho mayor después, cuando hay más dependencias que reconciliar, y esa disponibilidad de tiempo futura casi nunca aparece. El costo de mantener el código limpio es bajo (un desastre que hice en la mañana lo limpio en la tarde; uno de hace cinco minutos, ahora mismo); el costo de dejar que se pudra es que "arrastra al equipo" y domina su destino. Además ofrezco mitigar el riesgo: pasos pequeños con tests de regresión, y marco los cambios drásticos de interfaz para que rompan el build y encuentre rápido a los clientes viejos.</p>
+
+    <p class="q">3. "¿Qué disciplina hace que el refactoring sea seguro y no un pozo de bugs?"</p>
+    <p>La suite de tests de regresión más el incrementalismo. Fowler lo resume en tres reglas que sigo al pie: (1) no refactorizar y agregar funcionalidad al mismo tiempo &mdash; son actividades distintas; (2) tener buenos tests <em>antes</em> de empezar y correrlos tan seguido como pueda, para saber al instante si rompí algo; (3) pasos cortos y deliberados &mdash; mover un campo, fusionar dos métodos &mdash; probando tras cada uno, lo que evita sesiones largas de debugging. La doctrina central es la de TDD en el caso Args: <strong>no está permitido hacer un cambio que rompa el sistema</strong>; cada cambio lo mantiene funcionando como antes. Sin esa red, refactorizar es apostar; con ella, la suite "elimina el miedo" a que limpiar rompa, que es justamente lo que hace que el diseño pueda emerger (Lección 9). Y un truco práctico: hacer que los cambios incompatibles de interfaz rompan el build a propósito, así el compilador me lleva directo a cada cliente viejo que hay que actualizar.</p>
+  </div>
+
+  <p class="source-ref">Fuentes: clean-code/chapters/15-chapter-14-successive-refinement.md (caso Args, On Incrementalism, Conclusion) &bull; the-pragmatic-programmer/chapters/41-33-refactoring.md</p>
+
+  <hr>
+
+  <p class="source-ref" style="text-align:center;">Fase 1 &mdash; 10 lecciones destiladas de <em>Clean Code</em> (Robert C. Martin) y <em>The Pragmatic Programmer, 1&ordf; ed. 1999</em> (Hunt &amp; Thomas). Todo el contenido respaldado por los capítulos reales del corpus en <code>coding/books/</code>.</p>
+
+</body>
+</html>

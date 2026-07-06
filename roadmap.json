@@ -1,0 +1,2640 @@
+{
+  "title": "Roadmap Unificado por Temas: Preparación para Entrevistas Técnicas y de Arquitectura (Senior → Staff)",
+  "total_lessons": 86,
+  "phases": [
+    {
+      "n": 1,
+      "name": "Fundamentos de código y diseño local",
+      "title": "Fundamentos de código y diseño local",
+      "goal": "Dominar la calidad de código a nivel de función/módulo: nombres, funciones, duplicación, acoplamiento local, errores, contratos, complejidad, diseño emergente y refactoring disciplinado — la base que todo entrevistador de coding evalúa en los primeros minutos.",
+      "lessons": [
+        {
+          "n": 1,
+          "title": "Naming y expresividad",
+          "concepts": [
+            "nombres que revelan intención",
+            "evitar desinformación e inconsistencia",
+            "nombres pronunciables/buscables, longitud vs alcance",
+            "convenciones clase=sustantivo/método=verbo, una palabra por concepto",
+            "evitar encodings (Hungarian, prefijos)",
+            "comentarios explican por qué, no cómo"
+          ],
+          "objective": "Elegir nombres autoexplicativos y consistentes que hagan el código legible sin comentarios.",
+          "sources": [
+            {
+              "book": "Clean Code",
+              "chapters": [
+                "2. Meaningful Names"
+              ]
+            },
+            {
+              "book": "The Pragmatic Programmer",
+              "chapters": [
+                "44. It's All Writing"
+              ]
+            }
+          ],
+          "interview_type": "coding",
+          "difficulty": "foundational"
+        },
+        {
+          "n": 2,
+          "title": "Funciones pequeñas, niveles de abstracción y Command-Query Separation",
+          "concepts": [
+            "funciones pequeñas, Stepdown Rule, un nivel de abstracción",
+            "'do one thing' y test de extracción",
+            "conteo/forma de argumentos, flag arguments, argument objects",
+            "command-query separation",
+            "efectos secundarios y temporal coupling en funciones"
+          ],
+          "objective": "Descomponer lógica en funciones diminutas, cohesivas y sin efectos ocultos, separando comandos de consultas.",
+          "sources": [
+            {
+              "book": "Clean Code",
+              "chapters": [
+                "3. Functions"
+              ]
+            }
+          ],
+          "interview_type": "coding",
+          "difficulty": "senior",
+          "prereqs": [
+            1
+          ]
+        },
+        {
+          "n": 3,
+          "title": "DRY y eliminación de duplicación",
+          "concepts": [
+            "conocimiento único, autoritativo y sin ambigüedad",
+            "cuatro fuentes de duplicación (imposed/inadvertent/impatient/interdeveloper)",
+            "código duplicado vs conocimiento duplicado",
+            "normalización, campos derivados",
+            "estrategias de eliminación (extract method/class)"
+          ],
+          "objective": "Distinguir similitud incidental de conocimiento duplicado y aplicar la estrategia correcta para eliminar cada tipo.",
+          "sources": [
+            {
+              "book": "Clean Code",
+              "chapters": [
+                "3. Functions",
+                "Chapter 17: Smells and Heuristics"
+              ]
+            },
+            {
+              "book": "The Pragmatic Programmer",
+              "chapters": [
+                "7. The Evils of Duplication"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "senior",
+          "prereqs": [
+            2
+          ]
+        },
+        {
+          "n": 4,
+          "title": "Ortogonalidad, desacoplamiento y Law of Demeter",
+          "concepts": [
+            "independencia: cambio localizado (blast radius)",
+            "cohesión vs acoplamiento",
+            "Law of Demeter, Tell-Don't-Ask, train wrecks",
+            "evitar estado global/singleton",
+            "trade-off: métodos wrapper vs acoplamiento"
+          ],
+          "objective": "Diseñar módulos independientes cuyo cambio no se propague, usando el test de blast-radius y la Ley de Demeter.",
+          "sources": [
+            {
+              "book": "The Pragmatic Programmer",
+              "chapters": [
+                "8. Orthogonality",
+                "26. Decoupling and the Law of Demeter"
+              ]
+            },
+            {
+              "book": "Clean Code",
+              "chapters": [
+                "Chapter 6: Objects and Data Structures"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "senior",
+          "prereqs": [
+            2
+          ]
+        },
+        {
+          "n": 5,
+          "title": "Objetos vs estructuras de datos (DTO / Active Record)",
+          "concepts": [
+            "abstracción de datos vs getters/setters",
+            "objetos ocultan datos/exponen comportamiento; data structures al revés",
+            "dualidad procedural/OO (fácil agregar funciones vs tipos)",
+            "DTO, bean, Active Record, anti-patrón híbrido"
+          ],
+          "objective": "Elegir entre modelo OO polimórfico y estructura de datos + funciones según el eje de cambio esperado.",
+          "sources": [
+            {
+              "book": "Clean Code",
+              "chapters": [
+                "Chapter 6: Objects and Data Structures"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "senior",
+          "prereqs": [
+            4
+          ]
+        },
+        {
+          "n": 6,
+          "title": "Manejo de errores, recursos, Design by Contract y crash early",
+          "concepts": [
+            "excepciones vs códigos de error, extraer try/catch",
+            "no devolver ni pasar null, Special Case pattern",
+            "crash early / dead programs tell no lies, assertions",
+            "gestión de recursos (RAII/finally), orden de liberación, deadlock por orden de locks",
+            "pre/postcondiciones, invariantes, DBC y LSP como contrato"
+          ],
+          "objective": "Diseñar código fail-fast con contratos explícitos y liberación segura de recursos en vez de continuar corrupto.",
+          "sources": [
+            {
+              "book": "Clean Code",
+              "chapters": [
+                "Chapter 7: Error Handling"
+              ]
+            },
+            {
+              "book": "The Pragmatic Programmer",
+              "chapters": [
+                "21. Design by Contract",
+                "22. Dead Programs Tell No Lies",
+                "23. Assertive Programming",
+                "24. When to Use Exceptions",
+                "25. How to Balance Resources"
+              ]
+            }
+          ],
+          "interview_type": "coding",
+          "difficulty": "senior",
+          "prereqs": [
+            2
+          ]
+        },
+        {
+          "n": 7,
+          "title": "Complejidad algorítmica (Big-O) en la práctica",
+          "concepts": [
+            "Big-O como cota superior, descartar constantes",
+            "derivación por sentido común (loops, binary chop, divide-and-conquer)",
+            "validar estimaciones empíricamente",
+            "cuándo O(n^2) gana a O(n log n) para n chico",
+            "evitar optimización prematura, confirmar el bottleneck"
+          ],
+          "objective": "Analizar complejidad y validarla empíricamente, sabiendo cuándo los factores constantes importan más que el asintótico.",
+          "sources": [
+            {
+              "book": "The Pragmatic Programmer",
+              "chapters": [
+                "32. Algorithm Speed"
+              ]
+            }
+          ],
+          "interview_type": "coding",
+          "difficulty": "foundational"
+        },
+        {
+          "n": 8,
+          "title": "Code smells, comentarios y formato como comunicación",
+          "concepts": [
+            "catálogo de smells G1-G36, F1-F4, C1-C5",
+            "taxonomía de comentarios buenos vs malos, comentarios mienten/rot",
+            "Newspaper Metaphor, distancia vertical, afinidad conceptual",
+            "programación por coincidencia vs deliberada"
+          ],
+          "objective": "Aplicar un rubric de code review reconociendo smells y evitando comentarios/formato que degradan la comunicación.",
+          "sources": [
+            {
+              "book": "Clean Code",
+              "chapters": [
+                "Chapter 4: Comments",
+                "Chapter 5: Formatting",
+                "Chapter 17: Smells and Heuristics"
+              ]
+            },
+            {
+              "book": "The Pragmatic Programmer",
+              "chapters": [
+                "31. Programming by Coincidence"
+              ]
+            }
+          ],
+          "interview_type": "coding",
+          "difficulty": "senior",
+          "prereqs": [
+            1,
+            2,
+            3
+          ]
+        },
+        {
+          "n": 9,
+          "title": "Diseño emergente y las 4 reglas de diseño simple",
+          "concepts": [
+            "4 reglas de Kent Beck en orden de prioridad: corre todos los tests → no duplicación → expresa la intención → mínimas clases/métodos",
+            "'testable' fuerza bajo acoplamiento y alta cohesión (SRP/DIP emergen)",
+            "refactor para eliminar duplicación una vez que pasa verde",
+            "expresividad: nombres, funciones pequeñas, patrones estándar reconocibles",
+            "no sobre-ingeniería: minimizar clases/métodos sin dogmatismo",
+            "el buen diseño EMERGE iterativamente, no se especifica todo por adelantado"
+          ],
+          "objective": "Aplicar las 4 reglas de diseño simple en orden de prioridad para dejar que el diseño emerja del refactor guiado por tests, en vez de sobre-diseñar por adelantado.",
+          "sources": [
+            {
+              "book": "Clean Code",
+              "chapters": [
+                "Chapter 12: Emergence"
+              ]
+            }
+          ],
+          "interview_type": "coding",
+          "difficulty": "senior",
+          "prereqs": [
+            3,
+            8
+          ]
+        },
+        {
+          "n": 10,
+          "title": "Refactoring como proceso disciplinado respaldado por tests",
+          "concepts": [
+            "refactoring = transformaciones pequeñas, reversibles, verificadas por tests en cada paso",
+            "successive refinement (ejemplo Args parser): incrementar sin romper",
+            "refactor early/refactor often, rule of three, no big-bang rewrite",
+            "el bucle red-green-refactor como motor de calidad",
+            "cuándo refactorizar (ante un smell, antes de agregar feature) y cuándo NO",
+            "cirugía (cambios atómicos) vs carnicería (reescritura riesgosa)"
+          ],
+          "objective": "Transformar código con smells en código limpio mediante pasos atómicos respaldados por tests (successive refinement), no reescrituras masivas — el clásico 'arreglá este código sin romperlo'.",
+          "sources": [
+            {
+              "book": "Clean Code",
+              "chapters": [
+                "Chapter 14: Successive Refinement"
+              ]
+            },
+            {
+              "book": "The Pragmatic Programmer",
+              "chapters": [
+                "40. Refactoring"
+              ]
+            }
+          ],
+          "interview_type": "coding",
+          "difficulty": "senior",
+          "prereqs": [
+            8,
+            9
+          ]
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "name": "SOLID, componentes y modularidad",
+      "title": "SOLID, componentes y modularidad",
+      "goal": "Escalar del código a la estructura: principios SOLID como decisiones de dirección de dependencias, y métricas de cohesión/acoplamiento (connascence) a nivel de componente que sostienen todo el resto del curriculum.",
+      "lessons": [
+        {
+          "n": 11,
+          "title": "Paradigmas como restricciones arquitectónicas",
+          "concepts": [
+            "structured = disciplina sobre goto, provability vs testing",
+            "OO = disciplina sobre transferencia indirecta de control (polimorfismo)",
+            "FP = disciplina sobre la asignación (inmutabilidad)",
+            "cada paradigma quita capacidad, ninguno agrega",
+            "OO real = invertir dependencias de código vía polimorfismo → plugin architecture"
+          ],
+          "objective": "Entender por qué existen structured/OO/FP como restricciones que habilitan arquitectura, no como sintaxis.",
+          "sources": [
+            {
+              "book": "Clean Architecture",
+              "chapters": [
+                "Chapter 3 Paradigm Overview",
+                "Chapter 4 Structured Programming",
+                "Chapter 5 Object-Oriented Programming",
+                "Chapter 6 Functional Programming"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "senior",
+          "prereqs": [
+            5
+          ]
+        },
+        {
+          "n": 12,
+          "title": "SRP: Single Responsibility Principle",
+          "concepts": [
+            "'un módulo responde a un solo actor', no 'hace una cosa'",
+            "duplicación accidental y conflictos de merge entre actores",
+            "separar datos de comportamiento, Facade",
+            "cohesión = fuerza que liga código a un actor"
+          ],
+          "objective": "Aplicar SRP como separación por actor/razón-de-cambio, no como clases de una sola función.",
+          "sources": [
+            {
+              "book": "Clean Architecture",
+              "chapters": [
+                "Chapter 7 SRP: The Single Responsibility Principle"
+              ]
+            },
+            {
+              "book": "Clean Code",
+              "chapters": [
+                "Chapter 10: Classes"
+              ]
+            }
+          ],
+          "interview_type": "coding",
+          "difficulty": "senior",
+          "prereqs": [
+            11
+          ]
+        },
+        {
+          "n": 13,
+          "title": "OCP: Open-Closed Principle",
+          "concepts": [
+            "abierto a extensión, cerrado a modificación",
+            "jerarquía de protección de políticas de alto nivel",
+            "control de dirección vía interfaces, ocultamiento de información",
+            "OCP vía polimorfismo/subclasificación (ejemplo Sql)"
+          ],
+          "objective": "Proteger la política de alto nivel dirigiendo dependencias con interfaces para extender sin modificar.",
+          "sources": [
+            {
+              "book": "Clean Architecture",
+              "chapters": [
+                "Chapter 8 OCP: The Open-Closed Principle"
+              ]
+            },
+            {
+              "book": "Clean Code",
+              "chapters": [
+                "Chapter 10: Classes"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "senior",
+          "prereqs": [
+            12
+          ]
+        },
+        {
+          "n": 14,
+          "title": "LSP: Liskov Substitution Principle",
+          "concepts": [
+            "definición formal de sustituibilidad",
+            "Square/Rectangle",
+            "LSP generalizado a interfaces/REST (ejemplo taxi-dispatch)",
+            "violaciones → condicionales/mecanismos que contaminan la arquitectura"
+          ],
+          "objective": "Reconocer violaciones de sustituibilidad a nivel de clase y de contrato de servicio, y su costo arquitectónico.",
+          "sources": [
+            {
+              "book": "Clean Architecture",
+              "chapters": [
+                "Chapter 9 LSP: The Liskov Substitution Principle"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "senior",
+          "prereqs": [
+            13
+          ]
+        },
+        {
+          "n": 15,
+          "title": "ISP: Interface Segregation Principle",
+          "concepts": [
+            "interfaces gordas fuerzan dependencias no usadas",
+            "segregar operaciones por cliente",
+            "dependencia estática (recompilación) vs dinámica",
+            "versión arquitectónica: no depender de features transitivas no usadas"
+          ],
+          "objective": "Segregar interfaces por cliente para eliminar dependencias y redeploys innecesarios.",
+          "sources": [
+            {
+              "book": "Clean Architecture",
+              "chapters": [
+                "Chapter 10 ISP: The Interface Segregation Principle"
+              ]
+            }
+          ],
+          "interview_type": "coding",
+          "difficulty": "senior",
+          "prereqs": [
+            13
+          ]
+        },
+        {
+          "n": 16,
+          "title": "DIP e inyección de dependencias",
+          "concepts": [
+            "depender de abstracciones, no de concreciones volátiles",
+            "Abstract Factory, componentes concretos (Main) aislados",
+            "DI/IoC vía constructor/setter, confinar el framework DI a Main",
+            "frontera arquitectónica: abstracto (reglas) vs concreto (detalles)"
+          ],
+          "objective": "Invertir dependencias hacia abstracciones estables y ubicar la construcción en la composition root.",
+          "sources": [
+            {
+              "book": "Clean Architecture",
+              "chapters": [
+                "Chapter 11 DIP: The Dependency Inversion Principle"
+              ]
+            },
+            {
+              "book": "Clean Code",
+              "chapters": [
+                "Chapter 11: Systems"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "senior",
+          "prereqs": [
+            13,
+            14,
+            15
+          ]
+        },
+        {
+          "n": 17,
+          "title": "Cohesión, acoplamiento y connascence",
+          "concepts": [
+            "vocabulario preciso para lo que L4 describe informalmente (cross-ref a Ortogonalidad/Demeter)",
+            "LCOM, afferent/efferent coupling",
+            "abstractness & instability, distance from main sequence",
+            "connascence estática/dinámica (name, type, meaning, position, algorithm, execution, timing, values, identity)",
+            "propiedades: strength, locality, degree; Rule of Degree/Locality"
+          ],
+          "objective": "Usar vocabulario preciso (connascence, métricas) para evaluar calidad de acoplamiento más allá de 'esto está acoplado', nombrando desde el principio lo que L4 describía.",
+          "sources": [
+            {
+              "book": "Fundamentals of Software Architecture",
+              "chapters": [
+                "3. Modularity"
+              ]
+            }
+          ],
+          "interview_type": "coding",
+          "difficulty": "senior",
+          "prereqs": [
+            4,
+            12
+          ]
+        },
+        {
+          "n": 18,
+          "title": "Principios de componentes: cohesión y acoplamiento",
+          "concepts": [
+            "REP/CCP/CRP y su triángulo de tensión (develop-ability vs reusability)",
+            "ADP (grafo DAG, romper ciclos vía DIP/nuevo componente)",
+            "SDP + instability I = Ce/(Ca+Ce), SAP + abstractness A",
+            "Main Sequence, Zone of Pain/Uselessness, distancia D como métrica de drift"
+          ],
+          "objective": "Decidir el tamaño de módulo/paquete y medir la salud del grafo de dependencias con métricas cuantificables.",
+          "sources": [
+            {
+              "book": "Clean Architecture",
+              "chapters": [
+                "Chapter 13 Component Cohesion",
+                "Chapter 14 Component Coupling"
+              ]
+            },
+            {
+              "book": "Fundamentals of Software Architecture",
+              "chapters": [
+                "3. Modularity"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "staff",
+          "prereqs": [
+            16,
+            17
+          ]
+        },
+        {
+          "n": 19,
+          "title": "Component-based thinking y la Main Component",
+          "concepts": [
+            "arquitectura lógica vs física",
+            "Workflow vs Actor/Action approach, Entity Trap antipattern",
+            "identificación iterativa de componentes",
+            "Main como el detalle más sucio, plugin de la aplicación",
+            "separar construcción de uso (factories/DI)"
+          ],
+          "objective": "Identificar componentes lógicos por responsabilidad y ubicar el wiring en un Main aislado.",
+          "sources": [
+            {
+              "book": "Fundamentals of Software Architecture",
+              "chapters": [
+                "8. Component-Based Thinking"
+              ]
+            },
+            {
+              "book": "Clean Architecture",
+              "chapters": [
+                "Chapter 26 The Main Component"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "senior",
+          "prereqs": [
+            18
+          ]
+        },
+        {
+          "n": 20,
+          "title": "Organización de paquetes y enforcement de límites",
+          "concepts": [
+            "package by layer vs feature vs ports&adapters vs component",
+            "relaxed layered antipattern",
+            "organización ≠ encapsulación: sin visibilidad restringida es solo documentación",
+            "module systems, source trees, Périphérique antipattern"
+          ],
+          "objective": "Estructurar paquetes de forma que los modificadores de visibilidad hagan cumplir la intención arquitectónica.",
+          "sources": [
+            {
+              "book": "Clean Architecture",
+              "chapters": [
+                "Chapter 34 The Missing Chapter"
+              ]
+            }
+          ],
+          "interview_type": "coding",
+          "difficulty": "staff",
+          "prereqs": [
+            19
+          ]
+        }
+      ]
+    },
+    {
+      "n": 3,
+      "name": "Modelado de dominio y DDD",
+      "title": "Modelado de dominio y DDD",
+      "goal": "Traducir el negocio a modelos: clasificar subdominios, alinear lenguaje y límites (bounded contexts), y elegir patrones tácticos (transaction script → domain model → event sourcing) según complejidad.",
+      "lessons": [
+        {
+          "n": 21,
+          "title": "Business domains y subdomains (core/generic/supporting)",
+          "concepts": [
+            "domain vs subdomain",
+            "core = ventaja competitiva (build in-house); generic = comprar; supporting = CRUD simple",
+            "volatilidad por tipo, matriz complejidad×diferenciación",
+            "heurística 'pagarían por esto?' / 'más barato comprar?'",
+            "distilar subdominios en use cases coherentes"
+          ],
+          "objective": "Clasificar los subdominios del negocio para justificar dónde invertir complejidad vs comprar vs recortar.",
+          "sources": [
+            {
+              "book": "Learning Domain-Driven Design",
+              "chapters": [
+                "1. Analyzing Business Domains"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "senior"
+        },
+        {
+          "n": 22,
+          "title": "Ubiquitous language y descubrimiento de conocimiento",
+          "concepts": [
+            "lenguaje único negocio-ingeniería, sin jerga técnica",
+            "desambiguar sinónimos/homónimos",
+            "el lenguaje vive en código, tests, docs",
+            "domain experts, telephone game / distorsión",
+            "modelos como abstracciones con propósito ('all models are wrong')"
+          ],
+          "objective": "Construir y evolucionar un lenguaje ubicuo consistente que aparezca en el código, resolviendo conflictos de términos.",
+          "sources": [
+            {
+              "book": "Learning Domain-Driven Design",
+              "chapters": [
+                "2. Discovering Domain Knowledge"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "foundational",
+          "prereqs": [
+            21
+          ]
+        },
+        {
+          "n": 23,
+          "title": "Bounded contexts y context mapping",
+          "concepts": [
+            "bounded context = frontera de consistencia de un modelo/lenguaje",
+            "mismo término, distinto significado por contexto",
+            "subdomains (descubiertos) vs bounded contexts (diseñados)",
+            "tamaño guiado por el negocio, no por 'chico'",
+            "context map como artefacto vivo, revela problemas organizacionales"
+          ],
+          "objective": "Justificar límites de servicio por consistencia de modelo y mapear las relaciones entre contextos.",
+          "sources": [
+            {
+              "book": "Learning Domain-Driven Design",
+              "chapters": [
+                "3. Managing Domain Complexity",
+                "4. Integrating Bounded Contexts"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "senior",
+          "prereqs": [
+            21,
+            22
+          ]
+        },
+        {
+          "n": 24,
+          "title": "Patrones de integración de contextos",
+          "concepts": [
+            "partnership, shared kernel",
+            "conformist, anticorruption layer (ACL), open-host service + published language",
+            "separate ways (duplicación deliberada, nunca para core)",
+            "evolución por cambios organizacionales (Conway)"
+          ],
+          "objective": "Seleccionar el patrón de integración (ACL/OHS/shared kernel/etc.) según confianza del equipo y divergencia de modelos.",
+          "sources": [
+            {
+              "book": "Learning Domain-Driven Design",
+              "chapters": [
+                "4. Integrating Bounded Contexts",
+                "9. Communication Patterns",
+                "14. Microservices"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "senior",
+          "prereqs": [
+            23
+          ]
+        },
+        {
+          "n": 25,
+          "title": "Transaction script, active record y seguridad transaccional",
+          "concepts": [
+            "transaction script: procedimiento por operación, garantía atómica",
+            "bugs típicos: dual-write sin outbox, contadores implícitos",
+            "idempotencia (pasar valor esperado) y optimistic concurrency (version/WHERE)",
+            "active record / anemic model como herramienta válida para lógica simple",
+            "(la idempotencia se consolida como técnica de primer orden en L64)"
+          ],
+          "objective": "Implementar lógica simple con garantías transaccionales, idempotencia y concurrencia optimista.",
+          "sources": [
+            {
+              "book": "Learning Domain-Driven Design",
+              "chapters": [
+                "5. Implementing Simple Business Logic",
+                "10. Design Heuristics"
+              ]
+            },
+            {
+              "book": "Clean Code",
+              "chapters": [
+                "Chapter 6: Objects and Data Structures"
+              ]
+            }
+          ],
+          "interview_type": "coding",
+          "difficulty": "senior",
+          "prereqs": [
+            5,
+            23
+          ]
+        },
+        {
+          "n": 26,
+          "title": "Domain model: value objects, entities y aggregates",
+          "concepts": [
+            "value object: igualdad por valor, inmutable, arregla primitive obsession",
+            "entity: identidad por ID, mutable",
+            "aggregate = frontera de consistencia, una instancia por transacción, aggregate root",
+            "referenciar otros aggregates por ID; tan chico como sea posible"
+          ],
+          "objective": "Modelar lógica compleja con value objects/entities/aggregates respetando la regla de un aggregate por transacción.",
+          "sources": [
+            {
+              "book": "Learning Domain-Driven Design",
+              "chapters": [
+                "6. Tackling Complex Business Logic",
+                "11. Evolving Design Decisions"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "senior",
+          "prereqs": [
+            25
+          ]
+        },
+        {
+          "n": 27,
+          "title": "Domain events y domain services",
+          "concepts": [
+            "domain event: algo que ya pasó, nombre en pasado",
+            "publicado por el aggregate como parte de su interfaz",
+            "domain service: lógica stateless cross-aggregate (sin loophole de multi-write)",
+            "base para sagas, CQRS, EDA"
+          ],
+          "objective": "Emitir domain events desde aggregates y ubicar lógica cross-aggregate en domain services sin romper la regla transaccional.",
+          "sources": [
+            {
+              "book": "Learning Domain-Driven Design",
+              "chapters": [
+                "6. Tackling Complex Business Logic",
+                "9. Communication Patterns"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "senior",
+          "prereqs": [
+            26
+          ]
+        },
+        {
+          "n": 28,
+          "title": "Event sourcing y modelado del tiempo",
+          "concepts": [
+            "persistir eventos append-only como source of truth, estado = proyección",
+            "event store con optimistic append (expectedVersion)",
+            "múltiples proyecciones, relación (casi obligatoria) con CQRS",
+            "snapshot pattern, GDPR/crypto-shredding, migración legacy",
+            "inmutabilidad y transacciones como base (Clean Arch)"
+          ],
+          "objective": "Justificar los trade-offs de event sourcing (auditoría/replay vs performance/complejidad) y su relación con CQRS.",
+          "sources": [
+            {
+              "book": "Learning Domain-Driven Design",
+              "chapters": [
+                "7. Modeling the Dimension of Time",
+                "8. Architectural Patterns"
+              ]
+            },
+            {
+              "book": "Clean Architecture",
+              "chapters": [
+                "Chapter 6 Functional Programming"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "staff",
+          "prereqs": [
+            26,
+            27
+          ]
+        },
+        {
+          "n": 29,
+          "title": "Business rules: entities vs use cases (anillos de Clean Architecture)",
+          "concepts": [
+            "Critical Business Rules + Data → Entities (puras)",
+            "use cases = reglas de aplicación, agnósticas del delivery",
+            "request/response models como structs planos, no Entities",
+            "screaming architecture: la estructura grita el dominio, no el framework"
+          ],
+          "objective": "Separar reglas de empresa (entities) de reglas de aplicación (use cases) y del mecanismo de entrega.",
+          "sources": [
+            {
+              "book": "Clean Architecture",
+              "chapters": [
+                "Chapter 20 Business Rules",
+                "Chapter 21 Screaming Architecture"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "senior",
+          "prereqs": [
+            26
+          ]
+        }
+      ]
+    },
+    {
+      "n": 4,
+      "name": "Estilos y patrones de arquitectura",
+      "title": "Estilos y patrones de arquitectura",
+      "goal": "Construir el catálogo de estilos arquitectónicos y las herramientas para gobernarlos (characteristics, fitness functions, quantum), culminando en el meta-algoritmo para elegir un estilo.",
+      "lessons": [
+        {
+          "n": 30,
+          "title": "Architectural thinking y architectural characteristics (-ilities)",
+          "concepts": [
+            "architecture vs design (strategic/tactical, esfuerzo de cambio, trade-offs)",
+            "operational/structural/cross-cutting/cloud, implícitas vs explícitas",
+            "traducir lenguaje de negocio a -ilities, características compuestas",
+            "least worst architecture, mantener la lista corta (Vasa)",
+            "identificar top-3 de 7 (worksheet, architecture katas)"
+          ],
+          "objective": "Extraer y priorizar 3 características arquitectónicas driver desde requerimientos de negocio.",
+          "sources": [
+            {
+              "book": "Fundamentals of Software Architecture",
+              "chapters": [
+                "2. Architectural Thinking",
+                "4. Architectural Characteristics Defined",
+                "5. Identifying Architectural Characteristics"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "senior",
+          "prereqs": [
+            21
+          ]
+        },
+        {
+          "n": 31,
+          "title": "Fitness functions y governance",
+          "concepts": [
+            "cyclomatic complexity, performance/K-weight budgets",
+            "atomic vs holistic, continuous/on-demand/manual",
+            "ArchUnit/NetArchTest/JDepend, cyclic dependency checks",
+            "Netflix Simian Army, governance enterprise (Equifax)"
+          ],
+          "objective": "Verificar continuamente el cumplimiento arquitectónico de forma automatizada, no solo la corrección funcional.",
+          "sources": [
+            {
+              "book": "Fundamentals of Software Architecture",
+              "chapters": [
+                "6. Measuring and Governing Architecture Characteristics"
+              ]
+            },
+            {
+              "book": "Software Architecture: The Hard Parts",
+              "chapters": [
+                "1. What Happens When There Are No Best Practices?",
+                "5. Component-Based Decomposition Patterns"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "senior",
+          "prereqs": [
+            30,
+            18
+          ]
+        },
+        {
+          "n": 32,
+          "title": "Architecture quantum y scope de acoplamiento",
+          "concepts": [
+            "quantum: deployable independiente, alta cohesión funcional, acoplamiento estático/dinámico",
+            "static coupling (wiring: DB, broker, frameworks) vs dynamic (runtime sync/async)",
+            "shared DB colapsa múltiples servicios en un quantum",
+            "quantum como formalización del bounded context",
+            "conteo de quanta por estilo"
+          ],
+          "objective": "Razonar cuántas unidades independientemente desplegables/escalables tiene realmente un sistema.",
+          "sources": [
+            {
+              "book": "Fundamentals of Software Architecture",
+              "chapters": [
+                "7. The Scope of Architectural Characteristics"
+              ]
+            },
+            {
+              "book": "Software Architecture: The Hard Parts",
+              "chapters": [
+                "2. Discerning Coupling in Software Architecture"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "staff",
+          "prereqs": [
+            30,
+            23
+          ]
+        },
+        {
+          "n": 33,
+          "title": "Layered (n-tier) y modular monolith",
+          "concepts": [
+            "closed/open layers, layers of isolation, Architecture Sinkhole",
+            "technical vs domain partitioning, Conway/Inverse Conway",
+            "modular monolith (JAR/DLL por módulo), peer-to-peer vs mediator",
+            "modular monolith como default pragmático y stepping stone"
+          ],
+          "objective": "Criticar el monolito por capas y defender el modular monolith como punto de partida alineado a DDD.",
+          "sources": [
+            {
+              "book": "Fundamentals of Software Architecture",
+              "chapters": [
+                "9. Foundations",
+                "10. Layered Architecture Style",
+                "11. The Modular Monolith Architecture Style"
+              ]
+            },
+            {
+              "book": "Learning Domain-Driven Design",
+              "chapters": [
+                "8. Architectural Patterns"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "senior",
+          "prereqs": [
+            32
+          ]
+        },
+        {
+          "n": 34,
+          "title": "Clean / Hexagonal / Ports-and-Adapters",
+          "concepts": [
+            "hexagonal, onion, clean como misma estructura vía DIP",
+            "círculos concéntricos y Dependency Rule (dependencias hacia adentro)",
+            "ports (interfaces) + adapters, resolver flujo-vs-dependencia con DIP",
+            "Humble Object (presenters, gateways, ORM como detalle)",
+            "capas (lógico) vs tiers (físico)"
+          ],
+          "objective": "Explicar la arquitectura limpia/hexagonal con precisión (4 anillos, Dependency Rule) y hacer testeable la lógica de negocio.",
+          "sources": [
+            {
+              "book": "Clean Architecture",
+              "chapters": [
+                "Chapter 22 The Clean Architecture",
+                "Chapter 23 Presenters and Humble Objects"
+              ]
+            },
+            {
+              "book": "Learning Domain-Driven Design",
+              "chapters": [
+                "8. Architectural Patterns"
+              ]
+            },
+            {
+              "book": "Fundamentals of Software Architecture",
+              "chapters": [
+                "20. Architectural Patterns"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "senior",
+          "prereqs": [
+            16,
+            29
+          ]
+        },
+        {
+          "n": 35,
+          "title": "Pipeline, microkernel y space-based",
+          "concepts": [
+            "pipeline: producer/transformer/tester/consumer, ETL",
+            "microkernel: core + plugins, registry, casos IDE/reglas por jurisdicción",
+            "space-based: tuple space/in-memory data grid, data pumps, replicación",
+            "fórmula de data collision, casos ticketing/auctions/flash-sale"
+          ],
+          "objective": "Aplicar estilos especializados: pipeline para ETL, microkernel para customización, space-based para picos extremos.",
+          "sources": [
+            {
+              "book": "Fundamentals of Software Architecture",
+              "chapters": [
+                "12. Pipeline Architecture Style",
+                "13. Microkernel Architecture Style",
+                "16. Space-Based Architecture Style"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "staff",
+          "prereqs": [
+            33
+          ]
+        },
+        {
+          "n": 36,
+          "title": "Service-based architecture y lecciones de SOA",
+          "concepts": [
+            "servicios de dominio coarse-grained, DB monolítica vs federada",
+            "ACID dentro del servicio vs BASE entre microservicios",
+            "shared entity library antipattern, ~12 servicios máx",
+            "SOA orquestada: ESB, desastre de acoplamiento por reuse, Accidental SOA"
+          ],
+          "objective": "Defender el punto medio service-based ('no todo es microservicios') y explicar por qué 'maximizar reuse' fue una trampa.",
+          "sources": [
+            {
+              "book": "Fundamentals of Software Architecture",
+              "chapters": [
+                "14. Service-Based Architecture Style",
+                "17. Orchestration-Driven Service-Oriented Architecture"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "senior",
+          "prereqs": [
+            33
+          ]
+        },
+        {
+          "n": 37,
+          "title": "Microservices: granularidad y boundaries",
+          "concepts": [
+            "share nothing, duplicación sobre acoplamiento",
+            "bounded context deriva el límite; Grains of Sand / Entity-per-service",
+            "servicio definido por interfaz pública ('micro interface', deep vs shallow modules)",
+            "local vs global complexity, curva granularidad/costo-de-cambio",
+            "Database-per-Service, Kitty Problem"
+          ],
+          "objective": "Dimensionar servicios usando profundidad de interfaz y complejidad local/global, criticando la sobre-descomposición.",
+          "sources": [
+            {
+              "book": "Fundamentals of Software Architecture",
+              "chapters": [
+                "18. Microservices Architecture"
+              ]
+            },
+            {
+              "book": "Software Architecture: The Hard Parts",
+              "chapters": [
+                "7. Service Granularity"
+              ]
+            },
+            {
+              "book": "Learning Domain-Driven Design",
+              "chapters": [
+                "14. Microservices"
+              ]
+            },
+            {
+              "book": "Clean Architecture",
+              "chapters": [
+                "Chapter 27 Services: Great and Small"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "staff",
+          "prereqs": [
+            32,
+            36
+          ]
+        },
+        {
+          "n": 38,
+          "title": "Microservices infra: API gateway, sidecar y service mesh",
+          "concepts": [
+            "API gateway (routing + cross-cutting, sin lógica de negocio)",
+            "sidecar para concerns operacionales, service mesh (Istio)",
+            "service discovery para elasticidad (modelo de naming completo en L56)",
+            "orthogonal coupling: separar dominio vs operacional",
+            "monolithic vs micro-frontends"
+          ],
+          "objective": "Separar acoplamiento de dominio y operacional con sidecar/service mesh y ubicar correctamente el gateway.",
+          "sources": [
+            {
+              "book": "Fundamentals of Software Architecture",
+              "chapters": [
+                "18. Microservices Architecture"
+              ]
+            },
+            {
+              "book": "Software Architecture: The Hard Parts",
+              "chapters": [
+                "8. Reuse Patterns"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "senior",
+          "prereqs": [
+            37
+          ]
+        },
+        {
+          "n": 39,
+          "title": "CQRS",
+          "concepts": [
+            "modelo de comando fuertemente consistente vs read models (proyecciones)",
+            "proyección síncrona (catch-up + checkpoint) vs asíncrona (bus)",
+            "comandos pueden devolver datos (del modelo de comando)",
+            "polyglot persistence por read model",
+            "no viola bounded context: distintas proyecciones de un mismo modelo"
+          ],
+          "objective": "Aplicar CQRS separando escritura/lectura y evaluar los trade-offs de proyección síncrona vs asíncrona.",
+          "sources": [
+            {
+              "book": "Learning Domain-Driven Design",
+              "chapters": [
+                "8. Architectural Patterns",
+                "16. Data Mesh"
+              ]
+            },
+            {
+              "book": "Fundamentals of Software Architecture",
+              "chapters": [
+                "20. Architectural Patterns"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "senior",
+          "prereqs": [
+            28,
+            34
+          ]
+        },
+        {
+          "n": 40,
+          "title": "Framework, DB y Web como detalle; screaming architecture",
+          "concepts": [
+            "data model (significativo) vs database (detalle intercambiable)",
+            "GUI/web como IO device, endless pendulum",
+            "frameworks: relación asimétrica, no derivar entities del framework",
+            "policy vs details, deferir decisiones, plugin architecture (FitNesse)"
+          ],
+          "objective": "Tratar DB, web y frameworks como detalles detrás de límites para preservar y testear la política de negocio.",
+          "sources": [
+            {
+              "book": "Clean Architecture",
+              "chapters": [
+                "Chapter 30 The Database Is a Detail",
+                "Chapter 31 The Web Is a Detail",
+                "Chapter 32 Frameworks Are Details",
+                "Chapter 21 Screaming Architecture"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "senior",
+          "prereqs": [
+            34
+          ]
+        },
+        {
+          "n": 41,
+          "title": "Elegir un estilo de arquitectura",
+          "concepts": [
+            "proceso: dominio, características, data architecture, destino físico/cloud, isomorphism",
+            "árbol single vs multiple quanta",
+            "preferir síncrono por default, async cuando sea necesario",
+            "casos: monolith vs distributed (Silicon Sandwiches, Going Going Gone)"
+          ],
+          "objective": "Recorrer estructuradamente el meta-algoritmo de selección de estilo demostrando pensamiento senior/staff.",
+          "sources": [
+            {
+              "book": "Fundamentals of Software Architecture",
+              "chapters": [
+                "19. Choosing the Appropriate Architecture Style"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "staff",
+          "prereqs": [
+            33,
+            35,
+            36,
+            37,
+            39
+          ]
+        }
+      ]
+    },
+    {
+      "n": 5,
+      "name": "Datos y almacenamiento",
+      "title": "Datos y almacenamiento",
+      "goal": "Entender cómo los datos se modelan, almacenan y descomponen: modelos de datos, motores de storage (LSM/B-tree), selección de base de datos, analítica (OLAP/mesh), evolución de esquemas y ownership distribuido.",
+      "lessons": [
+        {
+          "n": 42,
+          "title": "Modelos de datos: relacional, documento y grafo",
+          "concepts": [
+            "impedance mismatch, one-to-many/many-to-many, normalización",
+            "schema-on-read vs schema-on-write, document locality vs joins",
+            "property graph, triple-stores/RDF, Cypher/SPARQL/Datalog",
+            "query declarativo vs imperativo, polyglot persistence"
+          ],
+          "objective": "Elegir el modelo de datos correcto y explicar por qué los lenguajes declarativos evolucionan y paralelizan mejor.",
+          "sources": [
+            {
+              "book": "Designing Data-Intensive Applications",
+              "chapters": [
+                "2. Data Models and Query Languages"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "foundational",
+          "prereqs": [
+            5
+          ]
+        },
+        {
+          "n": 43,
+          "title": "Motores de almacenamiento: LSM-trees, B-trees e índices",
+          "concepts": [
+            "hash index + log (Bitcask), compaction, tombstones",
+            "SSTables + LSM: memtable/WAL, size-tiered vs leveled, Bloom filters, write amplification",
+            "B-trees: páginas, WAL, copy-on-write, latches",
+            "índices secundarios/clustered/covering, compuestos, spatial, full-text",
+            "LSM vs B-tree trade-offs"
+          ],
+          "objective": "Explicar cómo almacenan datos RocksDB/Cassandra vs bases relacionales y elegir índices para acelerar queries.",
+          "sources": [
+            {
+              "book": "Designing Data-Intensive Applications",
+              "chapters": [
+                "3. Storage and Retrieval"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "senior",
+          "prereqs": [
+            42
+          ]
+        },
+        {
+          "n": 44,
+          "title": "Selección de base de datos y polyglot persistence",
+          "concepts": [
+            "ejes: learning curve, modeling, escalabilidad, availability/partition, consistency, read/write priority",
+            "relational/KV/document/column-family/graph/NewSQL/cloud-native/time-series",
+            "aggregate orientation, sharding vs partitioning",
+            "tunable consistency / quorum, trade-offs vía CAP"
+          ],
+          "objective": "Aplicar un rubric estructurado de estrellas para seleccionar la base de datos correcta por caso de uso.",
+          "sources": [
+            {
+              "book": "Software Architecture: The Hard Parts",
+              "chapters": [
+                "6. Pulling Apart Operational Data"
+              ]
+            },
+            {
+              "book": "Designing Data-Intensive Applications",
+              "chapters": [
+                "2. Data Models and Query Languages"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "senior",
+          "prereqs": [
+            42,
+            43
+          ]
+        },
+        {
+          "n": 45,
+          "title": "OLTP vs OLAP, column storage y warehouse/lake/mesh",
+          "concepts": [
+            "OLTP vs analytic, ETL, star/snowflake schema",
+            "column-oriented, bitmap/RLE, vectorized processing, materialized views/cubes",
+            "data warehouse vs data lake (data swamp) vs data mesh (4 principios, DPQ)",
+            "operacional vs analítico, fact/dimension tables"
+          ],
+          "objective": "Diseñar plataformas analíticas eligiendo entre warehouse/lake/mesh y entender storage columnar.",
+          "sources": [
+            {
+              "book": "Designing Data-Intensive Applications",
+              "chapters": [
+                "3. Storage and Retrieval"
+              ]
+            },
+            {
+              "book": "Software Architecture: The Hard Parts",
+              "chapters": [
+                "14. Managing Analytical Data"
+              ]
+            },
+            {
+              "book": "Learning Domain-Driven Design",
+              "chapters": [
+                "16. Data Mesh"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "staff",
+          "prereqs": [
+            44
+          ]
+        },
+        {
+          "n": 46,
+          "title": "Encoding y evolución de esquemas",
+          "concepts": [
+            "pitfalls JSON/XML",
+            "Thrift/Protobuf field tags, Avro writer/reader schema, schema resolution",
+            "backward/forward compatibility, rolling upgrades bidireccionales",
+            "data outlives code"
+          ],
+          "objective": "Diseñar esquemas que evolucionen sin downtime garantizando compatibilidad hacia atrás y adelante.",
+          "sources": [
+            {
+              "book": "Designing Data-Intensive Applications",
+              "chapters": [
+                "4. Encoding and Evolution"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "senior",
+          "prereqs": [
+            42
+          ]
+        },
+        {
+          "n": 47,
+          "title": "Data ownership y descomposición de datos",
+          "concepts": [
+            "disintegradores (change control, quotas, escalabilidad, fault tolerance, quantum, DB type) vs integradores (FKs, transacciones ACID)",
+            "proceso de 5 pasos de descomposición de BD, data domain vs schema",
+            "ownership: single/common (owner service)/joint (table split, delegate, consolidation)",
+            "'el que escribe es dueño de la tabla'"
+          ],
+          "objective": "Decidir si dividir o mantener datos juntos y asignar ownership cuando varios servicios escriben la misma tabla.",
+          "sources": [
+            {
+              "book": "Software Architecture: The Hard Parts",
+              "chapters": [
+                "6. Pulling Apart Operational Data",
+                "9. Data Ownership and Distributed Transactions"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "staff",
+          "prereqs": [
+            44,
+            37
+          ]
+        },
+        {
+          "n": 48,
+          "title": "Patrones de acceso a datos distribuidos",
+          "concepts": [
+            "interservice communication (latencia, coupling)",
+            "column schema replication (sync + governance)",
+            "replicated caching (single/distributed, volumen/update-rate/startup)",
+            "data domain (shared schema)",
+            "tabla comparativa de trade-offs"
+          ],
+          "objective": "Resolver 'Servicio A necesita datos de Servicio B en cada request' comparando las opciones y sus trade-offs.",
+          "sources": [
+            {
+              "book": "Software Architecture: The Hard Parts",
+              "chapters": [
+                "10. Distributed Data Access"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "staff",
+          "prereqs": [
+            47
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6,
+      "name": "Concurrencia y sistemas distribuidos: fundamentos",
+      "title": "Concurrencia y sistemas distribuidos: fundamentos",
+      "goal": "El núcleo staff-level: modelos de concurrencia (memoria compartida y paso de mensajes), modelo de fallas, redes/relojes no confiables, replicación, sharding, naming/discovery, consistencia, CAP/PACELC, transacciones/aislamiento, orden causal, consenso y locks distribuidos.",
+      "lessons": [
+        {
+          "n": 49,
+          "title": "Reliability, scalability y maintainability",
+          "concepts": [
+            "fault vs failure, tolerancia y redundancia, Chaos Monkey",
+            "load parameters, fan-out, throughput vs latency, percentiles p99/p999",
+            "tail latency amplification, SLA/SLO, scale up vs out, shared-nothing",
+            "operability, complejidad accidental vs esencial, evolvability"
+          ],
+          "objective": "Usar con precisión el vocabulario base de resiliencia y capacidad, especialmente percentiles y tail latency (fundamento que sustenta system design y estimación de capacidad).",
+          "sources": [
+            {
+              "book": "Designing Data-Intensive Applications",
+              "chapters": [
+                "1. Reliable, Scalable, and Maintainable Applications"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "foundational"
+        },
+        {
+          "n": 50,
+          "title": "Concurrencia por memoria compartida: fundamentos y defensa",
+          "concepts": [
+            "concurrencia como desacoplamiento (qué vs cuándo)",
+            "race conditions, mutual exclusion, deadlock/livelock/starvation, bound resources",
+            "productor-consumidor, readers-writers, dining philosophers",
+            "SRP para concurrencia, limitar estado compartido/mutable, secciones críticas chicas",
+            "thread-safe collections, temporal coupling, hungry consumer",
+            "testing de código concurrente (jiggle points)"
+          ],
+          "objective": "Diseñar código concurrente seguro aislando estado mutable y evitando deadlock vía orden consistente de locks.",
+          "sources": [
+            {
+              "book": "Clean Code",
+              "chapters": [
+                "Chapter 13: Concurrency"
+              ]
+            },
+            {
+              "book": "The Pragmatic Programmer",
+              "chapters": [
+                "28. Temporal Coupling"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "staff",
+          "prereqs": [
+            6
+          ]
+        },
+        {
+          "n": 51,
+          "title": "Concurrencia por paso de mensajes: actor model, CSP y dataflow",
+          "concepts": [
+            "'shared state is incorrect state': aislar estado elimina race conditions por diseño",
+            "actor model: estado privado, mailbox, mensajes async, sin locks (Erlang/Akka)",
+            "CSP y procesos, goroutines/channels, blackboards",
+            "message-passing dataflow y frameworks de actores (DDIA Ch4)",
+            "shared-nothing, back-pressure natural de colas",
+            "trade-off locks/memoria compartida vs actores/colas: cuándo cada uno"
+          ],
+          "objective": "Contrastar el modelo de paso de mensajes (actores/CSP) con la memoria compartida, aislando estado en actores para eliminar race conditions por diseño.",
+          "sources": [
+            {
+              "book": "The Pragmatic Programmer",
+              "chapters": [
+                "34. Shared State Is Incorrect State",
+                "35. Actors and Processes",
+                "36. Blackboards"
+              ]
+            },
+            {
+              "book": "Designing Data-Intensive Applications",
+              "chapters": [
+                "4. Encoding and Evolution"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "staff",
+          "prereqs": [
+            50
+          ]
+        },
+        {
+          "n": 52,
+          "title": "Falacias del cómputo distribuido, modelo de fallas, threads y server design",
+          "concepts": [
+            "8 falacias + extendidas (versioning, compensación, observabilidad)",
+            "partial failure, stamp coupling & costo de bandwidth",
+            "fallas: crash/omission/timing/response/Byzantine; fail-stop/silent/safe",
+            "threads user vs kernel, multithreaded client/server, finite-state-machine server",
+            "stateless/soft-state/stateful, iterative vs concurrent server"
+          ],
+          "objective": "Razonar sobre falacias distribuidas y clasificar fallas para diseñar servicios stateless resilientes.",
+          "sources": [
+            {
+              "book": "Fundamentals of Software Architecture",
+              "chapters": [
+                "9. Foundations"
+              ]
+            },
+            {
+              "book": "Designing Data-Intensive Applications",
+              "chapters": [
+                "8. The Trouble with Distributed Systems"
+              ]
+            },
+            {
+              "book": "Distributed Systems: Principles and Paradigms",
+              "chapters": [
+                "Ch3 Processes",
+                "Ch8 Fault Tolerance"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "senior",
+          "prereqs": [
+            49
+          ]
+        },
+        {
+          "n": 53,
+          "title": "Redes y relojes no confiables",
+          "concepts": [
+            "timeouts no distinguen crash de lento, congestión/queueing, TCP vs UDP",
+            "time-of-day vs monotonic clocks, drift, límites de NTP (offset/delay)",
+            "LWW y pérdida de datos por clock skew, TrueTime/Spanner",
+            "process pauses (GC/VM) rompen leases",
+            "GPS/Berkeley/RBS synchronization"
+          ],
+          "objective": "Explicar por qué no se pueden confiar timestamps de wall-clock para ordenar escrituras distribuidas.",
+          "sources": [
+            {
+              "book": "Designing Data-Intensive Applications",
+              "chapters": [
+                "8. The Trouble with Distributed Systems"
+              ]
+            },
+            {
+              "book": "Distributed Systems: Principles and Paradigms",
+              "chapters": [
+                "Ch6 Synchronization"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "senior",
+          "prereqs": [
+            52
+          ]
+        },
+        {
+          "n": 54,
+          "title": "Replicación",
+          "concepts": [
+            "single-leader: sync/semi-sync/async, failover, split brain",
+            "statement/WAL/logical/trigger-based",
+            "anomalías de lag: read-your-writes, monotonic reads, consistent prefix",
+            "multi-leader: multi-DC, conflict resolution (LWW/CRDT/OT), topologías",
+            "leaderless: Dynamo, quorums (w+r>n) y sus límites, sloppy quorum/hinted handoff, version vectors"
+          ],
+          "objective": "Diseñar replicación eligiendo topología y resolución de conflictos, sabiendo por qué w+r>n no garantiza linealizabilidad.",
+          "sources": [
+            {
+              "book": "Designing Data-Intensive Applications",
+              "chapters": [
+                "5. Replication"
+              ]
+            },
+            {
+              "book": "Distributed Systems: Principles and Paradigms",
+              "chapters": [
+                "Ch7 Consistency and Replication"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "senior",
+          "prereqs": [
+            53
+          ]
+        },
+        {
+          "n": 55,
+          "title": "Particionamiento/sharding, DHT y consistent hashing",
+          "concepts": [
+            "key-range vs hash partitioning, hot spots/skew (salting)",
+            "índices secundarios document-partitioned (scatter/gather) vs term-partitioned",
+            "rebalancing: hash mod N pitfall, fixed/dynamic partitions",
+            "request routing/service discovery",
+            "DHT: Chord finger tables O(log N), CAN, proximity routing"
+          ],
+          "objective": "Elegir clave de sharding, particionar índices secundarios y rebalancear sin downtime; conectar con consistent hashing.",
+          "sources": [
+            {
+              "book": "Designing Data-Intensive Applications",
+              "chapters": [
+                "6. Partitioning"
+              ]
+            },
+            {
+              "book": "Distributed Systems: Principles and Paradigms",
+              "chapters": [
+                "Ch2 Architectures",
+                "Ch5 Naming"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "senior",
+          "prereqs": [
+            54
+          ]
+        },
+        {
+          "n": 56,
+          "title": "Naming, resolución y service discovery",
+          "concepts": [
+            "naming plano/estructurado/basado en atributos, entidad vs nombre vs dirección",
+            "name resolution: DNS jerárquico, iterative vs recursive, caching/TTL",
+            "directory services (LDAP), attribute-based lookup",
+            "service discovery como sistema: registry, client-side vs server-side, sidecar",
+            "'cómo encuentra el servicio A al B': DNS vs service registry vs mesh",
+            "consistent hashing/DHT como una técnica dentro del espacio de naming"
+          ],
+          "objective": "Modelar cómo se nombran, resuelven y descubren recursos/servicios en sistemas distribuidos (DNS, directorios, service registry), más allá de consistent hashing.",
+          "sources": [
+            {
+              "book": "Distributed Systems: Principles and Paradigms",
+              "chapters": [
+                "Ch5 Naming"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "senior",
+          "prereqs": [
+            55
+          ]
+        },
+        {
+          "n": 57,
+          "title": "Modelos de consistencia",
+          "concepts": [
+            "data-centric: continuous (conits), sequential, causal, entry consistency",
+            "client-centric: eventual, monotonic reads/writes, read-your-writes, writes-follow-reads",
+            "coherence vs consistency",
+            "eventual consistency y su vaguedad"
+          ],
+          "objective": "Nombrar con precisión qué garantía de consistencia ofrece un diseño y las session guarantees del cliente.",
+          "sources": [
+            {
+              "book": "Designing Data-Intensive Applications",
+              "chapters": [
+                "5. Replication",
+                "9. Consistency and Consensus"
+              ]
+            },
+            {
+              "book": "Distributed Systems: Principles and Paradigms",
+              "chapters": [
+                "Ch7 Consistency and Replication"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "staff",
+          "prereqs": [
+            54
+          ]
+        },
+        {
+          "n": 58,
+          "title": "Transacciones y niveles de aislamiento",
+          "concepts": [
+            "ACID preciso (atomicity=abortability, 'consistency' sobrecargado, isolation, durability)",
+            "single vs multi-object, por qué se necesitan",
+            "read committed, snapshot isolation/MVCC",
+            "lost updates (CAS/locks), write skew & phantoms, materializing conflicts"
+          ],
+          "objective": "Definir ACID con precisión y detectar anomalías de concurrencia (especialmente write skew) en código transaccional.",
+          "sources": [
+            {
+              "book": "Designing Data-Intensive Applications",
+              "chapters": [
+                "7. Transactions"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "senior",
+          "prereqs": [
+            49
+          ]
+        },
+        {
+          "n": 59,
+          "title": "Linearizability, orden, causalidad y relojes lógicos",
+          "concepts": [
+            "linearizability (recency, single-copy) vs serializability",
+            "serializable: serial execution, 2PL (predicate/index-range locks, deadlocks), SSI",
+            "happens-before, Lamport timestamps, vector clocks, causal delivery",
+            "total order broadcast ≡ consensus, Attiya-Welch"
+          ],
+          "objective": "Distinguir linearizability de serializability y usar relojes lógicos/vector clocks para capturar causalidad.",
+          "sources": [
+            {
+              "book": "Designing Data-Intensive Applications",
+              "chapters": [
+                "7. Transactions",
+                "9. Consistency and Consensus"
+              ]
+            },
+            {
+              "book": "Distributed Systems: Principles and Paradigms",
+              "chapters": [
+                "Ch6 Synchronization"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "staff",
+          "prereqs": [
+            57,
+            58
+          ]
+        },
+        {
+          "n": 60,
+          "title": "CAP y PACELC como framework de trade-off",
+          "concepts": [
+            "CAP (consistency/availability/partition-tolerance); la partición NO es opcional",
+            "crítica a la formulación ingenua 'elegí 2 de 3'",
+            "the cost of linearizability: cuesta latencia incluso SIN partición",
+            "PACELC: if Partition then A vs C, Else Latency vs Consistency",
+            "ubicar sistemas: Dynamo (AP/EL), Spanner (CP/EC), etc.",
+            "CAP como caso especial del espectro consistencia/latencia"
+          ],
+          "objective": "Ubicar un sistema en CAP/PACELC y criticar la formulación ingenua, entendiendo que la linealizabilidad cuesta latencia incluso sin particiones.",
+          "sources": [
+            {
+              "book": "Designing Data-Intensive Applications",
+              "chapters": [
+                "9. Consistency and Consensus"
+              ]
+            },
+            {
+              "book": "Distributed Systems: Principles and Paradigms",
+              "chapters": [
+                "Ch7 Consistency and Replication"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "staff",
+          "prereqs": [
+            57,
+            59
+          ]
+        },
+        {
+          "n": 61,
+          "title": "Consenso, elección de líder y 2PC",
+          "concepts": [
+            "propiedades (agreement/integrity/validity/termination), FLP y timeouts",
+            "epoch/term + quorum voting (Raft/Paxos/Zab/VSR)",
+            "2PC: fases, coordinator failure, in-doubt/blocking, 3PC, XA",
+            "ZooKeeper/etcd: leader election, membership, fencing tokens",
+            "Bully/Ring election"
+          ],
+          "objective": "Explicar por qué las transacciones distribuidas bloquean (2PC) y cómo funciona el consenso para elección de líder.",
+          "sources": [
+            {
+              "book": "Designing Data-Intensive Applications",
+              "chapters": [
+                "9. Consistency and Consensus"
+              ]
+            },
+            {
+              "book": "Distributed Systems: Principles and Paradigms",
+              "chapters": [
+                "Ch6 Synchronization",
+                "Ch8 Fault Tolerance"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "staff",
+          "prereqs": [
+            59
+          ]
+        },
+        {
+          "n": 62,
+          "title": "Locks distribuidos, fencing tokens, Byzantine y gossip",
+          "concepts": [
+            "leader-and-lock problem (GC pause invalida lease), fencing tokens",
+            "Byzantine faults, 3k+1 quorum, BAR",
+            "system models, safety vs liveness",
+            "gossip push/pull/push-pull O(log N), anti-entropy, aggregation, failure detection (ping/gossip, partition vs falla)"
+          ],
+          "objective": "Aplicar fencing tokens para locks distribuidos seguros y entender gossip/detección de fallas a escala.",
+          "sources": [
+            {
+              "book": "Designing Data-Intensive Applications",
+              "chapters": [
+                "8. The Trouble with Distributed Systems"
+              ]
+            },
+            {
+              "book": "Distributed Systems: Principles and Paradigms",
+              "chapters": [
+                "Ch4 Communication",
+                "Ch8 Fault Tolerance"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "staff",
+          "prereqs": [
+            61
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7,
+      "name": "Comunicación async, EDA y transacciones distribuidas",
+      "title": "Comunicación async, EDA y transacciones distribuidas",
+      "goal": "Aplicar los fundamentos distribuidos a arquitecturas orientadas a eventos: modos de comunicación y backpressure, idempotencia/exactly-once, EDA, outbox, sagas, workflows, ACID vs BASE, contratos y procesamiento de streams.",
+      "lessons": [
+        {
+          "n": 63,
+          "title": "Modos de comunicación: RPC, messaging, streams y backpressure",
+          "concepts": [
+            "persistent/transient × sync/async, discrete/streaming",
+            "RPC: stubs/marshaling/IDL, at-most-once vs idempotente, RPC failure modes",
+            "message brokers vs log-based (Kafka: offsets, consumer groups, log compaction, replay)",
+            "MOM, put/get/poll, exactly-once vía idempotencia+dedup",
+            "backpressure y flow control: consumidor que no da abasto → drop / buffer acotado / backpressure",
+            "unbounded queueing → OOM/latency; trade-off latencia vs pérdida vs memoria",
+            "stream QoS/jitter buffering"
+          ],
+          "objective": "Clasificar cualquier tecnología de mensajería (RPC/queue/pub-sub/log), elegir sync vs async con sus semánticas de entrega, y controlar el flujo (backpressure) cuando el consumidor se retrasa.",
+          "sources": [
+            {
+              "book": "Designing Data-Intensive Applications",
+              "chapters": [
+                "4. Encoding and Evolution",
+                "11. Stream Processing",
+                "8. The Trouble with Distributed Systems"
+              ]
+            },
+            {
+              "book": "Distributed Systems: Principles and Paradigms",
+              "chapters": [
+                "Ch4 Communication"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "senior",
+          "prereqs": [
+            52,
+            46
+          ]
+        },
+        {
+          "n": 64,
+          "title": "Idempotencia, exactly-once y correctness end-to-end",
+          "concepts": [
+            "exactly-once NO existe en la red: se construye con at-least-once + idempotencia",
+            "idempotency keys / operation IDs, deduplicación, suppressing duplicates",
+            "the end-to-end argument: forzar constraints (unicidad) sobre sistemas async particionados",
+            "operaciones idempotentes vs efectos secundarios no repetibles",
+            "fault tolerance de derived data, reprocesamiento seguro",
+            "consolida la idempotencia dispersa en transaction script (L25), outbox (L66), sagas (L67) y stream (L71)"
+          ],
+          "objective": "Garantizar procesamiento único ('cómo no cobrar/no procesar dos veces') construyendo exactly-once sobre at-least-once + idempotency keys, y aplicar el end-to-end argument para forzar constraints.",
+          "sources": [
+            {
+              "book": "Designing Data-Intensive Applications",
+              "chapters": [
+                "11. Stream Processing",
+                "12. The Future of Data Systems"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "staff",
+          "prereqs": [
+            63
+          ]
+        },
+        {
+          "n": 65,
+          "title": "Event-driven architecture (choreography y orchestration)",
+          "concepts": [
+            "events vs messages, initiating/derived events, poison events",
+            "responsiveness vs performance, Dynamic Quantum Entanglement antipattern",
+            "orchestration (bottleneck/SPOF, mejor error handling) vs choreography (paralelismo, menos coupling)",
+            "mediated EDA, request-reply/correlation ID",
+            "EDA vs event sourcing (mecanismo inter-servicio vs intra-servicio)"
+          ],
+          "objective": "Diseñar EDA distinguiendo events de messages y eligiendo entre coreografía y orquestación por complejidad del workflow.",
+          "sources": [
+            {
+              "book": "Fundamentals of Software Architecture",
+              "chapters": [
+                "15. Event-Driven Architecture Style",
+                "20. Architectural Patterns"
+              ]
+            },
+            {
+              "book": "Learning Domain-Driven Design",
+              "chapters": [
+                "15. Event-Driven Architecture"
+              ]
+            },
+            {
+              "book": "Software Architecture: The Hard Parts",
+              "chapters": [
+                "11. Managing Distributed Workflows"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "senior",
+          "prereqs": [
+            63,
+            27
+          ]
+        },
+        {
+          "n": 66,
+          "title": "Confiabilidad en EDA: outbox, tipos de evento y error handling",
+          "concepts": [
+            "outbox pattern (write atómico estado+eventos, relay, at-least-once)",
+            "3 tipos de integration event: notification, event-carried state transfer, domain event",
+            "Workflow Event pattern, persistent queues, guaranteed delivery, LPS",
+            "distributed big ball of mud: temporal/functional/implementation coupling",
+            "'assume the worst': dedup, reorder, public vs private events (apoyado en idempotencia de L64)"
+          ],
+          "objective": "Publicar eventos de forma confiable (outbox) y elegir el tipo de evento evitando el acoplamiento que arruina proyectos EDA.",
+          "sources": [
+            {
+              "book": "Learning Domain-Driven Design",
+              "chapters": [
+                "9. Communication Patterns",
+                "15. Event-Driven Architecture"
+              ]
+            },
+            {
+              "book": "Fundamentals of Software Architecture",
+              "chapters": [
+                "15. Event-Driven Architecture Style"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "staff",
+          "prereqs": [
+            64,
+            65
+          ]
+        },
+        {
+          "n": 67,
+          "title": "Sagas, compensating transactions y dynamic coupling",
+          "concepts": [
+            "8 saga patterns (communication×consistency×coordination): Epic, Phone Tag, Fairy Tale, Fantasy Fiction, Horror Story, Parallel, Anthology, Time Travel",
+            "correlación inversa coupling↔scalability",
+            "compensating updates, side effects, fallo de compensación (idempotencia de reintentos, L64)",
+            "saga state machine, saga vs process manager ('si tiene if/else es process manager')",
+            "arreglar granularidad en vez de transacción cross-service"
+          ],
+          "objective": "Diseñar transacciones distribuidas nombrando el patrón de saga elegido y sus trade-offs de coupling/consistencia.",
+          "sources": [
+            {
+              "book": "Software Architecture: The Hard Parts",
+              "chapters": [
+                "2. Discerning Coupling in Software Architecture",
+                "12. Transactional Sagas"
+              ]
+            },
+            {
+              "book": "Learning Domain-Driven Design",
+              "chapters": [
+                "9. Communication Patterns"
+              ]
+            },
+            {
+              "book": "Fundamentals of Software Architecture",
+              "chapters": [
+                "18. Microservices Architecture"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "staff",
+          "prereqs": [
+            66,
+            32,
+            61
+          ]
+        },
+        {
+          "n": 68,
+          "title": "Workflows distribuidos y semantic coupling",
+          "concepts": [
+            "orchestrator (state, retries, queryable) vs front controller choreography",
+            "semantic coupling (inherente al dominio, no se reduce) vs implementation coupling",
+            "technical partitioning esparce el concepto de dominio, aumentando complejidad",
+            "process manager como coordinador stateful, model translation (stateless/stateful, interchange context, BFF)"
+          ],
+          "objective": "Elegir orquestación vs coreografía usando state ownership y distinguir semantic de implementation coupling.",
+          "sources": [
+            {
+              "book": "Software Architecture: The Hard Parts",
+              "chapters": [
+                "11. Managing Distributed Workflows",
+                "9. Communication Patterns"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "staff",
+          "prereqs": [
+            67
+          ]
+        },
+        {
+          "n": 69,
+          "title": "ACID vs BASE y patrones de consistencia eventual",
+          "concepts": [
+            "por qué no hay ACID entre servicios (atomicity/consistency/isolation/durability rotas)",
+            "BASE: basic availability, soft state, eventual consistency",
+            "patrones: background sync, orchestrated request-based, event-based (pub/sub, DLQ)",
+            "trade-offs: responsiveness vs consistency vs coupling vs error handling"
+          ],
+          "objective": "Mantener consistencia entre servicios eligiendo entre los tres patrones de consistencia eventual y sus costos.",
+          "sources": [
+            {
+              "book": "Software Architecture: The Hard Parts",
+              "chapters": [
+                "9. Data Ownership and Distributed Transactions"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "senior",
+          "prereqs": [
+            67,
+            57
+          ]
+        },
+        {
+          "n": 70,
+          "title": "Contratos: strict/loose, consumer-driven y stamp coupling",
+          "concepts": [
+            "espectro: gRPC (strict) → REST/GraphQL → JSON name-value (loose)",
+            "strict = fidelity/versioning pero brittle; loose = evolvable pero necesita governance",
+            "consumer-driven contracts (provider mantiene tests del consumer en CI)",
+            "stamp coupling: uso legítimo (workflow state) vs anti-patrón (over-fetching, bandwidth fallacy)"
+          ],
+          "objective": "Diseñar contratos de API eligiendo el nivel de rigidez y aplicando consumer-driven contracts.",
+          "sources": [
+            {
+              "book": "Software Architecture: The Hard Parts",
+              "chapters": [
+                "13. Contracts"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "senior",
+          "prereqs": [
+            63,
+            46
+          ]
+        },
+        {
+          "n": 71,
+          "title": "Change data capture, batch y stream processing",
+          "concepts": [
+            "dual-writes race condition, CDC (una DB como leader de sistemas derivados)",
+            "event sourcing vs CDC, CQRS sobre event log",
+            "batch: Unix philosophy, MapReduce (map/shuffle/reduce), joins (broadcast/partitioned/merge), skew",
+            "stream: event time vs processing time, ventanas (tumbling/hopping/sliding/session), joins, exactly-once (checkpointing/idempotencia, L64)",
+            "unbundling the database, lambda architecture"
+          ],
+          "objective": "Mantener índices/caches/warehouses sincronizados con CDC y procesar streams con ventanas y semántica exactly-once.",
+          "sources": [
+            {
+              "book": "Designing Data-Intensive Applications",
+              "chapters": [
+                "10. Batch Processing",
+                "11. Stream Processing",
+                "12. The Future of Data Systems"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "staff",
+          "prereqs": [
+            63,
+            64,
+            28,
+            45
+          ]
+        }
+      ]
+    },
+    {
+      "n": 8,
+      "name": "Descomposición, trade-offs y evolución arquitectónica",
+      "title": "Descomposición, trade-offs y evolución arquitectónica",
+      "goal": "La meta-habilidad staff: analizar trade-offs sin declarar 'la mejor' solución, descomponer legacy, evolucionar diseños, documentar decisiones (ADR) y evaluar riesgo — el pegamento que integra todas las fases anteriores.",
+      "lessons": [
+        {
+          "n": 72,
+          "title": "Trade-off analysis, Laws of Software Architecture y ADRs",
+          "concepts": [
+            "no best practices / least worst combination, 'architecture is what you can't Google'",
+            "MECE lists, out-of-context trap, modelar escenarios, bottom-line-first",
+            "3 Laws (everything is a trade-off; why > how; spectrum not binary)",
+            "ADRs: estructura, statuses, antipatrones (Covering Your Assets, Groundhog Day, Email-Driven), last responsible moment"
+          ],
+          "objective": "Argumentar decisiones como trade-offs explícitos (no 'la mejor' opción) y documentarlas con ADRs.",
+          "sources": [
+            {
+              "book": "Fundamentals of Software Architecture",
+              "chapters": [
+                "2. Architectural Thinking",
+                "21. Architectural Decisions",
+                "27. The Laws of Software Architecture, Revisited"
+              ]
+            },
+            {
+              "book": "Software Architecture: The Hard Parts",
+              "chapters": [
+                "1. What Happens When There Are No Best Practices?",
+                "15. Build Your Own Trade-Off Analysis"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "staff",
+          "prereqs": [
+            30
+          ]
+        },
+        {
+          "n": 73,
+          "title": "Descomposición de monolitos y service granularity",
+          "concepts": [
+            "árbol de decisión: component-based decomposition vs tactical forking",
+            "Big Ball of Mud, métricas afferent/efferent, abstractness/instability, zone of pain/uselessness",
+            "pipeline de 6 patrones de descomposición por componentes",
+            "service granularity: disintegradores (scope, volatility, escalabilidad, fault tolerance, security) vs integradores",
+            "Elephant Migration antipattern, service-based como stepping stone"
+          ],
+          "objective": "Descomponer un monolito con enfoque métrico y dimensionar servicios con drivers concretos en ambos lados.",
+          "sources": [
+            {
+              "book": "Software Architecture: The Hard Parts",
+              "chapters": [
+                "4. Architectural Decomposition",
+                "5. Component-Based Decomposition Patterns",
+                "7. Service Granularity"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "staff",
+          "prereqs": [
+            37,
+            47
+          ]
+        },
+        {
+          "n": 74,
+          "title": "Evolución del diseño, migración y brownfield (strangler fig)",
+          "concepts": [
+            "evolución de tipos de subdominio (core↔generic↔supporting)",
+            "migración incremental de patrones (transaction script→active record→domain model→event sourced)",
+            "bounded context sizing: empezar wide, dividir después (refactor lógico barato vs físico caro)",
+            "brownfield: análisis estratégico, strangler fig, undercover DDD",
+            "accidental vs essential complexity, chatty contexts, aggregate creep"
+          ],
+          "objective": "Modernizar un legacy monolith con pasos incrementales seguros y el patrón strangler fig.",
+          "sources": [
+            {
+              "book": "Learning Domain-Driven Design",
+              "chapters": [
+                "10. Design Heuristics",
+                "11. Evolving Design Decisions",
+                "12. EventStorming",
+                "13. Domain-Driven Design in the Real World"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "staff",
+          "prereqs": [
+            23,
+            26,
+            73
+          ]
+        },
+        {
+          "n": 75,
+          "title": "Boundaries, independencia, reversibilidad y tracer bullets",
+          "concepts": [
+            "boundaries = ejes de cambio, decisiones prematuras como enemigo (FitNesse)",
+            "costo de crossing: monolith→deployment component→process→service",
+            "full/partial boundaries (Strategy, Facade), independence (decoupling source/deployment/service level)",
+            "reversibilidad, abstraer vendors, deferir decisiones al last responsible moment",
+            "tracer bullets vs prototipos, true vs accidental duplication"
+          ],
+          "objective": "Ubicar límites en ejes de cambio, decidir el modo de decoupling y diferir decisiones irreversibles.",
+          "sources": [
+            {
+              "book": "Clean Architecture",
+              "chapters": [
+                "Chapter 16 Independence",
+                "Chapter 17 Boundaries: Drawing Lines",
+                "Chapter 18 Boundary Anatomy",
+                "Chapter 24 Partial Boundaries",
+                "Chapter 15 What Is Architecture?"
+              ]
+            },
+            {
+              "book": "The Pragmatic Programmer",
+              "chapters": [
+                "9. Reversibility",
+                "10. Tracer Bullets",
+                "11. Prototypes and Post-it Notes"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "staff",
+          "prereqs": [
+            32,
+            72
+          ]
+        },
+        {
+          "n": 76,
+          "title": "Risk analysis, risk storming y diagramming",
+          "concepts": [
+            "risk matrix (impact×likelihood), risk assessment con dirección/tendencia",
+            "risk storming (identification, consensus, mitigation), unknown tech = high risk",
+            "representational consistency, Irrational Artifact Attachment",
+            "C4 model (Context/Containers/Components/Code), UML/ArchiMate, sync=solid/async=dotted"
+          ],
+          "objective": "Evaluar riesgo arquitectónico de forma cuantificable y colaborativa, y comunicarlo con diagramas C4.",
+          "sources": [
+            {
+              "book": "Fundamentals of Software Architecture",
+              "chapters": [
+                "22. Analyzing Architecture Risk",
+                "23. Diagramming Architecture"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "staff",
+          "prereqs": [
+            72
+          ]
+        },
+        {
+          "n": 77,
+          "title": "Architectural intersections y alineación holística",
+          "concepts": [
+            "misalignment: implementation, infrastructure, data topology, engineering practices, team topology, systems integration, enterprise standards, business environment",
+            "residuality theory, domain-to-architecture isomorphism",
+            "arquitectura y generative AI (modularidad para swap de LLM, límites del AI para trade-offs)",
+            "por qué una arquitectura bien diseñada falla en producción"
+          ],
+          "objective": "Diagnosticar fallas sistémicas analizando la alineación (o desalineación) entre las 9 intersecciones arquitectónicas.",
+          "sources": [
+            {
+              "book": "Fundamentals of Software Architecture",
+              "chapters": [
+                "26. Architectural Intersections"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "staff",
+          "prereqs": [
+            72,
+            75
+          ]
+        }
+      ]
+    },
+    {
+      "n": 9,
+      "name": "Testing, seguridad y craft/liderazgo",
+      "title": "Testing, seguridad y craft/liderazgo",
+      "goal": "Cerrar el curriculum con las disciplinas transversales: estrategia de testing/TDD, testabilidad, test doubles, debugging, seguridad distribuida, requerimientos, estimación, liderazgo técnico y automatización — lo que separa a un staff engineer de un senior en entrevistas de craft.",
+      "lessons": [
+        {
+          "n": 78,
+          "title": "Estrategia de testing y TDD",
+          "concepts": [
+            "3 leyes de TDD, ciclo red/green corto",
+            "taxonomía: unit/integration/V&V/resource/performance/usability",
+            "'find bugs once' (regression), state coverage vs code coverage, saboteur technique",
+            "F.I.R.S.T., build-operate-check, tests limpios y su rol en flexibilidad",
+            "testing como falsación (Clean Arch), test scheduling"
+          ],
+          "objective": "Diseñar una estrategia de testing ruthless con TDD, regression y distinción state-vs-code coverage.",
+          "sources": [
+            {
+              "book": "Clean Code",
+              "chapters": [
+                "Chapter 9: Unit Tests"
+              ]
+            },
+            {
+              "book": "The Pragmatic Programmer",
+              "chapters": [
+                "34. Code That's Easy to Test",
+                "43. Ruthless Testing"
+              ]
+            },
+            {
+              "book": "Clean Architecture",
+              "chapters": [
+                "Chapter 4 Structured Programming"
+              ]
+            }
+          ],
+          "interview_type": "coding",
+          "difficulty": "senior",
+          "prereqs": [
+            6
+          ]
+        },
+        {
+          "n": 79,
+          "title": "Diseño para testabilidad y test boundary",
+          "concepts": [
+            "tests como componente que sigue la Dependency Rule (círculo externo)",
+            "Fragile Tests Problem, structural coupling, Testing API",
+            "testear contra el contrato, boundary values, bottom-up para localizar fallas",
+            "boundaries: wrapping third-party APIs (learning tests, adapter para código inexistente)",
+            "diagnostic views / observabilidad para testing"
+          ],
+          "objective": "Hacer testeable la arquitectura desacoplando tests de la estructura de implementación (Testing API) y aislando dependencias externas.",
+          "sources": [
+            {
+              "book": "Clean Architecture",
+              "chapters": [
+                "Chapter 28 The Test Boundary"
+              ]
+            },
+            {
+              "book": "Clean Code",
+              "chapters": [
+                "Chapter 8: Boundaries"
+              ]
+            },
+            {
+              "book": "The Pragmatic Programmer",
+              "chapters": [
+                "34. Code That's Easy to Test"
+              ]
+            }
+          ],
+          "interview_type": "coding",
+          "difficulty": "senior",
+          "prereqs": [
+            78,
+            34
+          ]
+        },
+        {
+          "n": 80,
+          "title": "Taxonomía de test doubles: mockist vs classicist",
+          "concepts": [
+            "los 5 dobles: dummy, stub, spy, mock, fake",
+            "mockist vs classicist (London vs Detroit school)",
+            "sobre-mockear → tests frágiles acoplados a la implementación (no al comportamiento)",
+            "un fake en el boundary > mockear todo (deuda de mantenimiento vs realismo)",
+            "conexión con learning tests / adapters del test boundary (L79)",
+            "justificar cuándo cada doble como decisión staff"
+          ],
+          "objective": "Elegir el test double correcto (dummy/stub/spy/mock/fake) y justificar fakes en boundaries frente a la sobre-mockeada que acopla tests a la implementación.",
+          "sources": [
+            {
+              "book": "Clean Code",
+              "chapters": [
+                "Chapter 9: Unit Tests",
+                "Chapter 8: Boundaries"
+              ]
+            },
+            {
+              "book": "The Pragmatic Programmer",
+              "chapters": [
+                "34. Code That's Easy to Test"
+              ]
+            }
+          ],
+          "interview_type": "coding",
+          "difficulty": "senior",
+          "prereqs": [
+            78,
+            79
+          ]
+        },
+        {
+          "n": 81,
+          "title": "Metodología de debugging",
+          "concepts": [
+            "fix the problem not the blame, no panic",
+            "reproducir determinísticamente antes de arreglar",
+            "'select isn't broken' (proceso de eliminación), binary search en código/historia",
+            "rubber duck, visualizar data, tracing para bugs de concurrencia",
+            "root cause vs síntoma, fortalecer tests después del fix"
+          ],
+          "objective": "Debuggear con hipótesis y búsqueda binaria disciplinada ('probalo, no lo asumas') en vez de guess-and-check.",
+          "sources": [
+            {
+              "book": "The Pragmatic Programmer",
+              "chapters": [
+                "18. Debugging"
+              ]
+            }
+          ],
+          "interview_type": "coding",
+          "difficulty": "foundational",
+          "prereqs": [
+            7
+          ]
+        },
+        {
+          "n": 82,
+          "title": "Seguridad distribuida: cripto, autenticación, PKI y control de acceso",
+          "concepts": [
+            "simétrico vs asimétrico, hash functions, digest-then-sign",
+            "challenge-response (reflection attack), Needham-Schroeder, Kerberos/SSO, session keys",
+            "Diffie-Hellman, certificados/CA, revocación (CRL vs short-lived), delegación vía proxies",
+            "ACL vs capabilities, RBAC, threshold schemes",
+            "firewalls, DDoS (SYN flooding, ingress/egress filtering), sandboxing"
+          ],
+          "objective": "Diseñar canales seguros, autenticación (Kerberos/OAuth-adjacent) y autorización (ACL vs capabilities, RBAC) en sistemas distribuidos.",
+          "sources": [
+            {
+              "book": "Distributed Systems: Principles and Paradigms",
+              "chapters": [
+                "Ch9 Security"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "staff",
+          "prereqs": [
+            52
+          ]
+        },
+        {
+          "n": 83,
+          "title": "Requirements engineering y manejo de expectativas",
+          "concepts": [
+            "dig for requirements, separar requirement vs policy vs implementation",
+            "become a user, use cases (Cockburn), abstracciones viven más que detalles (Y2K)",
+            "requirements creep tracking, glossary vivo, over-specification risk",
+            "find the box (constraints reales vs asumidas)",
+            "gently exceed expectations, tracer bullets/prototypes como alineación"
+          ],
+          "objective": "Clarificar y priorizar requerimientos distinguiendo necesidad estable de policy cambiable, evitando sobre-especificar.",
+          "sources": [
+            {
+              "book": "The Pragmatic Programmer",
+              "chapters": [
+                "36. The Requirements Pit",
+                "37. Solving Impossible Puzzles",
+                "39. The Specification Trap",
+                "45. Great Expectations"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "senior",
+          "prereqs": [
+            30
+          ]
+        },
+        {
+          "n": 84,
+          "title": "Estimación de esfuerzo y capacity estimation (back-of-the-envelope)",
+          "concepts": [
+            "estimar el esfuerzo: elegir la unidad correcta, dar rangos (no números falsos), PERT (optimistic/likely/pessimistic)",
+            "descomponer el modelo, iterar con el cronograma, 'estimate to avoid surprises'",
+            "back-of-the-envelope / capacity: QPS, storage, ancho de banda, fan-out",
+            "ejemplo fan-out de Twitter y load parameters (DDIA Ch1)",
+            "comprometer fechas y capacidad bajo incertidumbre — apertura típica de todo system-design"
+          ],
+          "objective": "Producir estimaciones de esfuerzo y de capacidad (back-of-the-envelope: QPS/storage/fan-out) con rangos honestos, base de todo system-design y del compromiso de fechas.",
+          "sources": [
+            {
+              "book": "The Pragmatic Programmer",
+              "chapters": [
+                "15. Estimating"
+              ]
+            },
+            {
+              "book": "Designing Data-Intensive Applications",
+              "chapters": [
+                "1. Reliable, Scalable, and Maintainable Applications"
+              ]
+            }
+          ],
+          "interview_type": "both",
+          "difficulty": "senior",
+          "prereqs": [
+            49,
+            83
+          ]
+        },
+        {
+          "n": 85,
+          "title": "Negociación, liderazgo y equipos efectivos",
+          "concepts": [
+            "technical breadth vs depth, 20-minute rule, tech radar, Frozen Caveman/Bottleneck Trap",
+            "involvement scale (control-freak/armchair/effective), process loss/Brooks's Law, checklists/Hawthorne",
+            "'demonstration defeats discussion', influencia sin autoridad, 4 Cs, essential vs accidental complexity",
+            "team topologies, organizar por función/ortogonalidad no por fase, no broken windows"
+          ],
+          "objective": "Influir sin autoridad, mantenerse hands-on y estructurar equipos por límites de dominio — señales staff+ en behavioral.",
+          "sources": [
+            {
+              "book": "Fundamentals of Software Architecture",
+              "chapters": [
+                "2. Architectural Thinking",
+                "24. Making Teams Effective",
+                "25. Negotiation and Leadership Skills"
+              ]
+            },
+            {
+              "book": "The Pragmatic Programmer",
+              "chapters": [
+                "41. Pragmatic Teams"
+              ]
+            }
+          ],
+          "interview_type": "craft-leadership",
+          "difficulty": "staff",
+          "prereqs": [
+            72
+          ]
+        },
+        {
+          "n": 86,
+          "title": "Automatización, CI/CD y reuse vía code generation",
+          "concepts": [
+            "eliminar procedimientos manuales, builds reproducibles/nightly, full pipeline (checkout→build→package→test)",
+            "source code control, branching/merge, blame/audit",
+            "code generators passive vs active (schema-to-code como DRY en compile-time)",
+            "reuse patterns: code replication (WET), shared library (versioning, no LATEST) vs shared service (rate-of-change lens)",
+            "metadata-driven design / configure don't integrate, cross-cutting concerns/AOP"
+          ],
+          "objective": "Automatizar builds/tests reproducibles y elegir estrategias de reuse (codegen, shared library vs service) por tasa de cambio.",
+          "sources": [
+            {
+              "book": "The Pragmatic Programmer",
+              "chapters": [
+                "17. Source Code Control",
+                "20. Code Generators",
+                "27. Metaprogramming",
+                "42. Ubiquitous Automation"
+              ]
+            },
+            {
+              "book": "Software Architecture: The Hard Parts",
+              "chapters": [
+                "8. Reuse Patterns"
+              ]
+            },
+            {
+              "book": "Clean Code",
+              "chapters": [
+                "Chapter 11: Systems"
+              ]
+            }
+          ],
+          "interview_type": "system-design",
+          "difficulty": "senior",
+          "prereqs": [
+            3,
+            38
+          ]
+        }
+      ]
+    }
+  ]
+}

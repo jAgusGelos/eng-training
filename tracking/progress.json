@@ -1,0 +1,22 @@
+{
+  "student": "Agus",
+  "start_date": "2026-07-06",
+  "status": "not_started",
+  "course": "eng-training",
+  "total_lessons": 86,
+  "current_lesson": 1,
+  "sessions": [],
+  "attempts": [],
+  "retry_queue": [],
+  "analytics": {
+    "average_score_first_attempts": null,
+    "average_score_all_attempts": null,
+    "retry_rate": null,
+    "topics_mastered": [],
+    "topics_struggled": [],
+    "needs_offline_study": [],
+    "streak": 0,
+    "best_phase": null,
+    "worst_phase": null
+  }
+}
