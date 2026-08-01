@@ -1,0 +1,459 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0404 · Índices y aggregation pipeline en MongoDB</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0404 · NoSQL</p>
+    <h1>Índices y aggregation pipeline</h1>
+    <p class="standfirst">Los mismos B-trees que ya conocés de SQL, más una regla de orden que
+      decide si la base tiene que ordenar en memoria. Y una regla de pipeline que el optimizer
+      ya aplica solo, así que conviene saber cuándo no puede.</p>
+    <div class="meta-row">
+      <span>20 minutos</span>
+      <span>Corpus: <code>nosql-08</code>, <code>nosql-09</code></span>
+      <span>Medido en MongoDB 7.0.39, 300.000 documentos</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">El endpoint que se rompe cuando crecen los datos</h2>
+
+  <p>Una consulta con dos filtros de igualdad, un ordenamiento y un rango. Hay un índice
+    compuesto con los cuatro campos, así que en el review nadie objeta nada. El endpoint anda
+    bien seis meses y después se pone lento sin que nadie haya tocado el código.</p>
+
+  <p>Lo que cambió es el volumen, y lo que estaba mal desde el principio es el <em>orden</em> de
+    los campos dentro del índice. Están todos, pero en la secuencia que obliga a Mongo a traerse
+    todo y ordenarlo aparte.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer: si tenés una query con igualdad sobre dos campos, un
+      <code>sort</code> sobre un tercero y un rango sobre un cuarto, ¿en qué orden ponés los
+      cuatro campos en el índice compuesto? Decilo en voz alta, y decí por qué.</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>La respuesta se conoce como <strong>ESR</strong>: Equality, Sort, Range. Lo que importa
+        más que la sigla es el porqué, porque la sigla sola se olvida y el porqué se deduce. Está
+        abajo, y viene con la medición de lo que cuesta equivocarse.</p>
+    </div>
+  </div>
+
+  <h2 id="esr">ESR: Equality, Sort, Range</h2>
+
+  <p>Los índices de Mongo son B-trees, así que todo lo que sabés de relacional transfiere:
+    estructura ordenada, regla del prefijo izquierdo en los compuestos, costo en cada escritura.
+    Lo específico de Mongo es el orden de los campos.</p>
+
+  <p><strong>El porqué, que es lo que hay que entender.</strong> Dentro de un scan de rango estás
+    leyendo a lo largo de muchos valores distintos del campo de rango, y los campos que vienen
+    después solo están ordenados <em>dentro</em> de cada uno de esos valores, no globalmente. El
+    índice deja de poder proveer el orden y la base tiene que juntar todo y ordenarlo aparte. Si
+    el campo de sort va antes del de rango, las entradas ya vienen en el orden correcto.</p>
+
+  <pre><code><span class="c">// la query: igualdad en tenant+status, sort por createdAt, rango en total</span>
+db.orders.find({tenantId: 't0', status: 'paid', total: {$gt: 100}})
+         .sort({createdAt: -1})
+         .limit(20);
+
+<span class="c">// ESR (bien)</span>
+db.orders.createIndex({tenantId: 1, status: 1, createdAt: -1, total: 1});
+
+<span class="c">// ERS (mal): los dos últimos invertidos</span>
+db.orders.createIndex({tenantId: 1, status: 1, total: 1, createdAt: -1});</code></pre>
+
+  <div class="callout key">
+    <span class="label">Lo que cuesta invertir dos campos, medido</span>
+    <p>Misma colección de 300.000 documentos, misma query, mismos 20 resultados. Forzando cada
+      índice con <code>hint()</code> y leyendo <code>explain('executionStats')</code>:</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Índice</th><th>Claves examinadas</th><th>Tiempo</th><th>Etapas del plan</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><strong>ESR</strong></td><td><strong>20</strong></td><td>0 ms</td>
+            <td><code>LIMIT &larr; FETCH &larr; IXSCAN</code></td>
+          </tr>
+          <tr>
+            <td><strong>ERS</strong></td><td><strong>29.400</strong></td><td>19 ms</td>
+            <td><code>FETCH &larr; <strong>SORT</strong> &larr; IXSCAN</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p><strong>1.470 veces más claves leídas</strong> para devolver los mismos veinte documentos.
+      Y la señal que lo delata en el plan es la etapa <code>SORT</code>: si aparece, el índice no
+      te está dando el orden.</p>
+  </div>
+
+  <p>Con ESR y <code>limit(20)</code>, Mongo lee veinte claves y para. Con ERS tiene que leer las
+    29.400 filas que cumplen el filtro, ordenarlas todas, y recién ahí quedarse con veinte. El
+    <code>limit</code> no puede empujarse hacia abajo porque el orden todavía no existe.</p>
+
+  <h2 id="sort-limit">El límite del sort en memoria, corregido</h2>
+
+  <p>Se repite mucho que un sort bloqueante de más de 32 MB falla con error. Fui a verificarlo en
+    Mongo 7 y encontré dos cosas distintas de lo que dice ese enunciado.</p>
+
+  <p><strong>Primero, el límite es 100 MB, no 32.</strong> El parámetro está expuesto y lo podés
+    consultar:</p>
+
+  <pre><code>&gt; db.adminCommand({getParameter: 1, internalQueryMaxBlockingSortMemoryUsageBytes: 1})
+{ internalQueryMaxBlockingSortMemoryUsageBytes: 104857600 }   <span class="c">// 100 MB</span></code></pre>
+
+  <p><strong>Segundo, y más importante: ya no falla.</strong> Ordené una colección de 194 MB por
+    un campo sin índice, con un <code>find().sort()</code> normal y sin pedir nada especial:</p>
+
+  <pre><code>SORT  memLimit=104857600  <span class="hl">usedDisk=true  spills=2</span>
+  COLLSCAN
+ms=286</code></pre>
+
+  <p>Volcó a disco solo y devolvió los 100.000 documentos. La única forma que encontré de
+    reproducir el error fue en un <code>aggregate</code> pidiendo explícitamente que no use
+    disco:</p>
+
+  <pre><code>&gt; db.big.aggregate([{$sort: {k: 1}}], {allowDiskUse: false})
+
+<span class="c">MongoServerError[QueryExceededMemoryLimitNoDiskUseAllowed]:
+Sort exceeded memory limit of 104857600 bytes,
+but did not opt in to external sorting.</span></code></pre>
+
+  <div class="callout note">
+    <span class="label">Por qué esto cambió, y qué decir ahora</span>
+    <p>Desde MongoDB 6.0 el parámetro <code>allowDiskUseByDefault</code> viene en
+      <code>true</code> (lo confirmé en este deployment), así que el pipeline vuelca a disco solo
+      en vez de morir. La versión de 32 MB que falla era cierta antes de la 4.4.</p>
+    <p>Y el consejo práctico se invierte: como ya no explota, <strong>el síntoma pasó de ser un
+      error ruidoso a ser lentitud silenciosa</strong>, que es peor de encontrar. Un plan que
+      vuelca a disco no te avisa por el pager, te avisa por un p99 que empeora de a poco. La
+      señal que hay que mirar es <code>usedDisk: true</code> y <code>spills</code> en el explain.</p>
+  </div>
+
+  <h2 id="diagnostico">Cómo se diagnostica</h2>
+
+  <p>La herramienta es <code>explain('executionStats')</code> y lo que se compara son dos
+    números: <code>totalKeysExamined</code> contra <code>nReturned</code>. Cerca de uno a uno
+    significa que el índice está haciendo el trabajo con precisión. Examinar cien mil claves para
+    devolver diez significa que el índice cubre parte de la query pero no la parte selectiva.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Ves esto en el plan</th><th>Significa</th><th>Se arregla con</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><code>COLLSCAN</code></td>
+          <td>Recorrió toda la colección</td>
+          <td>Un índice sobre el campo del filtro</td>
+        </tr>
+        <tr>
+          <td>Etapa <code>SORT</code></td>
+          <td>El índice no provee el orden pedido</td>
+          <td>Reordenar el índice según ESR</td>
+        </tr>
+        <tr>
+          <td><code>usedDisk: true</code> con <code>spills &gt; 0</code></td>
+          <td>El sort no entró en 100 MB y volcó a disco</td>
+          <td>Índice que ya venga ordenado, o filtrar antes</td>
+        </tr>
+        <tr>
+          <td><code>totalKeysExamined</code> mucho mayor que <code>nReturned</code></td>
+          <td>El índice no cubre la parte selectiva</td>
+          <td>Agregar al índice el campo que discrimina</td>
+        </tr>
+        <tr>
+          <td><code>totalDocsExamined</code> mucho mayor que <code>nReturned</code></td>
+          <td>Va al documento y después descarta</td>
+          <td>Índice que cubra la query (index-only)</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <aside class="side">Dos cosas más que se preguntan: los índices sobre arrays se llaman
+    <strong>multikey</strong> y crean una entrada por elemento, y no podés compoundear dos campos
+    array porque la cantidad de entradas sería el producto de los dos largos. Y el índice
+    <strong>TTL</strong> (<code>{expireAfterSeconds: N}</code>) borra documentos vencidos solo,
+    con un monitor que corre cada 60 segundos por defecto.</aside>
+
+  <h2 id="pipeline">El aggregation pipeline y la regla que ya no es tuya</h2>
+
+  <p>El pipeline es una secuencia de etapas: <code>$match</code> filtra, <code>$group</code>
+    agrega, <code>$project</code> reforma, <code>$lookup</code> hace un left outer join,
+    <code>$unwind</code> aplana arrays, <code>$facet</code> corre varios sub-pipelines sobre la
+    misma entrada.</p>
+
+  <p>La regla que se enseña siempre es "poné el <code>$match</code> primero". Fui a medirla y me
+    encontré con que el optimizer ya lo hace por vos.</p>
+
+  <div class="callout note">
+    <span class="label">El experimento que no dio lo que esperaba</span>
+    <p>Escribí el pipeline a propósito con el <code>$match</code> al final y comparé tiempos
+      contra la versión con el <code>$match</code> adelante. Los dos dieron lo mismo, alrededor
+      de 1.015 ms. Miré el <code>explain</code> para entender por qué:</p>
+    <pre><code>escrito  : ["$lookup", "$unwind", "$match", "$group", "$sort"]
+ejecutado: ["$cursor", "$lookup", "$group", "$sort"]</code></pre>
+    <p>El optimizer movió el <code>$match</code> hasta el frente y lo absorbió dentro de la etapa
+      <code>$cursor</code>, que es la que puede usar índices. De paso hizo desaparecer el
+      <code>$unwind</code>, plegándolo dentro del <code>$lookup</code>. O sea que el consejo
+      clásico describe algo que ya pasa solo.</p>
+  </div>
+
+  <p>Entonces la regla útil es más fina: <strong>el optimizer mueve el <code>$match</code>
+    hacia arriba cuando puede probar que es seguro, y no puede cuando el predicado referencia un
+    campo que una etapa anterior calculó</strong>. Comparalo:</p>
+
+  <pre><code><span class="c">// predicado sobre la clave de agrupamiento: SÍ se mueve</span>
+[{$group: {_id: '$tenantId', revenue: {$sum: '$total'}}},
+ {$match: {_id: 't0'}}]
+<span class="c">// ejecutado: ["$cursor", "$group"]        el match desapareció hacia el índice</span>
+
+<span class="c">// predicado sobre un valor calculado: NO se mueve</span>
+[{$group: {_id: '$customerId', revenue: {$sum: '$total'}}},
+ {$match: {revenue: {$gt: 8000}}}]
+<span class="c">// ejecutado: ["$cursor", "$group", "$match"]   se queda donde está</span></code></pre>
+
+  <p>En ese segundo caso el <code>$match</code> se queda quieto por definición, porque
+    <code>revenue</code> no existe hasta que el <code>$group</code> lo calcula. Lo que sí podés
+    hacer, y es lo que el optimizer no puede inventar, es agregar un filtro sobre campos crudos
+    al principio:</p>
+
+  <pre><code>sin prefiltro crudo: [$group sobre 300.000, $match]     431 ms
+con prefiltro crudo: [$match, $group, $match]            74 ms   <span class="c">(5,8x)</span></code></pre>
+
+  <h2 id="lookup">El <code>$lookup</code> sin índice</h2>
+
+  <p>De todo lo que medí para esta lección, esto fue lo más violento. Mismo pipeline, con solo
+    2.160 documentos entrando al <code>$lookup</code> y 50.000 en la colección del otro lado:</p>
+
+  <pre><code>foreign field SIN índice     42.449 ms
+foreign field CON índice        100 ms      <span class="hl">424 veces más rápido</span></code></pre>
+
+  <p>Sin índice, el <code>$lookup</code> hace un scan de la colección entera <em>por cada
+    documento de entrada</em>. Es un N+1 corriendo adentro del motor de la base, donde ninguna
+    métrica de tu aplicación lo va a mostrar como N+1.</p>
+
+  <div class="callout trap">
+    <span class="label">Lo que igual conviene hacer, aunque el optimizer sea bueno</span>
+    <p>Que el optimizer reordene no es excusa para escribir el pipeline en cualquier orden. Yo
+      igual pongo el <code>$match</code> primero, por dos razones que no son de performance: se
+      lee mejor, y el día que agregás una etapa que bloquea el reordenamiento (un
+      <code>$addFields</code> que el predicado toque, por ejemplo) el filtro ya está donde tiene
+      que estar en vez de quedar colgado atrás sin que nadie lo note.</p>
+    <p>Lo que cambia es el argumento: no lo hago porque el motor sea tonto, lo hago porque el
+      motor tiene condiciones para ser inteligente y yo no quiero depender de que se cumplan.</p>
+  </div>
+
+  <h2 id="costo">El costo de los índices, medido</h2>
+
+  <p>Toda técnica tiene su precio. Insertando 50.000 documentos en la misma colección:</p>
+
+  <pre><code>0 índices extra:    782 ms
+5 índices extra:  1.239 ms      <span class="c">(1,6x más lento)</span></code></pre>
+
+  <p>Y en Mongo el problema se agrava porque los índices son triviales de agregar desde una shell
+    durante un incidente, y nadie los saca después. Auditar el uso con
+    <code>$indexStats</code> conviene que sea rutina y no algo que hacés una vez.</p>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">¿Por qué el campo de <code>sort</code> va antes del de rango en un índice
+      compuesto?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Dentro de un scan de rango los campos siguientes solo están ordenados dentro de cada valor, no globalmente, así que el índice deja de proveer el orden.">
+        Después del rango no hay orden</button>
+      <button class="opt"
+        data-explain="El tamaño del índice no cambia con el orden de los campos: son las mismas entradas.">
+        Porque ocupa menos espacio en disco</button>
+      <button class="opt"
+        data-explain="Los rangos se resuelven bien con B-trees; el problema es el orden que queda después.">
+        Porque los rangos no usan B-trees</button>
+      <button class="opt"
+        data-explain="Mongo indexa cualquier tipo comparable; el criterio no tiene que ver con el tipo.">
+        Porque las fechas se indexan distinto</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="La etapa SORT en el plan es la señal más rápida de todas: si está, el índice no te dio el orden y la base tuvo que ordenar aparte.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Un <code>$lookup</code> sobre un campo sin índice tardó 42 segundos donde con
+      índice tarda 100 ms. ¿Por qué?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Sin índice hace un collection scan por cada documento de entrada: un N+1 corriendo dentro del motor.">
+        Escanea la colección por cada documento</button>
+      <button class="opt"
+        data-explain="El lookup no copia colecciones a memoria: el problema es la cantidad de scans.">
+        Copia la colección entera a memoria</button>
+      <button class="opt"
+        data-explain="El lookup no abre conexiones nuevas: corre dentro del mismo motor de consulta.">
+        Abre una conexión nueva por documento</button>
+      <button class="opt"
+        data-explain="El volcado a disco afecta a los sorts y grupos grandes, no al join en sí.">
+        Vuelca todos los resultados a disco</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">¿En qué caso el optimizer <strong>no</strong> puede mover un <code>$match</code>
+      hacia el principio?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Si el predicado usa un campo que una etapa anterior calculó, ese campo no existe antes: el match se queda donde está.">
+        Cuando filtra por un campo calculado</button>
+      <button class="opt"
+        data-explain="Filtrar por la clave de agrupamiento sí se puede mover: lo verifiqué en el explain.">
+        Cuando filtra por la clave agrupada</button>
+      <button class="opt"
+        data-explain="Que exista un lookup no bloquea el reordenamiento: el optimizer lo atraviesa.">
+        Cuando el pipeline tiene un lookup</button>
+      <button class="opt"
+        data-explain="La cantidad de etapas no influye en si el predicado puede subir o no.">
+        Cuando el pipeline tiene muchas etapas</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Los mismos B-trees de siempre</li>
+    <li>ESR y sobre todo el porqué</li>
+    <li>Lo que cuesta equivocarse</li>
+    <li>Cómo lo diagnostico</li>
+    <li>El pipeline y lo que el optimizer ya hace</li>
+    <li>El lookup, que es donde duele</li>
+    <li>El costo de todo esto</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Los mismos B-trees de siempre.</b> Los índices de Mongo son B-trees, así que todo lo
+      que sé de relacional transfiere: estructura ordenada, regla del prefijo izquierdo en los
+      compuestos, y un costo en cada escritura. Un índice sobre A, B, C sirve para consultas
+      sobre A, sobre A y B, o sobre los tres, nunca sobre B solo.</p>
+
+    <p><b>ESR y sobre todo el porqué.</b> Lo específico de Mongo es el orden de los campos:
+      Equality primero, después Sort, después Range. El porqué es estructural. Dentro de un scan
+      de rango estás leyendo a lo largo de muchos valores del campo de rango, y los campos que
+      vienen después solo están ordenados dentro de cada uno de esos valores, no globalmente.
+      Entonces el índice ya no puede darte el orden y la base tiene que juntar todo y ordenarlo
+      aparte. Si el campo de sort va antes del de rango, las entradas ya vienen ordenadas.</p>
+
+    <p><b>Lo que cuesta equivocarse.</b> Lo medí sobre 300.000 documentos con la misma query y
+      los mismos veinte resultados: con el índice en orden ESR, veinte claves examinadas y sin
+      etapa de sort. Con los dos últimos campos invertidos, 29.400 claves y una etapa
+      <code>SORT</code> en el plan. Mil cuatrocientas setenta veces más trabajo para el mismo
+      resultado, porque el <code>limit</code> no se puede empujar hacia abajo hasta que el orden
+      exista. Y una corrección que vale la pena decir: se repite que un sort en memoria de más de
+      32 MB falla, y en Mongo 7 el límite es de 100 MB y además ya no falla, vuelca a disco solo.
+      Eso lo hace peor de encontrar, porque el síntoma pasó de un error ruidoso a lentitud
+      silenciosa.</p>
+
+    <p><b>Cómo lo diagnostico.</b> Con <code>explain('executionStats')</code>, comparando
+      <code>totalKeysExamined</code> contra <code>nReturned</code>. Cerca de uno a uno significa
+      que el índice trabaja con precisión; cien mil claves para devolver diez significa que cubre
+      parte de la query pero no la parte selectiva. Y miro los nombres de las etapas: un
+      <code>COLLSCAN</code> o una etapa <code>SORT</code> es lo que estoy tratando de eliminar, y
+      un <code>usedDisk: true</code> me dice que el sort no entró en memoria.</p>
+
+    <p><b>El pipeline y lo que el optimizer ya hace.</b> El pipeline es una secuencia de etapas y
+      la regla que se enseña es poner el <code>$match</code> primero. Cuando lo medí me encontré
+      con que el optimizer ya lo mueve por vos: escribí el pipeline con el match al final y en el
+      explain aparecía absorbido dentro de la etapa de cursor, que es la que usa índices, y de
+      paso el <code>$unwind</code> plegado dentro del <code>$lookup</code>. Donde no puede
+      moverlo es cuando el predicado referencia un campo que una etapa anterior calculó, un
+      <code>$match</code> sobre el resultado de un <code>$sum</code> por ejemplo. Ahí el que
+      tiene que poner el filtro sobre campos crudos al principio soy yo, y eso midió 74
+      milisegundos contra 431. Igual escribo el match primero siempre, no porque el motor sea
+      tonto sino porque tiene condiciones para ser inteligente y no quiero depender de que se
+      cumplan.</p>
+
+    <p><b>El lookup, que es donde duele.</b> El <code>$lookup</code> es un left outer join y
+      exige índice sobre el campo del otro lado. Sin él hace un scan de la colección completa por
+      cada documento de entrada, que es un N+1 corriendo adentro del motor donde ninguna métrica
+      de la aplicación lo va a mostrar como tal. Lo medí con apenas 2.160 documentos de entrada:
+      42 segundos sin índice contra 100 milisegundos con índice. Y el <code>$unwind</code>
+      multiplica documentos, así que si tengo que filtrar el array conviene hacerlo antes de
+      desarmarlo.</p>
+
+    <p><b>El costo de todo esto.</b> Cada índice cuesta throughput de escritura y memoria, porque
+      Mongo quiere el working set de índices en RAM. Lo medí en 1,6 veces más lento para insertar
+      cincuenta mil documentos con cinco índices extra. Lo que lo empeora en la práctica es que
+      agregar un índice desde una shell durante un incidente es trivial y nadie lo saca después,
+      así que auditar con <code>$indexStats</code> conviene que sea rutina. Y para agregaciones
+      pesadas en un endpoint caliente, la respuesta correcta suele no ser optimizar el pipeline
+      sino precomputarlo en una colección de rollup y servir una lectura indexada simple.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"Tengo un índice con todos los campos de la query"</td>
+          <td>"Tengo el índice en orden ESR. Sin eso aparece una etapa SORT y se lee 1.470 veces
+            más"</td>
+        </tr>
+        <tr>
+          <td>"Un sort de más de 32 MB falla"</td>
+          <td>"El límite es 100 MB y desde la 6.0 vuelca a disco en vez de fallar. La señal es
+            <code>usedDisk: true</code>"</td>
+        </tr>
+        <tr>
+          <td>"Hay que poner el <code>$match</code> primero porque si no escanea todo"</td>
+          <td>"El optimizer lo sube solo cuando puede. No puede si el predicado usa un campo
+            calculado, y ahí lo pongo yo"</td>
+        </tr>
+        <tr>
+          <td>"La query es lenta, le agrego un índice"</td>
+          <td>"Miro <code>keysExamined</code> contra <code>nReturned</code> y las etapas del plan
+            antes de agregar nada"</td>
+        </tr>
+        <tr>
+          <td>"Los índices son gratis"</td>
+          <td>"Cada uno cuesta escritura y RAM. Medido, cinco índices extra hicieron los inserts
+            1,6 veces más lentos"</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://www.mongodb.com/docs/manual/tutorial/equality-sort-range-guideline/">MongoDB
+      · The ESR (Equality, Sort, Range) Guideline</a>. Es corta y es la fuente canónica de la
+      regla. Elegí esta y no un artículo porque la sigla ESR se pregunta por su nombre, y conviene
+      haber leído la versión de la que salió el nombre.</p>
+    <p>Complementala con
+      <a href="https://www.mongodb.com/docs/manual/reference/explain-results/">Explain
+      Results</a>, que documenta cada campo del plan (incluidos <code>usedDisk</code> y
+      <code>spills</code>, que es donde verifiqué lo del volcado a disco), y con
+      <a href="https://www.mongodb.com/docs/manual/core/aggregation-pipeline-optimization/">Aggregation
+      Pipeline Optimization</a>, que lista qué reordenamientos hace el optimizer y
+      bajo qué condiciones.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Traeme un <code>explain</code> de verdad.</strong> Si tenés una consulta lenta del
+      trabajo, pegame la salida de <code>explain('executionStats')</code> y la leemos juntos:
+      primero las etapas, después <code>keysExamined</code> contra <code>nReturned</code>, y al
+      final decidimos si falta un índice o si el que hay está en el orden equivocado. Es mucho
+      más rápido que estos ejemplos para construir el ojo, porque ese plan te importa.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0403-embeber-referenciar-transacciones.html">&larr; Lección 0403</a>
+    <a class="primary" href="0405-sharding-replicacion-wide-column.html">Siguiente: sharding y replicación &rarr;</a>
+    <a href="../reference/nosql.html">Referencia: NoSQL</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>

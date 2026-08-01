@@ -1,0 +1,429 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0201 · Tipado estructural y varianza</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/typescript-lab.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0201 · TypeScript</p>
+    <h1>Tipado estructural: por qué compila lo que compila</h1>
+    <p class="standfirst">Cómo decide TypeScript que un tipo es asignable a otro, y los dos
+      agujeros que deja abiertos a propósito. Los dos aparecen en código normal, los dos pasan
+      <code>--strict</code>, y los dos rompen en runtime.</p>
+    <div class="meta-row">
+      <span>16 minutos</span>
+      <span>Corpus: <code>typescript-01</code>, <code>typescript-09</code></span>
+      <span>Todo verificado con tsc 7.0.2 y 5.9.3</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">El problema</h2>
+
+  <p>Estas dos cosas pasan en cualquier codebase de TypeScript, y las dos compilan limpias con
+    <code>--strict</code>:</p>
+
+  <pre><code><span class="c">// 1. el id equivocado, en el parámetro equivocado</span>
+type UserId = string;
+type OrderId = string;
+borrarUsuario(pedidoId);   <span class="c">// compila. Y borra a alguien.</span>
+
+<span class="c">// 2. un gato adentro de un array de perros</span>
+const dogs: Dog[] = [new Dog('rex')];
+const animals: Animal[] = dogs;
+animals.push(new Cat('michi'));
+dogs[1].bark();            <span class="c">// TypeError en runtime</span></code></pre>
+
+  <p>Ninguna de las dos es un bug del compilador. Las dos son consecuencias directas de cómo
+    TypeScript decide compatibilidad, y las dos tienen un arreglo de una línea. Esta lección es
+    para poder explicar el mecanismo, no para memorizar los dos casos.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer nada: en Java, dos clases con exactamente los mismos campos
+      son tipos distintos. En TypeScript no. Decí en voz alta por qué TypeScript
+      <strong>tuvo</strong> que hacerlo así, y una cosa que ganás y una que perdés.</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>Tuvo que hacerlo así porque describe JavaScript, y en JavaScript nadie declara nada:
+        pasás un object literal a una función y anda si tiene las propiedades correctas. Un
+        sistema nominal habría exigido reescribir todo el ecosistema.</p>
+      <p>Ganás: mockear es pasar un objeto literal con los tres campos que la función usa de
+        verdad, y el compilador te verifica que alcanza. Perdés: la intención de dominio.
+        <code>UserId</code> y <code>OrderId</code>, si los dos son <code>string</code>, son
+        literalmente el mismo tipo.</p>
+    </div>
+  </div>
+
+  <h2 id="estructural">Forma, no nombre</h2>
+
+  <p>La regla completa entra en una oración: <strong>A es asignable a B si A tiene, al menos,
+    todos los miembros que B pide, con tipos compatibles</strong>. De dónde vino A, cómo se llama
+    y quién lo declaró no participan de la decisión.</p>
+
+  <p>En un lenguaje nominal, como Java o C#, dos clases con campos idénticos siguen siendo tipos
+    distintos porque tienen nombres distintos, y para que una encaje donde va la otra hay que
+    declarar <code>implements</code> explícito. TypeScript funciona al revés, y no por gusto:
+    está describiendo JavaScript, donde nadie declara nada.</p>
+
+  <aside class="side">Esto es lo que hace que testear en TypeScript sea barato. Tu fake es un
+    object literal con las tres propiedades que la función realmente toca, y el compilador te
+    dice si alcanza. Sin framework de mocking, sin implementar una interfaz de veinte métodos.</aside>
+
+  <p>Probá las cinco variantes. Todo lo que dice el panel de salida se capturó corriendo
+    <code>tsc</code>, no está escrito a mano:</p>
+
+  <div class="tslab full" data-tslab>
+    <script type="application/json">
+    {
+      "title": "¿Es asignable?",
+      "version": "tsc 7.0.2 · --strict · idéntico en 5.9.3",
+      "cases": [
+        {
+          "label": "clase contra interface",
+          "code": "interface Point { x: number; y: number }\nclass Vec { constructor(public x: number, public y: number) {} }\n\nconst p: Point = new Vec(1, 2);",
+          "out": "(sin errores)",
+          "status": "ok",
+          "note": "<code>Vec</code> nunca dijo <code>implements Point</code> y no hace falta: tiene una <code>x</code> y una <code>y</code> numéricas, así que <em>es</em> un <code>Point</code>."
+        },
+        {
+          "label": "literal con una de más",
+          "code": "interface Point { x: number; y: number }\n\nconst q: Point = { x: 1, y: 2, z: 3 };",
+          "out": "a2-literal.ts(3,32): error TS2353: Object literal may only specify known properties, and 'z' does not exist in type 'Point'.",
+          "status": "error",
+          "note": "El <strong>excess property check</strong>. Si estructuralmente <code>{x, y, z}</code> satisface <code>Point</code>, ¿por qué falla? Porque es una heurística puntual contra typos, no una regla general sobre propiedades de más."
+        },
+        {
+          "label": "el mismo objeto, por variable",
+          "code": "interface Point { x: number; y: number }\n\nconst raw = { x: 1, y: 2, z: 3 };\nconst r: Point = raw;",
+          "out": "(sin errores)",
+          "status": "ok",
+          "note": "Objeto idéntico, resultado opuesto. El chequeo solo aplica a <strong>object literals frescos</strong>: en el momento en que pasa por una variable deja de ser fresco y manda la regla estructural. Esta asimetría es lo que se pregunta."
+        },
+        {
+          "label": "campos privados",
+          "code": "class Cuenta { private id = 1; }\nclass Pedido { private id = 1; }\n\nconst c: Cuenta = new Pedido();",
+          "out": "a4-privados.ts(4,7): error TS2322: Type 'Pedido' is not assignable to type 'Cuenta'.\n  Types have separate declarations of a private property 'id'.",
+          "status": "error",
+          "note": "La excepción: la identidad de un campo <code>private</code> incluye <em>dónde</em> se declaró. Dos clases con privados idénticos no son intercambiables, o sea que las clases con estado privado se comportan de forma nominal sin pedir nada."
+        },
+        {
+          "label": "dos ids que son lo mismo",
+          "code": "type UserId = string;\ntype OrderId = string;\n\ndeclare function borrarUsuario(id: UserId): void;\ndeclare const pedido: OrderId;\n\nborrarUsuario(pedido);",
+          "out": "(sin errores)",
+          "status": "ok",
+          "note": "Acá está la mordida real. Los dos alias son <code>string</code>, o sea el mismo tipo, o sea intercambiables. El alias documenta y no protege nada. El arreglo son los <em>branded types</em> y los vemos en la lección 0205."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <div class="callout key">
+    <span class="label">Lo que hay que poder decir</span>
+    <p>El excess property check aplica <strong>solo a object literals frescos</strong>. Mismo
+      objeto, pasado por una variable, entra sin chistar. No es una inconsistencia: es una
+      heurística deliberada para cazar typos en el lugar donde los typos pasan, que es cuando
+      escribís el objeto en el call site.</p>
+  </div>
+
+  <h2 id="varianza">La mordida profunda: varianza</h2>
+
+  <p>Hasta acá comparamos dos formas planas. La pregunta difícil aparece cuando una forma
+    <em>contiene</em> a la otra: si <code>Dog</code> es subtipo de <code>Animal</code>,
+    ¿<code>Dog[]</code> es subtipo de <code>Animal[]</code>? ¿Y una función que recibe
+    <code>Dog</code>, sirve donde se espera una que recibe <code>Animal</code>?</p>
+
+  <p>Las respuestas tienen nombre y van para lados opuestos.</p>
+
+  <dl>
+    <dt>Covarianza (mismo sentido)</dt>
+    <dd>Si <code>Dog</code> es subtipo de <code>Animal</code>, entonces <code>Dog[]</code> pasa
+      donde se espera <code>Animal[]</code>. Lo mismo con los <strong>tipos de retorno</strong>:
+      una función que devuelve <code>Dog</code> sirve donde se espera una que devuelve
+      <code>Animal</code>, porque quien llama recibe algo por lo menos tan específico como le
+      prometieron. Leer siempre es seguro.</dd>
+
+    <dt>Contravarianza (sentido opuesto)</dt>
+    <dd>Aplica a los <strong>parámetros</strong>. Una función que acepta cualquier
+      <code>Animal</code> sirve donde se espera una que acepta <code>Dog</code>, porque aguanta
+      todo lo que le puedan mandar y más. Al revés no: una que solo sabe manejar
+      <code>Dog</code> se rompe el día que le llega un <code>Cat</code>.</dd>
+  </dl>
+
+  <p>La covarianza de arrays es intuitiva y es donde está el agujero, porque un array
+    no es de solo lectura. Mirá las cuatro variantes:</p>
+
+  <div class="tslab full" data-tslab>
+    <script type="application/json">
+    {
+      "title": "El agujero de varianza",
+      "version": "tsc 7.0.2 · --strict · Node v25.1.0",
+      "cases": [
+        {
+          "label": "el agujero",
+          "code": "class Animal { constructor(public nombre: string) {} }\nclass Dog extends Animal { bark() { return 'woof'; } }\nclass Cat extends Animal { meow() { return 'miau'; } }\n\nconst dogs: Dog[] = [new Dog('rex')];\nconst animals: Animal[] = dogs;\nanimals.push(new Cat('michi'));\ndogs[1].bark();",
+          "out": "(sin errores)",
+          "status": "ok",
+          "note": "Cero errores con la configuración más estricta que hay. Cada línea es defendible por separado: la asignación la permite la covarianza, el <code>push</code> lo permite que un <code>Cat</code> es un <code>Animal</code>, y el <code>bark</code> lo permite que <code>dogs</code> está tipado <code>Dog[]</code>."
+        },
+        {
+          "label": "y en runtime",
+          "code": "$ node out/b1-covarianza.js",
+          "outLabel": "salida real de Node v25.1.0",
+          "out": "TypeError: dogs[1].bark is not a function\n    at Object.<anonymous> (out/b1-covarianza.js:17:9)",
+          "status": "error",
+          "note": "Este es el ejemplo que conviene tener listo para una entrevista: compila con <code>--strict</code> y explota. Es <strong>unsoundness documentada</strong>, no un bug. El equipo eligió usabilidad por sobre soundness y lo dijo explícito."
+        },
+        {
+          "label": "readonly lo cierra",
+          "code": "class Animal { constructor(public nombre: string) {} }\nclass Dog extends Animal { bark() { return 'woof'; } }\nclass Cat extends Animal { meow() { return 'miau'; } }\n\nconst dogs: Dog[] = [new Dog('rex')];\nconst animals: readonly Animal[] = dogs;\nanimals.push(new Cat('michi'));",
+          "out": "b2-readonly.ts(7,9): error TS2339: Property 'push' does not exist on type 'readonly Animal[]'.",
+          "status": "error",
+          "note": "Sin forma de escribir, la covarianza es genuinamente segura. Por eso la recomendación práctica: <code>readonly T[]</code> en los parámetros de tus funciones. No perdés nada (esa función no debería mutar tu array igual) y cerrás el agujero gratis."
+        },
+        {
+          "label": "propiedad función",
+          "code": "class Animal { nombre = 'x'; }\nclass Dog extends Animal { bark() {} }\n\ninterface Manejador { fn: (a: Animal) => void }\ndeclare const soloDogs: { fn: (d: Dog) => void };\n\nconst m: Manejador = soloDogs;",
+          "out": "b3-propiedad.ts(7,7): error TS2322: Type '{ fn: (d: Dog) => void; }' is not assignable to type 'Manejador'.\n  Types of property 'fn' are incompatible.\n    Type '(d: Dog) => void' is not assignable to type '(a: Animal) => void'.\n      Types of parameters 'd' and 'a' are incompatible.\n        Property 'bark' is missing in type 'Animal' but required in type 'Dog'.",
+          "status": "error",
+          "note": "Escrita como <strong>propiedad de tipo función</strong>, la contravarianza se chequea de verdad (eso hace <code>strictFunctionTypes</code>, que viene adentro de <code>strict</code>). Un manejador que solo sabe de perros no puede ocupar el lugar de uno que recibe cualquier animal."
+        },
+        {
+          "label": "método",
+          "code": "class Animal { nombre = 'x'; }\nclass Dog extends Animal { bark() {} }\n\ninterface Manejador { fn(a: Animal): void }\ndeclare const soloDogs: { fn(d: Dog): void };\n\nconst m: Manejador = soloDogs;",
+          "out": "(sin errores)",
+          "status": "ok",
+          "note": "<strong>Misma firma, sintaxis de método, silencio.</strong> Los métodos se chequean de forma <em>bivariante</em>: valen las dos direcciones. Y es a propósito, porque <code>Array&lt;Dog&gt;</code> asignable a <code>Array&lt;Animal&gt;</code> depende de que el parámetro de <code>push</code> no se chequee estricto."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <div class="callout note">
+    <span class="label">Una opinión discutible</span>
+    <p>A mí el agujero del array me parece la decisión correcta y me molesta cómo se enseña. Se
+      cuenta como si TypeScript se hubiera equivocado, y la alternativa habría sido que
+      <code>Dog[]</code> no fuera asignable a <code>Animal[]</code>: o sea, que la mitad del
+      código que ya existía dejara de compilar el día que salió <code>strictFunctionTypes</code>.
+      Un sistema de tipos sano que nadie adopta no sirve de nada.</p>
+    <p>Lo que sí me parece un error es que la bivarianza de métodos siga siendo <strong>invisible
+      y sin flag</strong>. La misma firma, escrita de dos maneras que se ven igual, se chequea
+      distinto y no hay opción para pedir la estricta. Eso no es un tradeoff explícito, es una
+      trampa. Si te lo discuten en una entrevista, esa es la parte donde tenés razón.</p>
+  </div>
+
+  <p>TypeScript 4.7 agregó anotaciones explícitas de varianza, <code>in</code> y <code>out</code>,
+    sobre los parámetros de tipo. Son sobre todo una herramienta de performance de compilación
+    para librerías grandes (declarás la varianza y el checker se ahorra inferirla), y de paso
+    documentan la intención en tipos genéricos complicados.</p>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Una clase <code>Vec</code> con <code>x</code> e <code>y</code> numéricas se
+      asigna a una variable tipada <code>Point</code>, sin ningún <code>implements</code>.
+      ¿Por qué compila?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="La compatibilidad se decide por los miembros, no por el nombre ni por una declaración explícita.">
+        Porque tiene los mismos miembros que Point</button>
+      <button class="opt"
+        data-explain="TypeScript no infiere herencia entre clases: la herencia se declara y acá no hay ninguna.">
+        Porque TypeScript infiere la herencia entre clases</button>
+      <button class="opt"
+        data-explain="El constructor no participa: lo que se compara es la forma de la instancia resultante.">
+        Porque el constructor recibe los mismos parámetros</button>
+      <button class="opt"
+        data-explain="No lo son: dos clases con campos privados iguales no son asignables entre sí.">
+        Porque las clases siempre son estructuralmente compatibles</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="La asignación la habilita la covarianza, el push lo habilita que un Cat es un Animal, y el bark lo habilita que dogs sigue tipado Dog[]. Cada paso es válido y el conjunto no.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Asignás un <code>Dog[]</code> a una variable <code>Animal[]</code>, hacés
+      <code>push</code> de un <code>Cat</code> por esa variable y después llamás
+      <code>bark()</code>. ¿Qué dice <code>tsc --strict</code>?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Cero errores. Es unsoundness deliberada: el crash aparece recién en runtime.">
+        No dice nada: compila sin errores</button>
+      <button class="opt"
+        data-explain="El push es válido para el compilador: la variable está tipada Animal[] y un Cat es un Animal.">
+        Marca un error en el push</button>
+      <button class="opt"
+        data-explain="La asignación es lo que la covarianza de arrays permite. Ahí no hay error.">
+        Marca un error en la asignación</button>
+      <button class="opt"
+        data-explain="strictFunctionTypes cambia el chequeo de parámetros de función, no la covarianza de arrays.">
+        Depende de si strictFunctionTypes está activo</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q"><code>{ fn: (d: Dog) =&gt; void }</code> asignado a
+      <code>{ fn: (a: Animal) =&gt; void }</code> falla. La misma firma escrita
+      <code>{ fn(d: Dog): void }</code> compila. ¿Por qué?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="strictFunctionTypes chequea contravarianza solo en propiedades de tipo función; los métodos quedan bivariantes.">
+        Los métodos se chequean de forma bivariante</button>
+      <button class="opt"
+        data-explain="El momento de resolución no cambia nada acá: lo que cambia es la regla de varianza aplicada.">
+        Las propiedades función se resuelven mucho después</button>
+      <button class="opt"
+        data-explain="strictNullChecks se ocupa de null y undefined, no tiene nada que ver con parámetros de función.">
+        Solo las propiedades pasan por strictNullChecks primero</button>
+      <button class="opt"
+        data-explain="Los métodos participan igual del chequeo estructural: lo que cambia es cómo se comparan sus parámetros.">
+        Los métodos no participan del chequeo estructural</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <p>Para la pregunta <em>"TypeScript usa tipado estructural. ¿Qué significa en la práctica y
+    dónde te muerde?"</em>. Aprendete los siete títulos en orden; el contenido de cada uno ya lo
+    sabés decir.</p>
+
+  <ol class="beat-index">
+    <li>Qué compara TypeScript</li>
+    <li>Por qué tuvo que ser así</li>
+    <li>El excess property check</li>
+    <li>Dónde muerde: los identificadores</li>
+    <li>La mordida profunda: varianza</li>
+    <li>Los métodos son bivariantes a propósito</li>
+    <li>Qué hago en la práctica</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Qué compara TypeScript.</b> La compatibilidad se decide por la forma, no por el nombre.
+      Si un tipo tiene todos los miembros que el otro pide, con tipos compatibles, es asignable,
+      sin importar dónde se declaró ni cómo se llama. No hace falta ningún <code>implements</code>.
+      Es al revés que Java o C#, donde dos clases con campos idénticos son tipos distintos porque
+      tienen nombres distintos.</p>
+
+    <p><b>Por qué tuvo que ser así.</b> Porque TypeScript describe JavaScript, y en JavaScript
+      nadie declara nada: le pasás un objeto literal a una función y anda si tiene las
+      propiedades correctas. Un sistema nominal habría obligado a reescribir el ecosistema entero.
+      Y para el día a día es una ventaja grande, sobre todo en tests: un fake es un objeto con
+      las tres propiedades que la función usa de verdad, y el compilador te verifica que
+      alcanza.</p>
+
+    <p><b>El excess property check.</b> Hay una excepción que conviene saber con precisión,
+      porque parece una inconsistencia y se pregunta. Si le pasás un objeto literal inline con
+      una propiedad que el tipo destino no declara, es error, porque casi siempre es un typo.
+      Pero si asignás ese mismo objeto a una variable y pasás la variable, no hay error, porque
+      ya no es un literal fresco y estructuralmente sí satisface el tipo. Mismo objeto, dos
+      resultados distintos. El chequeo es una heurística contra typos, no una regla general.</p>
+
+    <p><b>Dónde muerde: los identificadores.</b> El costo del tipado estructural es que se pierde
+      la intención de dominio. Si <code>UserId</code> y <code>OrderId</code> son los dos alias de
+      <code>string</code>, son literalmente el mismo tipo, y pasar uno donde va el otro compila
+      limpio y falla en runtime, posiblemente devolviendo los datos de otro cliente. Lo mismo con
+      centavos contra pesos, o Celsius contra Fahrenheit: la unidad vive en tu cabeza, no en el
+      tipo. El arreglo son los branded types, que es intersectar el primitivo con una propiedad
+      fantasma que no existe en runtime. Y una excepción útil: las clases con campos
+      <code>private</code> sí se comportan de forma nominal, porque la identidad del campo
+      privado incluye dónde se declaró.</p>
+
+    <p><b>La mordida profunda: varianza.</b> Cuando un tipo contiene a otro, la pregunta es en
+      qué dirección se hereda la compatibilidad. Los tipos de retorno y los contenedores son
+      covariantes: <code>Dog[]</code> pasa donde se espera <code>Animal[]</code>, y leer de ahí
+      es seguro. Los parámetros de función son contravariantes: una función que acepta cualquier
+      <code>Animal</code> sirve donde se espera una que acepta <code>Dog</code>, y no al revés.
+      El problema es que un array también se escribe. Asignás un <code>Dog[]</code> a una
+      variable <code>Animal[]</code>, hacés <code>push</code> de un <code>Cat</code>, y ahora tu
+      array de perros tiene un gato adentro. Eso compila con <code>--strict</code> y tira
+      <code>TypeError</code> en la línea siguiente. Es unsoundness documentada, no un bug.</p>
+
+    <p><b>Los métodos son bivariantes a propósito.</b> <code>strictFunctionTypes</code> hace que
+      la contravarianza se chequee de verdad, pero solo en propiedades declaradas con sintaxis de
+      tipo función. Los métodos, escritos con sintaxis de método, quedan bivariantes: valen las
+      dos direcciones. La razón es pragmática: <code>Array&lt;Dog&gt;</code> asignable a
+      <code>Array&lt;Animal&gt;</code> es algo que todo el mundo espera que funcione, y
+      <code>push</code> recibe un parámetro, así que la contravarianza estricta lo prohibiría.
+      Eligieron usabilidad. Mi crítica es que la diferencia sea invisible: la misma firma escrita
+      de dos maneras que parecen iguales se chequea distinto, y no hay flag para pedir la
+      estricta.</p>
+
+    <p><b>Qué hago en la práctica.</b> Dos hábitos, los dos baratos. Primero,
+      <code>readonly T[]</code> en los parámetros de las funciones: sin forma de escribir, la
+      covarianza es genuinamente segura, y esa función no debería mutar tu array de todos modos,
+      así que no perdés nada y la firma queda documentando que solo lee. Y segundo, brandear los
+      pocos tipos donde una confusión sería cara y silenciosa: identificadores, plata, unidades,
+      strings ya sanitizados. Brandear todo hace el codebase hostil y termina con gente casteando
+      para salir del paso, que es tener la ceremonia sin la seguridad.</p>
+  </div>
+
+  <h2 id="norepetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"TypeScript es de tipado estructural, o sea que es más flexible"</td>
+          <td>"Compara miembros, no nombres. Eso hace que mockear sea trivial y que dos tipos de
+            dominio con la misma forma sean el mismo tipo"</td>
+        </tr>
+        <tr>
+          <td>"No podés pasar propiedades de más"</td>
+          <td>"No podés en un object literal fresco. Por variable sí, porque el chequeo es una
+            heurística contra typos"</td>
+        </tr>
+        <tr>
+          <td>"El tipado estructural es inseguro"</td>
+          <td>"Lo inseguro es puntual y está documentado: los contenedores mutables covariantes y
+            los parámetros de método bivariantes"</td>
+        </tr>
+        <tr>
+          <td>"<code>strictFunctionTypes</code> chequea todos los parámetros"</td>
+          <td>"Solo los de propiedades declaradas como tipo función. Los métodos siguen
+            bivariantes y no hay flag para cambiarlo"</td>
+        </tr>
+        <tr>
+          <td>"Un alias de tipo te protege de confundir dos ids"</td>
+          <td>"Un alias documenta y no protege. Los dos siguen siendo <code>string</code>. Para
+            protegerte necesitás un brand"</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://www.typescriptlang.org/docs/handbook/type-compatibility.html">TypeScript
+      Handbook · Type Compatibility</a>. Es la única página que cubre las tres cosas de esta
+      lección en un solo lugar: la regla estructural, la sección
+      <em>Function Parameter Bivariance</em> con el ejemplo de los eventos, y por qué los
+      miembros <code>private</code> rompen la compatibilidad. Leela entera, son quince
+      minutos.</p>
+      <p>Si querés el porqué de la decisión y no solo la regla, el
+      <a href="https://github.com/microsoft/TypeScript/wiki/FAQ">FAQ del repo
+      de microsoft/TypeScript</a> tiene la sección sobre por qué los parámetros son bivariantes,
+      escrita por el equipo. Es la fuente para la frase "es a propósito".</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Traeme un tipo del trabajo.</strong> Si tenés una firma que te obligó a castear, o
+      un lugar donde el compilador te dejó pasar algo que después rompió, pegámela y la
+      diagnosticamos. Casi siempre es una de estas tres: excess property check, un contenedor
+      mutable covariante, o dos alias del mismo primitivo.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a class="primary" href="0202-any-unknown-never-narrowing.html">Siguiente: any, unknown, never y narrowing &rarr;</a>
+    <a href="../reference/typescript.html">Referencia: TypeScript</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/typescript-lab.js"></script>

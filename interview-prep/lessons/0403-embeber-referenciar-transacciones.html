@@ -1,0 +1,403 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0403 · Embeber, referenciar y transaccionar</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0403 · NoSQL</p>
+    <h1>Embeber, referenciar y transaccionar</h1>
+    <p class="standfirst">La decisión central de un document store se toma con dos preguntas, y
+      la tercera pregunta (qué tiene que cambiar junto) es la que la mayoría se saltea. Con
+      números medidos de qué pasa cuando un array crece sin techo.</p>
+    <div class="meta-row">
+      <span>18 minutos</span>
+      <span>Corpus: <code>nosql-05</code>, <code>nosql-10</code></span>
+      <span>Medido en MongoDB 7.0.39</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">El bug que anda perfecto en desarrollo</h2>
+
+  <p>Un post con sus comentarios embebidos. Funciona hermoso con cincuenta comentarios, que es
+    la cantidad que hay cuando lo mandás a producción. Seis meses después el post
+    viral tiene cuarenta mil, y falla en dos direcciones a la vez: las lecturas traen cuarenta
+    mil comentarios para mostrar diez, y cada escritura reescribe el documento entero.</p>
+
+  <p>El límite de 16 MB de Mongo se cita siempre como el motivo, y llega tarde. El problema
+    aparece mucho antes.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Contestá antes de leer: ¿cuál es <em>la</em> pregunta que decide si algo se
+      embebe o se referencia? Decila en voz alta. Y después decí una segunda pregunta que también
+      lo decida, distinta del tamaño.</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>La primera suele salir: si se lee siempre junto al padre. La segunda es la que casi
+        siempre falta y es la que más peso tiene en una entrevista: <strong>qué tiene que cambiar
+        de forma atómica</strong>. En Mongo la atomicidad es por documento, así que la decisión
+        de embeber no es solo de performance de lectura, es transaccional.</p>
+    </div>
+  </div>
+
+  <h2 id="las-tres">Las tres preguntas</h2>
+
+  <dl>
+    <dt>¿Tiene vida propia?</dt>
+    <dd>¿Alguien consulta esa cosa por su cuenta, o solo tiene sentido como parte de su padre?
+      Los ítems de una orden solo existen dentro de la orden: nadie consulta ítems de línea
+      cruzando todas las órdenes. Eso es candidato a embeber.</dd>
+
+    <dt>¿Crece sin techo?</dt>
+    <dd>Los comentarios crecen para siempre. Un documento de Mongo tiene un límite duro de 16 MB,
+      y mucho antes de llegar ahí un documento que crece se reescribe entero en cada append.</dd>
+
+    <dt>¿Qué tiene que cambiar junto?</dt>
+    <dd>En Mongo la atomicidad es por documento, incluyendo todos sus arrays y subdocumentos
+      anidados. Lo que tiene que cambiar de forma atómica probablemente tenga que vivir junto,
+      porque es la única manera de conseguirlo sin una transacción.</dd>
+  </dl>
+
+  <h2 id="medido">Lo que cuesta de verdad un array que crece</h2>
+
+  <p>Esto lo medí acá, en MongoDB 7.0.39, empujando comentarios de 200 bytes con
+    <code>$push</code> a un solo documento, y midiendo bloques de mil operaciones:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Comentarios acumulados</th><th>Tamaño del documento</th>
+            <th>Costo de un <code>$push</code></th><th>Contra el arranque</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>1.000</td><td>480 KB</td><td>5.081 us</td><td>1,0x</td></tr>
+        <tr><td>3.000</td><td>1.441 KB</td><td>8.364 us</td><td>1,6x</td></tr>
+        <tr><td>5.000</td><td>2.401 KB</td><td>13.576 us</td><td>2,7x</td></tr>
+        <tr><td>8.000</td><td>3.847 KB</td><td>22.018 us</td><td>4,3x</td></tr>
+        <tr><td>12.000</td><td>5.799 KB</td><td>29.578 us</td><td><strong>5,8x</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Los mismos 12.000 comentarios en una colección aparte, con índice sobre
+    <code>{postId: 1, at: -1}</code>, costaron <strong>4.418 us por insert y se mantuvieron
+    planos</strong>: el número 12.000 sale igual que el número 1. Ahí está la diferencia de
+    forma, no de constante.</p>
+
+  <div class="callout note">
+    <span class="label">Honestidad sobre estos números</span>
+    <p>Los 4.418 us del caso referenciado son casi todos round trip de <code>mongosh</code>, que
+      manda una operación por vez. Si tomás ese valor como piso, el trabajo real del
+      <code>$push</code> pasó de unos 660 us con el documento en 480 KB a unos 25.000 us con el
+      documento en 5,8 MB. La conclusión que me importa es la forma de la curva, no el valor
+      absoluto: el costo de embeber crece con el tamaño del documento y el de referenciar no.</p>
+  </div>
+
+  <p>Del lado de la lectura, sobre el documento de 12.000 comentarios:</p>
+
+  <pre><code>findOne() del documento entero                44 ms
+findOne() con {comments: {$slice: -10}}       7 ms
+find() indexado en la colección aparte         0 ms  <span class="c">(sub-milisegundo)</span></code></pre>
+
+  <h2 id="16mb">El límite de 16 MB, comprobado</h2>
+
+  <p>Existe y es duro. Este es el error real que devuelve el servidor:</p>
+
+  <pre><code>&gt; db.limits.insertOne({_id:'big', pad:'x'.repeat(16*1024*1024 + 1)})
+
+<span class="c">MongoServerError: object to insert too large.
+size in bytes: 16777245, max size: 16777216</span></code></pre>
+
+  <p>Un documento de 15,99 MB entra sin problema. El de 16 MB más un byte no. Podés confirmar el
+    límite desde el cliente con <code>db.hello().maxBsonObjectSize</code>, que devuelve
+    <code>16777216</code>.</p>
+
+  <div class="callout trap">
+    <span class="label">Por qué el límite no es el argumento</span>
+    <p>Si en una entrevista justificás no embeber diciendo "porque hay un límite de 16 MB", la
+      respuesta se queda corta, porque implica que hasta 15 MB estarías bien. La tabla de arriba
+      muestra que a los 5,8 MB las escrituras ya van casi seis veces más lento. El límite es una
+      red de contención, no el criterio.</p>
+  </div>
+
+  <h2 id="patrones">Los dos patrones que resuelven casi todo</h2>
+
+  <pre><code><span class="c">// EMBEBER: acotado, se lee junto, tiene que cambiar atómicamente</span>
+{ _id: 1, status: 'paid',
+  items: [{sku: 'A1', qty: 2, unitPriceCents: 999}],   <span class="c">// snapshot del precio</span>
+  shippingAddress: {street: '...', city: '...'} }
+
+<span class="c">// EXTENDED REFERENCE: embebé lo que pintás, referenciá el resto</span>
+{ _id: 9, title: 'Post',
+  author: {_id: 3, name: 'Agus', avatar: '/a.png'},    <span class="c">// denormalizado</span>
+  commentCount: 412 }                                   <span class="c">// el set completo aparte</span>
+
+<span class="c">// SUBSET: los últimos N embebidos, el resto en su colección</span>
+{ _id: 9, recentComments: [ <span class="c">/* los 10 más nuevos */</span> ] }
+
+<span class="c">// ANTI-PATRÓN: array sin techo</span>
+{ _id: 9, comments: [ <span class="c">/* ...40.000 y creciendo */</span> ] }</code></pre>
+
+  <div class="callout key">
+    <span class="label">La excepción donde duplicar es correcto</span>
+    <p>La regla dice referenciar lo compartido, porque embeber un producto en cada orden
+      convierte un cambio de precio en diez mil updates. En una orden querés el
+      <strong>snapshot histórico</strong> del precio y del nombre: lo que la orden guarda no es
+      el producto, es lo que se cobró ese día. Ahí duplicar es la decisión correcta y hay que
+      poder explicar por qué, porque suena a error y no lo es.</p>
+  </div>
+
+  <h2 id="arbol">El árbol de decisión</h2>
+
+  <div class="dtree full" data-nosql-tree="embeber-referenciar"></div>
+
+  <h2 id="transacciones">Transacciones: existen, y necesitarlas seguido es un síntoma</h2>
+
+  <p>Mongo tiene transacciones multi-documento desde la 4.0 en replica sets y desde la 4.2 en
+    clusters shardeados, con aislamiento por snapshot real. Así que la respuesta factual es sí.
+    La respuesta interesante es cuándo deberías querer una.</p>
+
+  <p>Una escritura a un solo documento siempre fue atómica, incluyendo todos sus arrays y
+    subdocumentos. Eso no es una limitación, es el diseño: el documento está pensado para ser el
+    límite transaccional. Cuando te encontrás necesitando una transacción sobre tres colecciones,
+    conviene frenar, porque suele significar que esas tres cosas son un solo agregado que alguien
+    partió por costumbre relacional.</p>
+
+  <div class="callout note">
+    <span class="label">El experimento que salió al revés de lo que esperaba</span>
+    <p>El corpus del que salió esta lección dice que las transacciones tienen un overhead
+      considerablemente mayor que una escritura de un solo documento. Fui a medirlo esperando
+      confirmarlo y me pasó lo contrario. Sobre el mismo replica set, con
+      <code>w: 'majority'</code> en los dos casos:</p>
+    <pre><code>3 escrituras sueltas, sin transacción     17.387 us
+las mismas 3 dentro de una transacción     7.373 us   <span class="c">(2,4x más rápido)</span></code></pre>
+    <p>Tiene sentido cuando lo pensás: la transacción paga <strong>un</strong> commit con write
+      concern majority en vez de tres. Contra <em>una</em> escritura de un solo documento la
+      transacción sí sale más cara (7.373 contra 5.860 us, o sea 1,2x), pero eso no es la
+      comparación honesta, porque una sola escritura no hace el mismo trabajo.</p>
+    <p>Entonces el argumento contra las transacciones pasa por otro lado: la
+      contención de locks entre documentos, el límite de 60 segundos de vida por defecto (lo
+      verifiqué: <code>transactionLifetimeLimitSeconds</code> vale 60), y sobre todo la
+      coordinación distribuida cuando el cluster está shardeado, que es donde el costo se
+      dispara. Prefiero decir eso, que es cierto, antes que repetir un argumento de latencia que
+      no se sostiene cuando lo medís.</p>
+  </div>
+
+  <p>El aislamiento es real, lo comprobé en la misma corrida:</p>
+
+  <pre><code>dentro de la transacción, A.balance  = 999999
+fuera de la transacción, A.balance  = 899
+después del abort, A.balance        = 899</code></pre>
+
+  <pre><code>const session = client.startSession();
+try {
+  await session.withTransaction(async () =&gt; {          <span class="c">// reintenta los transitorios</span>
+    await accounts.updateOne({_id: from}, {$inc: {balance: -amt}}, {session});
+    await accounts.updateOne({_id: to},   {$inc: {balance:  amt}}, {session});
+    await ledger.insertOne({from, to, amt}, {session});
+  }, {readConcern: {level: 'snapshot'}, writeConcern: {w: 'majority'}});
+} finally {
+  await session.endSession();
+}
+
+<span class="c">// Muchas veces mejor: que la unidad atómica sea UN documento</span>
+await carts.updateOne({_id}, {$push: {items: item}, $inc: {total: price}});</code></pre>
+
+  <p>Usá <code>withTransaction</code> y no el par manual de start y commit, porque implementa
+    por vos el reintento ante <code>TransientTransactionError</code>. Los reintentos son
+    obligatorios, no opcionales: código que no reintenta falla de forma intermitente bajo carga,
+    que es el tipo de bug que nunca aparece en testing y aparece el primer día en producción.</p>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">¿Cuál es el problema real de un array que crece sin techo, antes de llegar a los
+      16 MB?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Cada $push reescribe el documento entero: medido, pasó de 5.081 a 29.578 microsegundos al crecer de 480 KB a 5,8 MB.">
+        Cada append reescribe el documento completo</button>
+      <button class="opt"
+        data-explain="Mongo indexa arrays sin problema con índices multikey: uno por elemento.">
+        Mongo no puede indexar arrays largos</button>
+      <button class="opt"
+        data-explain="La atomicidad por documento se mantiene sin importar el tamaño del array.">
+        Se pierde la atomicidad del documento</button>
+      <button class="opt"
+        data-explain="El array mantiene su orden de inserción; ese no es el problema acá.">
+        El orden de los elementos cambia</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="La atomicidad por documento es lo que convierte la decisión de embeber en una decisión transaccional y no solo de performance de lectura.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Necesitás que dos campos cambien siempre juntos y no querés una transacción.
+      ¿Qué hacés?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="La atomicidad en Mongo es por documento: si viven en el mismo documento, un solo update los cambia atómicamente.">
+        Los ponés en el mismo documento</button>
+      <button class="opt"
+        data-explain="Un índice único garantiza unicidad, no atomicidad entre dos escrituras distintas.">
+        Creás un índice único y compuesto</button>
+      <button class="opt"
+        data-explain="Escribir ordenado no da atomicidad: un fallo en el medio deja el estado partido.">
+        Escribís uno justo después del otro</button>
+      <button class="opt"
+        data-explain="El write concern controla durabilidad y replicación, no atomicidad entre documentos.">
+        Subís el write concern a majority</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Embebés el precio del producto dentro de cada orden. ¿Está mal?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="La orden guarda lo que se cobró ese día, no el producto: es un snapshot histórico, y ahí duplicar es correcto.">
+        Está bien, es un snapshot histórico</button>
+      <button class="opt"
+        data-explain="Ese razonamiento aplica a datos vigentes, no a un valor histórico que no debe cambiar.">
+        Está mal, obliga a actualizar todo</button>
+      <button class="opt"
+        data-explain="El tamaño no es el criterio acá; un precio ocupa nada dentro de la orden.">
+        Está mal, agranda mucho el documento</button>
+      <button class="opt"
+        data-explain="La decisión no depende del motor sino de si el dato es histórico o vigente.">
+        Depende de la versión de Mongo</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Las dos preguntas de siempre</li>
+    <li>La tercera, que es la que falta</li>
+    <li>Qué pasa cuando el array crece</li>
+    <li>Los patrones con nombre</li>
+    <li>La excepción donde duplicar es correcto</li>
+    <li>Transacciones y por qué son un síntoma</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Las dos preguntas de siempre.</b> Primero, si esa cosa tiene vida propia o solo tiene
+      sentido como parte de su padre. Los ítems de línea de una orden solo existen dentro de la
+      orden, nadie los consulta cruzando todas las órdenes, así que son candidatos a embeber.
+      Segundo, si crece sin techo. Los comentarios de un post crecen para siempre, y ahí lo que
+      corresponde es referenciar.</p>
+
+    <p><b>La tercera, que es la que falta.</b> En Mongo la atomicidad es por documento,
+      incluyendo todos sus arrays y subdocumentos anidados. Entonces la pregunta no es solo qué
+      se lee junto, es <strong>qué tiene que cambiar junto</strong>. Todo lo que necesita
+      actualizarse de forma atómica sin recurrir a una transacción tiene que estar en el mismo
+      documento. Esa restricción sola decide el diseño en muchos casos, y es la parte que más se
+      saltea porque suena a performance y en realidad es correctitud.</p>
+
+    <p><b>Qué pasa cuando el array crece.</b> El límite de 16 MB es real y es duro, el servidor
+      te tira "object to insert too large" apenas lo pasás. Pero el problema llega mucho antes,
+      porque un documento que crece se reescribe entero en cada append. Lo medí en Mongo 7:
+      empujando comentarios de 200 bytes, con el documento en 480 KB cada push costaba 5.081
+      microsegundos, y con el documento en 5,8 MB costaba 29.578. Casi seis veces, y todavía
+      estaba a un tercio del límite. Los mismos comentarios en una colección aparte con índice se
+      mantuvieron planos en 4.418, o sea el comentario número doce mil cuesta lo mismo que el
+      primero. Del lado de la lectura, traer el documento entero eran 44 milisegundos contra
+      sub-milisegundo con el find indexado.</p>
+
+    <p><b>Los patrones con nombre.</b> El que resuelve la mayoría de los casos es la extended
+      reference: embebés los dos o tres campos que realmente pintás, el nombre y el avatar del
+      autor, y guardás la referencia para el resto. Te ahorrás el lookup en la lectura común y
+      aceptás que esos campos denormalizados necesitan una estrategia de actualización. El otro
+      es el subset pattern: embebés los diez comentarios más recientes para que el primer render
+      sea una sola lectura, y el conjunto completo vive en su colección. Eso acota el documento y
+      mantiene rápido el caso común.</p>
+
+    <p><b>La excepción donde duplicar es correcto.</b> La regla dice referenciar lo compartido,
+      porque embeber un producto en cada orden convierte un cambio de precio en diez mil updates.
+      En una orden querés el snapshot histórico del precio y el nombre: lo que la orden guarda no
+      es el producto, es lo que se cobró ese día. Duplicar ahí es la decisión correcta, y conviene
+      poder explicarlo porque a primera vista suena a error.</p>
+
+    <p><b>Transacciones y por qué son un síntoma.</b> Existen desde la 4.0 en replica sets y la
+      4.2 en sharded, con snapshot isolation real, y hay que usar <code>withTransaction</code>
+      porque implementa el reintento obligatorio ante errores transitorios. Ahora, el argumento
+      contra ellas que se repite es la latencia, y cuando lo medí no se sostuvo: las mismas tres
+      escrituras dentro de una transacción salieron 2,4 veces más rápido que sueltas, porque
+      pagás un commit con majority en vez de tres. El argumento verdadero es la contención de
+      locks entre documentos, el límite de sesenta segundos por defecto, y la coordinación
+      distribuida cuando el cluster está shardeado. Y el argumento de diseño, que es el que yo
+      daría: si el camino caliente necesita transacciones sobre tres colecciones todo el tiempo,
+      esas tres colecciones probablemente sean un solo agregado que se partió por costumbre
+      relacional, y si el modelo es genuinamente relacional entonces Postgres te va a servir
+      mejor. Decir eso en una entrevista vale más que defender la elección.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"No embebo porque hay un límite de 16 MB"</td>
+          <td>"No embebo porque el documento se reescribe entero en cada append. Medido, a 5,8 MB
+            las escrituras van 5,8 veces más lento"</td>
+        </tr>
+        <tr>
+          <td>"Embebo para no hacer joins"</td>
+          <td>"Embebo lo que se lee junto y lo que tiene que cambiar atómicamente, porque la
+            atomicidad en Mongo es por documento"</td>
+        </tr>
+        <tr>
+          <td>"Nunca dupliques datos"</td>
+          <td>"Duplico cuando el dato es un snapshot histórico. El precio en la orden es lo que
+            se cobró, no el precio del producto"</td>
+        </tr>
+        <tr>
+          <td>"Mongo no tiene transacciones"</td>
+          <td>"Las tiene desde la 4.0 con snapshot isolation. La pregunta es por qué las necesito
+            tan seguido"</td>
+        </tr>
+        <tr>
+          <td>"Las transacciones en Mongo son lentas"</td>
+          <td>"El costo real es la contención de locks y la coordinación en un cluster shardeado,
+            no la latencia del commit"</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://www.mongodb.com/docs/manual/data-modeling/">MongoDB · Data Modeling</a>,
+      y dentro de ahí la sección de
+      <a href="https://www.mongodb.com/docs/manual/data-modeling/design-patterns/">Design
+      Patterns</a>, que documenta con nombre el extended reference y el subset. Elegí la doc
+      oficial y no un artículo porque los patrones tienen nombre canónico y conviene usar ese
+      nombre en la entrevista: decir "extended reference" ubica la respuesta al instante.</p>
+    <p>Para el marco conceptual de por qué el documento es el límite transaccional, el capítulo
+      sobre agregados de <em>Learning Domain-Driven Design</em> de Khononov. El concepto de
+      agregado de DDD y el documento de Mongo son la misma idea vista desde dos lados.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Traeme un modelo tuyo y lo rompemos.</strong> Pasame el schema de una colección
+      real del trabajo y jugamos a proyectarla a tres años: qué array crece, qué campo
+      denormalizado se va a desincronizar, qué update va a necesitar una transacción. Es el
+      ejercicio que más rápido construye el ojo para esto, porque el modelo malo nunca se ve mal
+      el día que lo escribís.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0402-cap-pacelc-consistencia.html">&larr; Lección 0402</a>
+    <a class="primary" href="0404-indices-y-aggregation-mongo.html">Siguiente: índices y aggregation &rarr;</a>
+    <a href="../reference/nosql.html">Referencia: NoSQL</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/nosql-dtree.js"></script>

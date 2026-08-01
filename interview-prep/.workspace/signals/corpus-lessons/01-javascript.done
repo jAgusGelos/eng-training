@@ -1,0 +1,15 @@
+status: ok
+finished_at: 2026-07-31T01:15:53-03:00
+outputs:
+  - lessons/0101-closures-scope-fugas.html
+  - lessons/0102-prototypes-this.html
+  - lessons/0103-igualdad-copias.html
+  - lessons/0104-promesas-concurrencia.html
+  - lessons/0105-frecuencia-iteradores.html
+  - reference/javascript.html
+  - assets/javascript-lab.css
+  - assets/javascript-lab.js
+  - research/manifest-javascript.json
+  - research/resources-javascript.md
+  - learning-records/javascript-0001-corpus-a-lecciones.md
+notes: 5 lecciones 0101-0105 mas la referencia, que cubre los 20 ids del corpus (la agrupacion sugerida solo asignaba javascript-01 a -11; modules, events, functional, proxy y performance tienen seccion completa en reference/javascript.html). 7 datos del corpus estaban mal y quedaron corregidos con salida medida en Node v25.1.0, el detalle esta en el learning record. Componente nuevo propio assets/javascript-lab.{css,js} (drill de predecir la salida, 43 items), marcado como promovible en el manifest. No se toco ningun asset compartido ni se levanto ningun container.

@@ -1,0 +1,535 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0105 · Frecuencia e iteradores perezosos</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/javascript-lab.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0105 · JavaScript</p>
+    <h1>Frecuencia e iteradores perezosos</h1>
+    <p class="standfirst">Dos formas de no hacer trabajo que no hace falta. Debounce y throttle
+      deciden <em>cuándo en el tiempo</em>; iteradores y generadores deciden <em>cuándo por
+      demanda</em>. Las dos se piden escritas a mano en el pizarrón.</p>
+    <div class="meta-row">
+      <span>18 minutos</span>
+      <span>Corpus: <code>javascript-09</code>, <code>javascript-11</code>,
+        <code>javascript-17</code></span>
+      <span>Todo medido en Node v25.1.0</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">Por qué estas dos van en la misma lección</h2>
+
+  <p>Parecen temas sin relación y comparten la pregunta de fondo: <strong>cómo hacés que el
+    trabajo se ejecute solo cuando conviene</strong>. Debounce y throttle lo resuelven contra el
+    reloj, cuando el disparador viene demasiado seguido. Los iteradores lo resuelven contra la
+    demanda, cuando el consumidor tal vez no necesite todo.</p>
+
+  <p>Hay una diferencia práctica igual: debounce y throttle te los van a pedir <strong>escritos a
+    mano</strong>, es de los ejercicios de pizarrón más comunes que existen, y de generadores te
+    van a preguntar <strong>dónde los usaste</strong>, que es una pregunta bastante peor si nunca
+    los usaste.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer. Uno: veinte eventos, uno cada 25 ms. ¿Cuántas veces corre un
+      <code>debounce(fn, 100)</code> y cuántas un <code>throttle(fn, 100)</code>? Decí los dos
+      números. Dos: ¿qué diferencia hay entre un <em>iterable</em> y un <em>iterator</em>?</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>Los dos números están medidos abajo. Y si en la segunda dijiste que son lo mismo, es la
+        confusión estándar: son dos protocolos separados, y un generador es interesante porque
+        cumple los dos a la vez.</p>
+    </div>
+  </div>
+
+  <h2 id="frecuencia">Debounce y throttle: la diferencia en una imagen</h2>
+
+  <dl>
+    <dt>Debounce</dt>
+    <dd>Espera el <strong>silencio</strong>. Cada llamada reinicia el reloj, y la función corre
+      recién cuando pasan N ms sin que llegue nada. Una sola vez, al final.</dd>
+
+    <dt>Throttle</dt>
+    <dd>Impone un <strong>ritmo máximo</strong>. Corre, y después ignora todo hasta que pase el
+      intervalo. Mientras el stream siga vivo, sigue disparando a intervalos regulares.</dd>
+  </dl>
+
+  <p>Corrí los tres sobre el mismo stream: veinte eventos, uno cada 25 ms, o sea medio segundo de
+    tecleo continuo.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Envoltorio</th><th>Veces que corrió</th><th>En qué milisegundo</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>debounce(fn, 100)</code></td><td><strong>1</strong></td>
+          <td><code>581</code>, o sea 100 ms después del último evento</td></tr>
+        <tr><td><code>throttle(fn, 100)</code></td><td><strong>6</strong></td>
+          <td><code>0, 100, 200, 300, 400, 499</code></td></tr>
+        <tr><td><code>debounce(fn, 100, {maxWait: 200})</code></td><td><strong>3</strong></td>
+          <td><code>203, 430, 581</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>De ahí salen los casos de uso sin tener que memorizarlos. Búsqueda mientras se tipea:
+    debounce, porque no querés pegarle a la API en cada tecla y el único resultado que importa es
+    el último. Scroll, resize, mousemove: throttle, porque necesitás feedback
+    <em>durante</em> el gesto y una sola actualización al final no sirve de nada.</p>
+
+  <h3>Las implementaciones, que es lo que te van a pedir</h3>
+
+  <pre><code>function debounce(fn, espera) {
+  let id = null;
+  function envuelta(...args) {
+    clearTimeout(id);
+    id = setTimeout(() =&gt; { id = null; fn.apply(this, args); }, espera);
+  }
+  envuelta.cancel = () =&gt; { clearTimeout(id); id = null; };
+  return envuelta;
+}</code></pre>
+
+  <pre><code>function throttle(fn, intervalo, { leading = true, trailing = true } = {}) {
+  let ultima = 0, id = null, ultimosArgs = null;
+  return function envuelta(...args) {
+    const ahora = Date.now();
+    ultimosArgs = args;
+    if (!ultima &amp;&amp; !leading) ultima = ahora;
+    const restante = intervalo - (ahora - ultima);
+
+    if (restante &lt;= 0) {                    <span class="c">// pasó el intervalo: corre ya</span>
+      clearTimeout(id); id = null;
+      ultima = ahora;
+      fn.apply(this, args);
+    } else if (trailing &amp;&amp; !id) {           <span class="c">// agenda la última del intervalo</span>
+      id = setTimeout(() =&gt; {
+        ultima = leading ? Date.now() : 0;
+        id = null;
+        fn.apply(this, ultimosArgs);
+      }, restante);
+    }
+  };
+}</code></pre>
+
+  <p>Tres detalles que suman puntos cuando los escribís sin que te los pidan. Usá
+    <code>function</code> y no una flecha para la envuelta, así <code>this</code> pasa bien cuando
+    la usan como método. Guardá los últimos argumentos, porque el trailing edge tiene que correr
+    con los más recientes y no con los del primer evento. Y exponé <code>cancel</code>, porque los
+    componentes se desmontan con un timer pendiente y si no lo limpiás te queda un
+    <code>setState</code> sobre algo que ya no existe.</p>
+
+  <h3>Leading contra trailing, medido</h3>
+
+  <pre><code><span class="c">// 8 eventos, uno cada 30 ms, throttle de 100 ms</span>
+leading: true,  trailing: false  &rarr;  corrió en [1, 120] ms
+leading: false, trailing: true   &rarr;  corrió en [101, 221] ms</code></pre>
+
+  <p>El leading dispara al primer evento, así que la interfaz se siente inmediata. El trailing
+    garantiza que el último valor no se pierda. Lodash trae los dos en <code>true</code> por
+    defecto, que es lo que casi siempre querés: reacción inmediata y estado final correcto.</p>
+
+  <div class="callout trap">
+    <span class="label">El bug real del debounce, medido</span>
+    <p>Simulé a alguien tecleando un segundo entero sin pausar nunca 150 ms:</p>
+    <pre><code>debounce(autosave, 150)                 &rarr; al cumplirse el segundo: 0 guardados
+debounce(autosave, 150, {maxWait:300})  &rarr; al cumplirse el segundo: 2 guardados</code></pre>
+    <p>Cero. Un debounce puro con input genuinamente continuo <strong>no dispara nunca</strong>,
+      porque cada evento le reinicia el reloj. Es la explicación de "el autosave no guardó nada" y
+      de "el buscador no busca mientras escribo rápido". La solución es <code>maxWait</code>, que
+      fuerza una ejecución cuando pasó demasiado desde la primera llamada. Lodash lo trae; si lo
+      escribís a mano, mencionarlo vale tanto como escribir el debounce.</p>
+  </div>
+
+  <h3>Los dos errores de contexto</h3>
+
+  <p>En React, esto no hace nada:</p>
+
+  <pre><code>function Buscador() {
+  const buscar = debounce(pegarleALaApi, 300);   <span class="c">// se crea de nuevo en CADA render</span>
+  return &lt;input onChange={e =&gt; buscar(e.target.value)} /&gt;;
+}</code></pre>
+
+  <p>Cada tecla dispara un render, cada render crea una función nueva con su propio
+    <code>id</code> en <code>null</code>, y ese <code>clearTimeout</code> nunca cancela nada
+    porque cancela el timer de una instancia distinta. Vas a pegarle a la API en cada tecla igual.
+    Se arregla con <code>useMemo</code> o <code>useRef</code> para que la instancia sobreviva a
+    los renders, y con un <code>cancel</code> en el cleanup del efecto.</p>
+
+  <p>Y para scroll y resize específicamente, antes de llegar al throttle conviene mirar
+    <code>requestAnimationFrame</code>: si lo que hacés adentro es tocar el layout,
+    <code>rAF</code> te alinea con el ciclo de pintado del browser, así que hacés un trabajo por
+    frame en vez de un número arbitrario por intervalo. El throttle es mejor cuando lo
+    que limitás es una llamada de red o un cálculo, no una actualización visual.</p>
+
+  <h2 id="protocolos">Los dos protocolos de iteración</h2>
+
+  <p>Se confunden todo el tiempo y son dos cosas separadas:</p>
+
+  <dl>
+    <dt>Iterable</dt>
+    <dd>Un objeto que tiene un método bajo la clave <code>Symbol.iterator</code>. Ese método
+      devuelve un iterator. Es lo que hace que algo funcione con <code>for…of</code>, spread y
+      destructuring.</dd>
+
+    <dt>Iterator</dt>
+    <dd>Un objeto con un método <code>next()</code> que devuelve
+      <code>{ value, done }</code>. Es el que efectivamente produce los valores.</dd>
+  </dl>
+
+  <p>Acá está el uso concreto de los símbolos, que si no se explica queda como trivia:
+    <strong><code>Symbol.iterator</code> es una clave que no puede colisionar con ninguna de tus
+    propiedades</strong>, y por eso el lenguaje puede usarla como punto de enganche sin pisarle
+    nada a nadie. Lo mismo <code>Symbol.asyncIterator</code> para <code>for await…of</code>,
+    <code>Symbol.toPrimitive</code> para la coerción y <code>Symbol.hasInstance</code> para
+    <code>instanceof</code>.</p>
+
+  <pre><code>const rango = {
+  desde: 1, hasta: 3,
+  [Symbol.iterator]() {
+    let n = this.desde; const hasta = this.hasta;
+    return { next: () =&gt; n &lt;= hasta ? { value: n++, done: false }
+                                    : { value: undefined, done: true } };
+  },
+};
+
+[...rango];              <span class="c">// [1, 2, 3]</span>
+const [a, b] = rango;    <span class="c">// a = 1, b = 2</span></code></pre>
+
+  <p>Un generador te da lo mismo en una línea, y además es su propio iterable
+    (<code>g[Symbol.iterator]() === g</code>), así que lo podés pasar directo a un
+    <code>for…of</code>:</p>
+
+  <pre><code>function* rangoGen(desde, hasta) {
+  for (let n = desde; n &lt;= hasta; n++) yield n;
+}</code></pre>
+
+  <h2 id="pereza">La pereza, medida</h2>
+
+  <p>Un generador no hace nada hasta que le pedís. Eso deja de ser una frase de manual cuando lo
+    contás:</p>
+
+  <pre><code>let ejecuciones = 0;
+function* infinito() { let n = 0; while (true) { ejecuciones++; yield n++; } }
+
+for (const v of infinito()) { if (++tomados === 3) break; }
+<span class="c">// ejecuciones = 3        ← un while(true) que no se cuelga</span>
+
+Array.from({ length: 100000 }, () =&gt; { ejecuciones++; return 1; }).slice(0, 3);
+<span class="c">// ejecuciones = 100000   ← construí cien mil para quedarme con tres</span></code></pre>
+
+  <p>Tres contra cien mil, para el mismo resultado. Y hay una segunda propiedad que se olvida: la
+    memoria es <strong>constante</strong>, porque nunca existe la colección entera. Por eso los
+    generadores son la forma limpia de leer un archivo enorme o de recorrer una API paginada.</p>
+
+  <pre><code>async function* todosLosItems() {
+  let cursor = 0;
+  while (cursor !== null) {
+    const p = await traerPagina(cursor);
+    yield* p.items;
+    cursor = p.siguiente;
+  }
+}
+
+<span class="c">// medido, sobre una API de 4 páginas de 3 items:</span>
+<span class="c">// pedí 4 items y corté  →  2 requests HTTP</span>
+<span class="c">// consumí todo          →  4 requests HTTP</span></code></pre>
+
+  <p>El consumidor escribe <code>for await (const item of todosLosItems())</code> y no se entera
+    de que hay paginación. Si corta antes, las páginas que faltan no se piden nunca. Es de los
+    lugares donde los generadores ganan sin discusión, y es la respuesta que conviene tener lista
+    para "¿dónde los usaste en producción?".</p>
+
+  <h3>Cancelación y limpieza</h3>
+
+  <pre><code>function* conLimpieza() {
+  try { yield 1; yield 2; yield 3; }
+  finally { cerrarArchivo(); }
+}
+
+for (const v of conLimpieza()) { if (v === 2) break; }
+<span class="c">// leí 1 | leí 2 | finally corrió: cerré el archivo</span></code></pre>
+
+  <p>Salir con <code>break</code> hace que <code>for…of</code> llame a <code>.return()</code> del
+    iterador, y eso ejecuta el <code>finally</code>. O sea que un generador es un buen lugar para
+    tener un recurso abierto: la limpieza está garantizada aunque el consumidor abandone. Este es
+    también el mecanismo por el que Redux-Saga podía cancelar tareas en curso.</p>
+
+  <div class="callout note">
+    <span class="label">El tradeoff, y el número no me dio lo que esperaba</span>
+    <p>La versión que circula es "los generadores son más lentos, usalos solo cuando necesitás
+      pereza". Medí sumar diez millones de enteros de tres maneras:</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Forma</th><th>Tiempo</th><th>Contra el <code>for</code> plano</th></tr></thead>
+        <tbody>
+          <tr><td><code>for</code> plano</td><td>43,3 ms</td><td>1x</td></tr>
+          <tr><td>Generador</td><td>234,7 ms</td><td><strong>5,4x</strong></td></tr>
+          <tr><td>Materializando el array antes</td><td>612,3 ms</td><td><strong>14,1x</strong></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>El generador es cinco veces más lento que un <code>for</code> pelado, sí. Pero es
+      <strong>casi tres veces más rápido</strong> que la alternativa ansiosa realista, que es
+      construir la colección y después recorrerla. La comparación honesta casi nunca es contra un
+      <code>for</code> índice a índice: es contra un <code>map</code> encadenado con un
+      <code>filter</code> que crea arrays intermedios.</p>
+    <p>Así que la formulación que me parece correcta: si podés escribir un <code>for</code>
+      plano, escribilo. Si la alternativa real es materializar colecciones intermedias, el
+      generador gana en tiempo y en memoria. Lo que sí sostengo del tradeoff original es lo otro:
+      debuggear un generador es genuinamente peor, porque la ejecución entra y sale del cuerpo, y
+      el stack trace no te muestra el recorrido.</p>
+  </div>
+
+  <h2 id="drill">Comprometete con una respuesta</h2>
+
+  <div class="jslab full" data-jslab="frecuencia">
+    <div class="jslab-fallback">Este bloque necesita JavaScript activado. Las respuestas están
+      en el cuerpo de la lección.</div>
+  </div>
+
+  <h2 id="quiz">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Veinte eventos, uno cada 25 ms. ¿Cuántas veces corre un
+      <code>debounce(fn, 100)</code> y cuántas un <code>throttle(fn, 100)</code>?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Medido: el debounce una sola vez a los 581 ms, el throttle seis veces en 0, 100, 200, 300, 400 y 499 ms.">
+        Una vez el debounce, seis el throttle</button>
+      <button class="opt"
+        data-explain="Sería al revés: el debounce colapsa el stream, el throttle lo espacia.">
+        Veinte veces el debounce, una el throttle</button>
+      <button class="opt"
+        data-explain="Esa es la versión sin envolver nada: los dos existen para evitar eso.">
+        Las veinte los dos, sin ninguna diferencia</button>
+      <button class="opt"
+        data-explain="Los números están cambiados de lugar entre los dos envoltorios.">
+        Seis el debounce, una vez el throttle</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Traer maxWait sin que te lo pregunten vale tanto como escribir bien el debounce: demuestra que pensaste el caso degenerado y no solo el feliz.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Alguien teclea un segundo entero sin pausar nunca 150 ms. Con
+      <code>debounce(autosave, 150)</code>, ¿cuántas veces guardó al cumplirse ese segundo?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Medido: cero. Cada evento reinicia el reloj, así que un debounce puro con input continuo no dispara nunca. Con maxWait de 300 ms, guardó 2 veces en el mismo segundo.">
+        Ninguna, y ese es el bug</button>
+      <button class="opt"
+        data-explain="Ese es el comportamiento de un throttle de 150 ms, no de un debounce.">
+        Seis veces, una cada 150 ms</button>
+      <button class="opt"
+        data-explain="Dispararía al principio solo si estuviera configurado con leading edge.">
+        Una sola vez, justo al principio</button>
+      <button class="opt"
+        data-explain="El leading cambia si hay una llamada inicial, no el problema del silencio.">
+        Depende del leading edge que configures</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Un <code>async function*</code> recorre una API de 4 páginas de 3 items. Pedís
+      4 items y cortás con <code>break</code>. ¿Cuántos requests salen?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Medido: 2. La segunda página se pide recién al pedir el cuarto item, y la tercera y la cuarta no se piden nunca. Consumiendo todo, son 4.">
+        Dos, y las otras nunca</button>
+      <button class="opt"
+        data-explain="Serían cuatro si el generador trajera todo antes de empezar a entregar.">
+        Cuatro, una por cada página</button>
+      <button class="opt"
+        data-explain="Con tres items por página, cuatro items necesitan dos páginas.">
+        Uno solo, con todo adentro</button>
+      <button class="opt"
+        data-explain="No hay precarga: el cuerpo avanza solo cuando le pedís el próximo valor.">
+        Cuatro, porque el generador precarga</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">Las respuestas, de corrido</h2>
+
+  <h3>"Implementá debounce y throttle. ¿Cuándo usás cada uno?"</h3>
+
+  <ol class="beat-index">
+    <li>La diferencia en una oración</li>
+    <li>Cómo lo implemento</li>
+    <li>Leading contra trailing</li>
+    <li>El caso degenerado</li>
+    <li>Los dos errores de contexto</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>La diferencia en una oración.</b> El debounce espera el silencio: cada llamada reinicia
+      el reloj y la función corre recién cuando pasan N milisegundos sin que llegue nada. El
+      throttle impone un ritmo máximo: corre, y después ignora todo hasta que pase el intervalo.
+      Lo medí con veinte eventos separados por veinticinco milisegundos: el debounce de cien corrió
+      una sola vez y el throttle de cien corrió seis. De ahí salen los casos de uso: búsqueda
+      mientras se tipea va con debounce porque solo importa el último valor, y scroll o resize van
+      con throttle porque necesitás feedback durante el gesto.</p>
+
+    <p><b>Cómo lo implemento.</b> El debounce es un <code>setTimeout</code> que se limpia en cada
+      llamada. El throttle guarda el timestamp de la última ejecución y compara contra el
+      intervalo. Tres detalles que pongo siempre: uso <code>function</code> en vez de flecha para
+      que <code>this</code> pase bien si la usan como método, guardo los últimos argumentos porque
+      el trailing tiene que correr con los más recientes, y expongo <code>cancel</code> y
+      <code>flush</code>, porque los componentes se desmontan con un timer pendiente.</p>
+
+    <p><b>Leading contra trailing.</b> El leading dispara en el primer evento y hace que la
+      interfaz se sienta inmediata; el trailing garantiza que el último valor no se pierda. Medido:
+      con leading solo corrió en el milisegundo uno y en el ciento veinte; con trailing solo, en
+      el ciento uno y el doscientos veintiuno. Lodash trae los dos activados por defecto, que es
+      lo que se quiere casi siempre.</p>
+
+    <p><b>El caso degenerado.</b> Y este es el que conviene traer sin que te lo pregunten: con
+      input genuinamente continuo, un debounce puro no dispara nunca. Lo medí simulando a alguien
+      que teclea un segundo entero sin pausar: cero guardados. Es el bug detrás de "el autosave no
+      guardó nada". Se arregla con <code>maxWait</code>, que fuerza una ejecución cuando pasó
+      demasiado desde la primera llamada.</p>
+
+    <p><b>Los dos errores de contexto.</b> Uno, en React: si creás la función debounceada en el
+      cuerpo del componente, se crea una instancia nueva en cada render, cada una con su propio
+      timer, y el resultado es que no debouncea nada. Va en un <code>useMemo</code> o en un
+      <code>useRef</code>, con <code>cancel</code> en el cleanup. Dos, para scroll y resize, si
+      lo que hacés adentro es tocar el layout, conviene <code>requestAnimationFrame</code> antes
+      que un throttle, porque te alinea con el ciclo de pintado y hacés un trabajo por frame.</p>
+  </div>
+
+  <h3>"¿Qué son los generadores y los iteradores? ¿Dónde los usaste?"</h3>
+
+  <ol class="beat-index">
+    <li>Los dos protocolos, separados</li>
+    <li>Qué agrega el generador</li>
+    <li>Para qué sirve la pereza</li>
+    <li>Dónde lo usé de verdad</li>
+    <li>El tradeoff</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Los dos protocolos, separados.</b> Un <em>iterable</em> es un objeto que tiene un método
+      bajo la clave <code>Symbol.iterator</code>, y ese método devuelve un <em>iterator</em>. El
+      iterator es el que tiene <code>next()</code> y devuelve <code>{ value, done }</code>. La
+      distinción importa porque son responsabilidades distintas: uno dice "se me puede recorrer",
+      el otro es el recorrido concreto con su estado. Cumplir el primero es lo que hace que algo
+      funcione con <code>for…of</code>, spread y destructuring. Y de paso es el mejor ejemplo de
+      para qué existen los símbolos: es una clave que no puede colisionar con ninguna propiedad
+      tuya, así que el lenguaje la usa de punto de enganche sin pisar nada.</p>
+
+    <p><b>Qué agrega el generador.</b> Una función que se puede pausar. Cada <code>yield</code>
+      entrega un valor y congela la ejecución ahí mismo hasta que le pidan el próximo. El motor te
+      arma el iterator solo, y además el generador es su propio iterable, así que lo podés pasar
+      directo a un <code>for…of</code>. Escribir un iterator a mano son diez líneas; con
+      <code>function*</code> es una.</p>
+
+    <p><b>Para qué sirve la pereza.</b> Para no hacer trabajo que nadie pidió, y lo medí: tomar
+      tres valores de un generador infinito ejecuta el cuerpo tres veces, mientras que construir
+      un array de cien mil y quedarse con los primeros tres lo ejecuta cien mil veces. Y la
+      memoria queda constante, porque la colección entera nunca existe. Eso te habilita
+      secuencias infinitas y streams de archivos grandes sin cargarlos.</p>
+
+    <p><b>Dónde lo usé de verdad.</b> El caso más claro es recorrer una API paginada con un
+      <code>async function*</code>: el generador se encarga del cursor y hace
+      <code>yield*</code> de los items, y el consumidor escribe un <code>for await…of</code> sin
+      enterarse de que hay páginas. Lo medí: pidiendo cuatro items de una API de cuatro páginas
+      salieron dos requests, y las otras dos páginas no se pidieron nunca. Sumo también la
+      limpieza: si el consumidor corta con <code>break</code>, <code>for…of</code> llama a
+      <code>.return()</code> y eso ejecuta el <code>finally</code> del generador, así que es un
+      buen lugar para tener un recurso abierto. Es el mismo mecanismo por el que Redux-Saga podía
+      cancelar tareas y por el que sus efectos eran testeables: el generador cede una descripción
+      de qué hacer y el runtime decide si la ejecuta o le inyecta un mock.</p>
+
+    <p><b>El tradeoff.</b> Un generador aloca un objeto iterator y cada <code>next</code> es una
+      llamada con restauración de estado, así que es medible: sumando diez millones de enteros me
+      dio cinco veces más lento que un <code>for</code> plano. Ahora, lo mismo materializando el
+      array antes fue catorce veces más lento, o sea que contra la alternativa ansiosa realista el
+      generador gana. Así que el costo que sí sostengo es otro: debuggear un generador es peor,
+      porque la ejecución entra y sale del cuerpo y el stack no te muestra el recorrido. Los uso
+      cuando la pereza me compra algo concreto, no por estilo.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"Debounce y throttle son parecidos"</td>
+          <td>Uno espera el <strong>silencio</strong> y corre una vez; el otro impone un
+            <strong>ritmo</strong> y corre varias. Medido: 1 contra 6 sobre el mismo stream.</td>
+        </tr>
+        <tr>
+          <td>Escribir un debounce sin <code>cancel</code></td>
+          <td>El componente se desmonta con el timer colgado. <code>cancel</code> y
+            <code>flush</code> son parte del ejercicio.</td>
+        </tr>
+        <tr>
+          <td>"Con debounce el autosave siempre guarda"</td>
+          <td>Con input continuo, un debounce puro <strong>no dispara nunca</strong>. Para eso
+            está <code>maxWait</code>.</td>
+        </tr>
+        <tr>
+          <td>Crear el debounce en el cuerpo del componente</td>
+          <td>Se recrea en cada render y no debouncea nada. Va en <code>useMemo</code> o
+            <code>useRef</code>.</td>
+        </tr>
+        <tr>
+          <td>Usar "iterable" e "iterator" como sinónimos</td>
+          <td>El iterable tiene <code>Symbol.iterator</code>; el iterator tiene
+            <code>next()</code>. Un generador cumple los dos.</td>
+        </tr>
+        <tr>
+          <td>"Los símbolos sirven para propiedades privadas"</td>
+          <td>No son privados: <code>Object.getOwnPropertySymbols</code> los lista. Sirven para
+            claves <strong>sin colisión</strong> y para enganchar protocolos.</td>
+        </tr>
+        <tr>
+          <td>"Los generadores son lentos"</td>
+          <td>Cinco veces más lentos que un <code>for</code> plano, y tres veces más
+            <strong>rápidos</strong> que materializar la colección.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Iteration_protocols">MDN
+      · Iteration protocols</a>. La elijo porque separa los dos protocolos de entrada, que es
+      donde se cae la respuesta, y muestra cómo implementarlos a mano antes de mostrar el atajo
+      con <code>function*</code>. Ese orden es el correcto para poder explicarlo.</p>
+    <p>Para debounce y throttle, la mejor pieza sigue siendo
+      <a href="https://css-tricks.com/debouncing-throttling-explained-examples/">Debouncing and
+      Throttling Explained Through Examples</a>, de David Corbacho, que tiene demos interactivas
+      con las que se ve la diferencia en vez de leerla. Y vale mirar el código de
+      <a href="https://lodash.com/docs/">lodash</a>: <code>throttle</code> ahí es
+      <code>debounce</code> con <code>maxWait</code>, y entender por qué son la misma función
+      ordena bastante.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Soy tu profesor en esta sesión.</strong> El debounce te lo van a pedir escrito, así
+      que la mejor práctica acá es que lo escribas de cero sin mirar y me lo pegues: te marco lo
+      que falta como si fuera el pizarrón. También podemos ir por lo que quedó abierto: cómo se
+      escribe <code>throttle</code> en términos de <code>debounce</code>, qué hace
+      <code>yield*</code> con otro generador, o cómo se cancela un
+      <code>for await…of</code> a mitad de camino.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0104-promesas-concurrencia.html">&larr; Lección 0104: promesas y concurrencia</a>
+    <a class="primary" href="../reference/javascript.html">Referencia: JavaScript &rarr;</a>
+    <a href="../MISSION.md">Misión</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/javascript-lab.js"></script>

@@ -1,0 +1,289 @@
+/* ============================================================================
+   event-loop-sim.css · estilos del simulador de event loop.
+   Componente compartido: lo usan las lecciones 0001 y 0002 y la referencia.
+   Pide assets/course.css cargado antes (usa sus tokens de color).
+   ========================================================================= */
+
+.els {
+  border: 1px solid var(--rule-hard);
+  border-radius: var(--radius);
+  background: var(--paper-sunk);
+  margin: 1.75rem 0;
+  font-family: var(--sans);
+  overflow: hidden;
+}
+
+/* --- Barra de escenarios ------------------------------------------------ */
+
+.els-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  border-bottom: 1px solid var(--rule);
+  background: var(--paper);
+}
+.els-tab {
+  font-family: var(--sans);
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.55rem 0.85rem;
+  border: 0;
+  border-right: 1px solid var(--rule);
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--ink-faint);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.els-tab:hover { color: var(--ink); }
+.els-tab[aria-selected="true"] {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  background: var(--paper-sunk);
+}
+
+/* --- Cuerpo ------------------------------------------------------------- */
+
+.els-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0;
+}
+@media (max-width: 54rem) {
+  .els-body { grid-template-columns: minmax(0, 1fr); }
+}
+
+.els-left {
+  border-right: 1px solid var(--rule);
+  min-width: 0;
+}
+@media (max-width: 54rem) {
+  .els-left { border-right: 0; border-bottom: 1px solid var(--rule); }
+}
+
+.els-panel-title {
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--ink-faint);
+  padding: 0.5rem 0.8rem 0.35rem;
+  margin: 0;
+}
+
+/* --- Código ------------------------------------------------------------- */
+
+.els-code {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  line-height: 1.65;
+  margin: 0;
+  padding: 0 0 0.6rem;
+  overflow-x: auto;
+  counter-reset: elsline;
+}
+.els-code .ln {
+  display: block;
+  padding: 0 0.8rem 0 2.4rem;
+  position: relative;
+  white-space: pre;
+  color: var(--ink-soft);
+  border-left: 2px solid transparent;
+}
+.els-code .ln::before {
+  counter-increment: elsline;
+  content: counter(elsline);
+  position: absolute;
+  left: 0;
+  width: 1.8rem;
+  text-align: right;
+  color: var(--ink-faint);
+  opacity: 0.5;
+  font-size: 0.68rem;
+}
+.els-code .ln.is-active {
+  background: var(--accent-soft);
+  border-left-color: var(--accent);
+  color: var(--ink);
+}
+
+/* --- Fases -------------------------------------------------------------- */
+
+.els-phases {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.22rem;
+  padding: 0.15rem 0.8rem 0.7rem;
+}
+.els-phase {
+  font-size: 0.6rem;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  padding: 0.2rem 0.4rem;
+  border-radius: 3px;
+  border: 1px solid var(--rule);
+  color: var(--ink-faint);
+  background: var(--paper);
+  white-space: nowrap;
+}
+.els-phase.is-on {
+  border-color: transparent;
+  color: var(--paper);
+  background: var(--accent);
+}
+.els-phase.is-on.micro { background: var(--cool); }
+.els-phase.is-on.tick  { background: var(--bad); }
+.els-phase.is-on.sync  { background: var(--good); }
+
+/* --- Colas y stack ------------------------------------------------------ */
+
+.els-right { min-width: 0; padding-bottom: 0.5rem; }
+
+.els-row {
+  display: grid;
+  grid-template-columns: 6.4rem minmax(0, 1fr);
+  gap: 0.5rem;
+  align-items: start;
+  padding: 0.28rem 0.8rem;
+  min-height: 1.75rem;
+}
+.els-row + .els-row { border-top: 1px dotted var(--rule); }
+
+.els-label {
+  font-size: 0.63rem;
+  font-weight: 650;
+  color: var(--ink-faint);
+  line-height: 1.5rem;
+  text-align: right;
+  white-space: nowrap;
+}
+.els-row.hot .els-label { color: var(--ink); }
+
+.els-slots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  min-height: 1.5rem;
+  align-items: center;
+}
+
+.els-item {
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  padding: 0.15rem 0.4rem;
+  border-radius: 3px;
+  background: var(--paper);
+  border: 1px solid var(--rule-hard);
+  color: var(--ink);
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.els-item.q-tick  { border-color: var(--bad);  color: var(--bad);  background: var(--bad-soft); }
+.els-item.q-micro { border-color: var(--cool); color: var(--cool); background: var(--cool-soft); }
+.els-item.q-timers,
+.els-item.q-check,
+.els-item.q-poll  { border-color: var(--warn); color: var(--warn); background: var(--warn-soft); }
+.els-item.q-stack { border-color: var(--good); color: var(--good); background: var(--good-soft); }
+.els-item.is-new  { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.els-empty {
+  font-size: 0.66rem;
+  color: var(--ink-faint);
+  opacity: 0.5;
+  font-style: italic;
+}
+
+/* --- Consola ------------------------------------------------------------ */
+
+.els-out {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  line-height: 1.6;
+  background: var(--paper);
+  border-top: 1px solid var(--rule);
+  padding: 0.5rem 0.8rem;
+  min-height: 3.2rem;
+  max-height: 9rem;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  color: var(--good);
+}
+.els-out .els-empty { color: var(--ink-faint); }
+.els-out .fresh { background: var(--good-soft); }
+
+/* --- Nota y controles --------------------------------------------------- */
+
+.els-note {
+  font-size: 0.8rem;
+  line-height: 1.5;
+  padding: 0.7rem 0.9rem;
+  border-top: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink);
+  min-height: 3.6rem;
+}
+.els-note strong { color: var(--accent); }
+.els-note code {
+  font-size: 0.86em;
+  background: var(--paper-sunk);
+}
+
+.els-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.55rem 0.9rem;
+  border-top: 1px solid var(--rule);
+  background: var(--paper-sunk);
+  flex-wrap: wrap;
+}
+.els-btn {
+  font-family: var(--sans);
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.35rem 0.75rem;
+  border: 1px solid var(--rule-hard);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+}
+.els-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.els-btn:disabled { opacity: 0.35; cursor: default; }
+.els-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper);
+}
+.els-btn.primary:hover:not(:disabled) { color: var(--paper); opacity: 0.88; }
+
+.els-progress {
+  margin-left: auto;
+  font-size: 0.68rem;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.els-bar {
+  height: 2px;
+  background: var(--rule);
+  position: relative;
+  overflow: hidden;
+}
+.els-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  width: 0;
+  transition: width 0.15s linear;
+}
+
+/* --- Impresión ---------------------------------------------------------- */
+
+@media print {
+  .els-controls, .els-tabs { display: none; }
+  .els { break-inside: avoid; }
+  .els-out { max-height: none; }
+}

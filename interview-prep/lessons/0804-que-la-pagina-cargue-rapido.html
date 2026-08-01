@@ -1,0 +1,479 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0804 · Que la página cargue rápido</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/fundamentals-lab.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0804 · Fundamentals</p>
+    <h1>Que la página cargue rápido</h1>
+    <p class="standfirst">Los tres Core Web Vitals, qué mueve cada uno, y cómo se diagnostica del
+      lado del cliente y del servidor. Con dos páginas reales medidas en Chrome, incluida la parte
+      donde la medición salió inestable y eso resultó ser la lección.</p>
+    <div class="meta-row">
+      <span>19 minutos</span>
+      <span>Corpus: <code>fundamentals-08</code>, <code>fundamentals-09</code>,
+        <code>fundamentals-10</code></span>
+      <span>Chrome 151.0.7922.71 y Node v25.1.0</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">Por qué esta lección existe</h2>
+
+  <p>«La app está lenta» no es un reporte, es un síntoma. La primera pregunta que separa a alguien
+    que sabe de alguien que va a memoizar componentes al azar es <strong>si es lento cargar o es
+    lento responder</strong>, porque son dos problemas distintos con dos herramientas distintas y
+    dos arreglos distintos.</p>
+
+  <p>Y después está la parte cultural: te van a preguntar qué métricas mirás. Si decís «el tiempo
+    de respuesta promedio», ya perdiste. Al final de la lección hay una medición de por qué.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer. Nombrá los tres Core Web Vitals, qué mide cada uno, y el
+      umbral de «bueno» de cada uno. Y una más: ¿sobre qué percentil de usuarios se evalúan? Decilo
+      en voz alta antes de abrir.</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <ul class="tight">
+        <li><strong>LCP</strong>, Largest Contentful Paint: carga. Bueno: <strong>2,5 s</strong> o menos.</li>
+        <li><strong>INP</strong>, Interaction to Next Paint: respuesta. Bueno: <strong>200 ms</strong> o menos.</li>
+        <li><strong>CLS</strong>, Cumulative Layout Shift: estabilidad visual. Bueno:
+          <strong>0,1</strong> o menos.</li>
+      </ul>
+      <p>Y el que casi siempre falta: se evalúan en el <strong>percentil 75</strong> de las cargas
+        de página, segmentado por mobile y desktop. O sea que no alcanza con que le ande bien al
+        promedio: le tiene que andar bien a tres de cada cuatro.</p>
+    </div>
+  </div>
+
+  <h2 id="vitals">Los tres, y qué mueve a cada uno</h2>
+
+  <dl>
+    <dt><strong>LCP</strong>: cuándo se pinta el elemento más grande del viewport</dt>
+    <dd>Es el proxy de «ya veo algo útil». Lo empeoran: tiempo de respuesta del servidor,
+      recursos que bloquean el render (CSS y scripts sincrónicos en el <code>head</code>),
+      imágenes pesadas o descubiertas tarde, y fuentes que retrasan el texto.</dd>
+
+    <dt><strong>INP</strong>: cuánto tarda la página en repintar después de una interacción</dt>
+    <dd>Reemplazó a FID en marzo de 2024. La diferencia importa: FID medía solo el retraso de la
+      <em>primera</em> interacción, INP mide todas y se queda con la peor. Lo empeoran las
+      <strong>tareas largas</strong>: JavaScript que ocupa el main thread y no deja repintar.</dd>
+
+    <dt><strong>CLS</strong>: cuánto se mueve el contenido mientras carga</dt>
+    <dd>Es la métrica de «le fui a hacer clic y se corrió». Lo empeoran: imágenes y videos sin
+      dimensiones declaradas, banners y avisos inyectados arriba del contenido, fuentes web que
+      se cambian por otra de distinto tamaño, y contenido que se expande después de cargar.</dd>
+  </dl>
+
+  <aside class="side">INP no es un promedio: es aproximadamente la <strong>peor</strong>
+    interacción de la sesión (con descarte de outliers en páginas con muchísimas interacciones).
+    Por eso una sola función pesada en un handler te arruina la métrica de toda la visita, aunque
+    el resto de la página vuele.</aside>
+
+  <h2 id="medicion">Dos versiones de la misma página, medidas</h2>
+
+  <p>Armé una página con tres problemas de manual y su versión arreglada. Las diferencias entre
+    una y otra: la imagen tiene <code>width</code> y <code>height</code>, el banner de cookies
+    tiene la altura reservada de antemano, y el bloque de JavaScript sincrónico del arranque es
+    mucho más chico. Después las cargué cinco veces cada una en Chrome headless midiendo con
+    <code>PerformanceObserver</code>.</p>
+
+  <div class="flab full" data-flab>
+    <script type="application/json">{
+      "titulo": "Cinco cargas de cada versión",
+      "sub": "Chrome 151.0.7922.71 headless, viewport 1000x900, servidor local. LCP y CLS con PerformanceObserver, Total Blocking Time sumando el excedente sobre 50 ms de cada long task.",
+      "nota": "El CLS de <b>0,0534</b> salió idéntico en las cinco corridas: es el banner de 80 px que aparece a los 900 ms y empuja todo hacia abajo. Reservar esa altura de antemano lo lleva a cero exacto. Es la más barata de arreglar de las tres métricas y la que más se descuida.",
+      "vistas": [
+        {
+          "nombre": "CLS",
+          "unidad": "",
+          "grupos": [{
+            "label": "las 5 corridas dieron el mismo número",
+            "barras": [
+              { "n": "descuidada", "v": 0.0534, "tono": "slow", "texto": "0,0534" },
+              { "n": "arreglada", "v": 0.0001, "tono": "fast", "texto": "0,0000" }
+            ]
+          }]
+        },
+        {
+          "nombre": "LCP",
+          "unidad": "ms",
+          "grupos": [
+            { "label": "mediana de 5 corridas", "barras": [
+              { "n": "descuidada", "v": 460, "tono": "slow" },
+              { "n": "arreglada", "v": 156, "tono": "fast" }] },
+            { "label": "peor corrida", "barras": [
+              { "n": "descuidada", "v": 576, "tono": "slow" },
+              { "n": "arreglada", "v": 168, "tono": "fast" }] },
+            { "label": "mejor corrida", "barras": [
+              { "n": "descuidada", "v": 440, "tono": "slow" },
+              { "n": "arreglada", "v": 136, "tono": "fast" }] }
+          ]
+        },
+        {
+          "nombre": "Total Blocking Time",
+          "unidad": "ms",
+          "grupos": [
+            { "label": "corridas 1, 4 y 5 de la descuidada", "barras": [
+              { "n": "descuidada", "v": 262, "tono": "slow", "texto": "267 / 265 / 254" },
+              { "n": "arreglada", "v": 0.5, "tono": "fast", "texto": "0" }] },
+            { "label": "corridas 2 y 3 de la descuidada", "barras": [
+              { "n": "descuidada", "v": 0.5, "tono": "slow", "texto": "0  (no registró la long task)" },
+              { "n": "arreglada", "v": 0.5, "tono": "fast", "texto": "0" }] }
+          ]
+        }
+      ]
+    }</script>
+  </div>
+
+  <div class="callout note">
+    <span class="label">Lo que salió mal, y por qué lo dejo escrito</span>
+    <p>Dos cosas no funcionaron como esperaba y las dos enseñan algo.</p>
+    <p><strong>Uno: el LCP se movió un 31 % entre corridas idénticas.</strong> Misma página, misma
+      máquina, una atrás de la otra: 440, 448, 460, 468 y 576 ms. Nada cambió entre medición y
+      medición. Si el ruido es ese en un entorno controlado y sin red, imaginate lo que es en la
+      calle, con un teléfono de gama media en 4G. Por eso la distinción entre <strong>lab</strong>
+      (Lighthouse, una corrida simulada) y <strong>field</strong> (CrUX, usuarios reales) no es un
+      detalle metodológico: los datos de lab sirven para comparar dos versiones de tu página en
+      condiciones fijas, no para afirmar cuánto tarda tu página.</p>
+    <p><strong>Dos: la misma long task de 300 ms se registró en tres corridas de cinco.</strong>
+      En las otras dos, cero. La API de <code>longtask</code> bajo el modo headless con tiempo
+      virtual no es confiable, así que reporté las cinco en vez de quedarme con la mediana. Si
+      tuviera que medir tareas largas en serio, lo haría en un Chrome de verdad, con el panel de
+      Performance, o con <code>long-animation-frame</code> en producción sobre usuarios reales.</p>
+    <p>Y una tercera que me quedó sin explicación: la imagen de 600 por 300 nunca apareció como
+      candidata a LCP, siempre ganó el <code>h1</code>, que ocupa mucho menos área. Lo dejo
+      anotado como observación, no como regla: no encontré la causa.</p>
+  </div>
+
+  <h3>Los tres arreglos, en concreto</h3>
+
+  <pre><code><span class="c">// CLS: reservá el espacio ANTES de que llegue el contenido</span>
+&lt;img src="hero.webp" width="600" height="300" alt=""&gt;   <span class="c">// aspect-ratio implícito</span>
+.banner { min-height: 80px; }                            <span class="c">// para lo que se inyecta</span>
+@font-face { font-display: optional; }                   <span class="c">// evita el swap tardío</span>
+
+<span class="c">// LCP: que el recurso más grande se descubra temprano</span>
+&lt;link rel="preload" as="image" href="hero.webp" fetchpriority="high"&gt;
+&lt;img src="hero.webp" fetchpriority="high"&gt;               <span class="c">// nunca loading="lazy" arriba</span>
+
+<span class="c">// INP: cortar las tareas largas</span>
+await scheduler.yield();          <span class="c">// devolvé el control entre pedazos</span>
+startTransition(() =&gt; setFiltro(v));   <span class="c">// React: prioridad baja al re-render caro</span></code></pre>
+
+  <h2 id="cliente">Diagnosticar del lado del cliente</h2>
+
+  <p>El método, en orden, sin saltear pasos:</p>
+
+  <ol class="beat-index">
+    <li>¿Es la carga o es la interacción?</li>
+    <li>Reproducir con throttling</li>
+    <li>Waterfall para la carga, flame chart para el runtime</li>
+    <li>Instrumentar producción</li>
+  </ol>
+
+  <p><strong>Uno.</strong> Un primer pintado lento y un clic que no responde son problemas
+    distintos. Carga apunta a red, bundle y servidor; interacción apunta a main thread y a
+    re-renders.</p>
+
+  <p><strong>Dos.</strong> Reproducí con el CPU a 4x más lento y la red en <em>Slow 4G</em>. Tu
+    notebook no es la máquina del usuario, y este paso solo es el que convierte «a mí me anda
+    bien» en un bug reproducible.</p>
+
+  <p><strong>Tres.</strong> Para carga, el waterfall de Network: buscás cadenas de pedidos (un
+    recurso que no arranca hasta que termina otro), recursos que bloquean el render, y payloads
+    gordos. Para runtime, el flame chart de Performance: te dice qué función ocupa el main thread
+    y por cuánto. En React, el Profiler te dice qué componente re-renderizó, cuánto tardó y por
+    qué.</p>
+
+  <p><strong>Cuatro.</strong> Instrumentá producción con RUM (<em>real user monitoring</em>). Tus
+    peores usuarios son los que nunca vas a poder reproducir: el teléfono de cuatro años en una
+    conexión mala es el que define tu percentil 75.</p>
+
+  <pre><code><span class="c">// medir usuarios reales, no tu notebook</span>
+import { onLCP, onINP, onCLS } from 'web-vitals';
+onLCP(enviar); onINP(enviar); onCLS(enviar);
+
+function enviar(m) {
+  navigator.sendBeacon('/rum', JSON.stringify({
+    name: m.name, value: m.value, rating: m.rating, path: location.pathname,
+  }));
+}</code></pre>
+
+  <h2 id="servidor">Del lado del servidor</h2>
+
+  <p>Los <strong>cuatro golden signals</strong> te dicen qué capa abrir: latencia, tráfico,
+    errores y saturación. Y una regla dura sobre latencia:</p>
+
+  <div class="callout key">
+    <span class="label">El promedio no le pasó a nadie</span>
+    <p>Simulé diez mil requests con la forma típica de una API: el 95 % rápido (entre 20 y 35 ms)
+      y el 5 % lento (entre 800 y 1.200 ms). Los números:</p>
+    <pre><code>media   81,4 ms
+p50     27,9 ms
+p90     34,3 ms
+p95    845,5 ms
+p99  1.128,5 ms
+max  1.199,8 ms
+
+Requests a menos de 5 ms de la media: 0 de 10.000</code></pre>
+    <p>Ni uno solo de los diez mil requests estuvo cerca de los 81 ms de la media. La mitad de tus
+      usuarios vio 28 ms y uno de cada veinte vio casi un segundo. El promedio describe una
+      experiencia que <strong>nadie tuvo</strong>, y ahí adentro está el usuario que abre el
+      ticket.</p>
+    <p>Fijate también en el salto de p90 a p95: de 34 a 845 milisegundos. Si tu alerta está en el
+      p90, ese incidente no existe para vos.</p>
+  </div>
+
+  <h3>Las causas, en el orden en que aparecen</h3>
+
+  <ol>
+    <li><strong>Queries lentas y N+1.</strong> Es la primera. Con 50 pedidos que necesitan su
+      cliente y una base que responde en 2 ms, sin batching son 51 consultas y 102 ms de pura ida
+      y vuelta; con un <code>IN (...)</code> o un dataloader son 2 consultas y 4 ms. Veinticinco
+      veces, y no mejora comprando una base más rápida.</li>
+    <li><strong>Bloquear el event loop.</strong> En Node, una función sincrónica pesada frena
+      <em>todos</em> los requests, no solo el suyo. Es la métrica que menos servicios Node
+      tiene instrumentada.</li>
+    <li><strong>Llamadas externas sin límite.</strong> Un servicio del que dependés se pone lento
+      y te arrastra.</li>
+  </ol>
+
+  <pre><code><span class="c">// La métrica que te falta, en cuatro líneas</span>
+import { monitorEventLoopDelay } from 'node:perf_hooks';
+const h = monitorEventLoopDelay({ resolution: 10 });
+h.enable();
+setInterval(() =&gt; gauge('loop.p99_ms', h.percentile(99) / 1e6), 10_000);
+
+<span class="c">// Medido acá, con resolución de 10 ms:</span>
+<span class="c">//   servicio sano:                   p99  10,2 ms</span>
+<span class="c">//   con un for pesado en el handler: p99 189,9 ms</span></code></pre>
+
+  <p>Ese p99 de 189,9 ms es el retraso que <strong>toda</strong> la aplicación sufre. No aparece
+    en el log de la request que lo causó: aparece como latencia inexplicable en las otras.</p>
+
+  <div class="callout trap">
+    <span class="label">Timeouts: la línea que evita la caída en cascada</span>
+    <p>Levanté un servidor que acepta la conexión y nunca responde, y le pegué con y sin timeout:</p>
+    <pre><code>await fetch(url, { signal: AbortSignal.timeout(300) });
+<span class="c">// cortó a los 302 ms con TimeoutError</span></code></pre>
+    <p>Sin esa línea, el pedido queda colgado hasta el default del sistema operativo, y cada
+      pedido colgado se queda con un socket y una entrada del pool. Así es como una dependencia
+      lenta (no caída: lenta) tira abajo un servicio que estaba sano. El timeout va acompañado de
+      reintentos acotados con backoff y jitter, y de un circuit breaker que deje de intentar
+      cuando ya sabés que está mal.</p>
+  </div>
+
+  <p>Después, y solo después: connection pooling, caché, y recién al final escalar horizontalmente.
+    Escalar una query mala no la arregla, la multiplica y te la factura.</p>
+
+  <div class="callout note">
+    <span class="label">El tradeoff que conviene nombrar</span>
+    <p>Lo que más daña los Web Vitals suele ser lo que el negocio quiere: publicidad, tags de
+      marketing, personalización que retrasa el render, scripts de A/B testing que bloquean.
+      Mejorar estas métricas es, la mayor parte del tiempo, una negociación sobre qué scripts de
+      terceros sobreviven.</p>
+    <p>La forma de ganar esa conversación es traducir a plata en vez de a milisegundos. «El LCP
+      está en 4 segundos» no mueve a nadie. «Bajar el LCP de 4 a 2,5 segundos en mobile, donde
+      está el 70 % del tráfico, mueve la conversión» sí, y además es medible con un experimento.</p>
+  </div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">El p50 de tu API es 28 ms y la media es 81 ms. ¿Qué te dice esa diferencia?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Una media muy por encima de la mediana significa cola larga: pocos requests muy lentos la arrastran. Medido: p95 de 845 ms y p99 de 1.128 ms.">
+        Que hay una cola de requests lentos</button>
+      <button class="opt"
+        data-explain="Si estuvieran repartidos parejo, la media y la mediana se parecerían mucho.">
+        Que están repartidos de manera muy pareja</button>
+      <button class="opt"
+        data-explain="El p50 es la mediana por definición: no hay ningún error de cálculo acá.">
+        Que hay un error en el cálculo</button>
+      <button class="opt"
+        data-explain="La media siempre puede ser mayor: la arrastran los valores altos de la cola.">
+        Que la media nunca puede ser mayor</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="En la medición de la lección, reservar 80 px de altura para el banner llevó el CLS de 0,0534 a 0,0000 exacto, y las cinco corridas dieron lo mismo.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Un banner de cookies aparece a los 900 ms arriba del contenido y empuja todo hacia
+      abajo. ¿Qué métrica se rompe y cómo se arregla?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Es CLS puro: contenido que se mueve después de pintarse. Se arregla reservando la altura antes de que el banner llegue.">
+        CLS, reservando la altura de antemano</button>
+      <button class="opt"
+        data-explain="El INP mide la respuesta a interacciones, y acá no hay ninguna interacción.">
+        INP, moviendo el banner al worker</button>
+      <button class="opt"
+        data-explain="El LCP mide cuándo se pinta el elemento grande, no cuánto se mueve después.">
+        LCP, cargando el banner mucho antes</button>
+      <button class="opt"
+        data-explain="El TTFB mide la respuesta del servidor, que no tiene nada que ver acá.">
+        TTFB, moviendo el banner al servidor</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Tu servicio Node tiene latencia alta e inexplicable en endpoints que no hacen casi
+      nada. ¿Qué medís primero?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Una función sincrónica pesada en cualquier handler frena todos los demás. Medido acá: el p99 del event loop saltó de 10 a 190 ms.">
+        El delay del event loop del proceso</button>
+      <button class="opt"
+        data-explain="El tiempo de la query importa, pero no explica que sufran endpoints que no consultan nada.">
+        El tiempo de las queries más lentas</button>
+      <button class="opt"
+        data-explain="Más memoria no explica un patrón donde los endpoints livianos también sufren.">
+        El uso de memoria del contenedor corriendo</button>
+      <button class="opt"
+        data-explain="Agregar instancias multiplica el problema en vez de mostrarte dónde está.">
+        La cantidad de instancias que tenés activas</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Primero separo el problema</li>
+    <li>Los tres Vitals y sus umbrales</li>
+    <li>Qué mueve a cada uno</li>
+    <li>Cómo diagnostico en el cliente</li>
+    <li>Cómo diagnostico en el servidor</li>
+    <li>Lab contra field, y el tradeoff</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Primero separo el problema.</b> Antes de tocar nada pregunto si es lento cargar o es
+      lento responder, porque son dos problemas distintos. Carga apunta a red, bundle y tiempo del
+      servidor; interacción apunta al main thread y a re-renders. Si no separo eso, termino
+      memoizando componentes cuando el problema era un bundle de dos megas sin partir.</p>
+
+    <p><b>Los tres Vitals y sus umbrales.</b> LCP mide carga, cuándo se pinta el elemento más
+      grande del viewport, y bueno es 2,5 segundos o menos. INP mide respuesta, cuánto tarda en
+      repintar después de una interacción, y bueno es 200 milisegundos o menos; reemplazó a FID en
+      2024, y la diferencia importa porque FID medía solo la primera interacción y INP se queda con
+      la peor de todas. CLS mide estabilidad visual y bueno es 0,1 o menos. El detalle que agrego
+      es que se evalúan en el <strong>percentil 75</strong> de las cargas, segmentado mobile y
+      desktop: no alcanza con que le ande bien al promedio.</p>
+
+    <p><b>Qué mueve a cada uno.</b> El LCP lo mueven el tiempo de respuesta del servidor, los
+      recursos que bloquean el render y la imagen principal descubierta tarde; se arregla con
+      preload y prioridad alta, y sacando el <code>lazy</code> de lo que está arriba de todo. El
+      INP lo mueven las tareas largas, o sea JavaScript ocupando el main thread; se arregla
+      partiendo el trabajo y devolviendo el control. El CLS lo mueven las imágenes sin
+      dimensiones, los banners inyectados y las fuentes que se cambian; se arregla reservando el
+      espacio de antemano. Yo armé dos versiones de la misma página y las medí cinco veces cada
+      una: reservar la altura del banner llevó el CLS de 0,0534 a cero exacto, y el número salió
+      idéntico en las cinco corridas.</p>
+
+    <p><b>Cómo diagnostico en el cliente.</b> Reproduzco con throttling, cuatro veces más lento de
+      CPU y red de 4G mala, porque mi máquina no es la del usuario. Para carga miro el waterfall de
+      Network buscando cadenas de pedidos y recursos que bloquean; para runtime miro el flame chart
+      de Performance, que me dice qué función ocupa el main thread; en React, el Profiler, que me
+      dice qué componente se renderizó y por qué. Y después instrumento producción con RUM, porque
+      mis peores usuarios son los que nunca voy a poder reproducir.</p>
+
+    <p><b>Cómo diagnostico en el servidor.</b> Arranco por los cuatro golden signals, latencia,
+      tráfico, errores y saturación, para saber qué capa abrir. En latencia miro p95 y p99, nunca
+      la media: en una simulación de diez mil requests con la forma típica de una API, la media dio
+      81 milisegundos y no hubo <em>un solo</em> request a menos de cinco milisegundos de ese
+      número, porque el p50 era 28 y el p99 era 1.128. Después uso tracing distribuido para ver
+      dónde se va el tiempo por request, y las causas aparecen casi siempre en el mismo orden:
+      queries lentas y N+1, bloqueo del event loop, y llamadas externas sin timeout. Sobre el event
+      loop, en Node hay una métrica poco instrumentada que es <code>monitorEventLoopDelay</code>;
+      la medí y con una función sincrónica pesada en un handler el p99 saltó de 10 a 190
+      milisegundos, y eso lo sufren todos los endpoints, incluso los que no hacen nada.</p>
+
+    <p><b>Lab contra field, y el tradeoff.</b> Lighthouse es una corrida simulada y CrUX son
+      usuarios reales, y hay que optimizar contra lo segundo. Lo vi medido: cinco cargas idénticas
+      de la misma página en la misma máquina me dieron LCP entre 440 y 576 milisegundos, un 31 % de
+      variación sin que cambiara nada. El lab sirve para comparar dos versiones en condiciones
+      fijas, no para afirmar cuánto tarda tu página. Y el tradeoff que nombro siempre es que lo que
+      más daña estas métricas suele ser lo que el negocio quiere: ads, tags, personalización.
+      Mejorarlas es una negociación, y la forma de ganarla es traducirla a conversión en vez de a
+      milisegundos.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>«miro el tiempo de respuesta promedio»</td>
+          <td>«miro p95 y p99: en una distribución típica ningún request estuvo cerca de la
+            media»</td>
+        </tr>
+        <tr>
+          <td>«los Web Vitals son LCP, FID y CLS»</td>
+          <td>«LCP, INP y CLS. INP reemplazó a FID en 2024 y mide todas las interacciones, no solo
+            la primera»</td>
+        </tr>
+        <tr>
+          <td>«tengo 92 en Lighthouse»</td>
+          <td>«en el lab me da 92; en field, que es lo que cuenta, el p75 de LCP está en tanto»</td>
+        </tr>
+        <tr>
+          <td>«el CLS se arregla cargando las imágenes antes»</td>
+          <td>«el CLS se arregla reservando el espacio: <code>width</code> y <code>height</code>,
+            o <code>min-height</code> para lo que se inyecta»</td>
+        </tr>
+        <tr>
+          <td>«escalamos horizontalmente y listo»</td>
+          <td>«primero busco el N+1 y el bloqueo del event loop: escalar una query mala la
+            multiplica»</td>
+        </tr>
+        <tr>
+          <td>«el endpoint lento es el que tiene el problema»</td>
+          <td>«si sufren también los endpoints livianos, el problema es el event loop y lo mide
+            <code>monitorEventLoopDelay</code>»</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://web.dev/articles/vitals">web.dev · Web Vitals</a>. Es la fuente de Google,
+      o sea la que define qué se mide y con qué umbral, y de ahí salen los tres números de esta
+      lección y el detalle del percentil 75. Seguí con
+      <a href="https://web.dev/articles/optimize-inp">Optimize INP</a>, que es la métrica más nueva
+      y la que menos gente sabe explicar.</p>
+    <p>Para la parte de servidor, el capítulo de
+      <a href="https://sre.google/sre-book/monitoring-distributed-systems/">Monitoring Distributed
+      Systems</a> del SRE Book de Google, que es de donde salen los cuatro golden signals. Y la
+      doc de <a href="https://nodejs.org/api/perf_hooks.html#perf_hooksmonitoreventloopdelayoptions">
+      <code>monitorEventLoopDelay</code></a> en Node.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Pedime que te haga la pregunta abierta.</strong> «Un usuario dice que la app está
+      lenta, ¿qué hacés?» es de las que más se preguntan y de las que peor se contestan, porque
+      hay que hacer preguntas antes de responder. Practicala conmigo dos o tres veces y fijate si
+      arrancás siempre por separar carga de interacción, que es el beat que más rinde. También
+      podés traerme un reporte de Lighthouse o de CrUX de algo tuyo y lo leemos.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0803-funcional-contra-imperativo.html">&larr; Lección 0803</a>
+    <a class="primary" href="0805-seguridad-web.html">Siguiente: seguridad web &rarr;</a>
+    <a href="../reference/fundamentals.html">Referencia: Fundamentals</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/fundamentals-lab.js"></script>

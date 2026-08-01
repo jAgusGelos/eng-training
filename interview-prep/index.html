@@ -1,0 +1,446 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interview Prep · Índice del curso</title>
+<link rel="stylesheet" href="assets/course.css">
+<style>
+  .lesson-list { display: grid; gap: 0.5rem; margin: 1.2rem 0 0; padding: 0; list-style: none; }
+  @media (min-width: 62rem) { .lesson-list { grid-template-columns: 1fr 1fr; } }
+  .lesson-card {
+    display: block; height: 100%;
+    border: 1px solid var(--rule); border-left: 3px solid var(--accent);
+    border-radius: 0 var(--radius) var(--radius) 0;
+    padding: 0.75rem 0.9rem; text-decoration: none; color: inherit;
+    background: var(--paper-sunk); transition: border-color .12s, transform .06s;
+  }
+  .lesson-card:hover { border-color: var(--accent); transform: translateX(2px); }
+  .lesson-card .num {
+    font-family: var(--sans); font-size: 0.64rem; font-weight: 700;
+    letter-spacing: 0.09em; text-transform: uppercase; color: var(--ink-faint);
+  }
+  .lesson-card .tag, .lesson-card .mins {
+    font-family: var(--sans); font-size: 0.6rem; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.05em; padding: 0.1em 0.4em;
+    border-radius: 3px; margin-left: 0.35rem; vertical-align: 0.1em;
+    background: var(--cool-soft); color: var(--cool);
+  }
+  .lesson-card .mins { background: none; color: var(--ink-faint); float: right; }
+  .lesson-card h3 { margin: 0.2rem 0 0.2rem; font-size: 1rem; line-height: 1.25; }
+  .lesson-card p { margin: 0; font-size: 0.8rem; color: var(--ink-soft); line-height: 1.4; }
+  .bloque-meta {
+    font-family: var(--sans); font-size: 0.76rem; color: var(--ink-faint);
+    margin: -0.2rem 0 0;
+  }
+  .stat-row {
+    display: flex; flex-wrap: wrap; gap: 1.6rem; margin: 1.5rem 0 0;
+    font-family: var(--sans);
+  }
+  .stat b { display: block; font-size: 1.6rem; font-weight: 650; color: var(--accent);
+             font-family: var(--serif); line-height: 1.1; }
+  .stat span { font-size: 0.72rem; color: var(--ink-faint); text-transform: uppercase;
+                letter-spacing: 0.07em; }
+</style>
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Workspace de aprendizaje</p>
+    <h1>Interview Prep</h1>
+    <p class="standfirst">Lecciones cortas para cerrar los huecos que aparecen bajo presión en
+      entrevistas senior y staff. Cada una da un win concreto y se completa en un rato.</p>
+    <div class="stat-row">
+      <span class="stat"><b>59</b><span>lecciones</span></span>
+      <span class="stat"><b>13</b><span>referencias</span></span>
+      <span class="stat"><b>~17 h</b><span>de material</span></span>
+      <span class="stat"><b>160</b><span>preguntas cubiertas</span></span>
+    </div>
+  </header>
+
+  <div class="callout key">
+    <span class="label">De dónde salió esto</span>
+    <p>Arrancó con las cuatro preguntas que te hicieron en la entrevista del <strong>30 de julio
+      de 2026</strong>. De ahí salieron las seis primeras lecciones, y después las 160 preguntas
+      del corpus se convirtieron en 47 más, una tanda por tema. El bloque de
+      <a href="#aws">AWS</a> se sumó aparte, sin corpus previo, a partir de lo que se pregunta hoy
+      sobre Lambda, ECS, SQS y EventBridge.</p>
+    <p>Todo lo que afirma un número acá <strong>se midió</strong>: Node v25.1.0, PostgreSQL
+      16.13, React 19.2.8, Nest 11.1.28, tsc 7.0.2. En el camino aparecieron más de 35 datos
+      incorrectos en el corpus original, que están corregidos en las lecciones y anotados en los
+      <a href="learning-records/">learning records</a>.</p>
+  </div>
+
+  <h2 id="fundacionales">Las seis del principio</h2>
+  <p>Estas salieron de las cuatro preguntas que te hicieron el 30 de julio. Si venís de cero
+    al workspace, empezá por acá: el resto del curso las da por leídas y les enlaza.</p>
+  <ul class="lesson-list full">
+      <li><a class="lesson-card" href="lessons/0001-fases-event-loop-node.html">
+        <span class="num">Lección 0001</span><span class="mins">15 min</span>
+        <h3>Las seis fases del event loop de Node</h3>
+        <p>Qué corre en cada fase, dónde entran las microtasks, y por qué setImmediate a veces gana.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0002-await-en-for-microtasks.html">
+        <span class="num">Lección 0002</span><span class="mins">15 min</span>
+        <h3>Una promesa dentro de un for</h3>
+        <p>Por qué un await sin I/O bloquea 334 ms, cuándo sí cede, starvation y thread pool.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0003-leer-explain-analyze.html">
+        <span class="num">Lección 0003</span><span class="mins">20 min</span>
+        <h3>Leer un EXPLAIN ANALYZE</h3>
+        <p>El método de cuatro pasos sobre cuatro planes reales anotados línea por línea.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0004-orden-logico-sql.html">
+        <span class="num">Lección 0004</span><span class="mins">15 min</span>
+        <h3>El orden lógico de una query</h3>
+        <p>Por qué el alias no anda en el WHERE, y el bug silencioso de ON contra WHERE.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0005-state-props-refs.html">
+        <span class="num">Lección 0005</span><span class="mins">12 min</span>
+        <h3>state, prop y ref</h3>
+        <p>Las dos preguntas que deciden dónde va cualquier valor, con árbol de decisión.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0006-context-costo.html">
+        <span class="num">Lección 0006</span><span class="mins">12 min</span>
+        <h3>El costo real de Context</h3>
+        <p>Sus tres problemas distintos, por qué memo no los arregla, y qué usar en cada caso.</p>
+      </a></li>  </ul>
+
+  <h2 id="javascript">JavaScript</h2>
+  <p class="bloque-meta">El lenguaje por dentro · 5 lecciones · 91 min · <a href="reference/javascript.html">hoja de referencia</a></p>
+  <ul class="lesson-list full">
+      <li><a class="lesson-card" href="lessons/0101-closures-scope-fugas.html">
+        <span class="num">0101</span><span class="tag">3 del corpus</span><span class="mins">18 min</span>
+        <h3>Closures, scope y la fuga que no ves</h3>
+        <p>Qué captura un closure (el binding, no el valor), las dos fases del scope con TDZ, y por qué las closures hermanas comparten un contexto que se convierte en fuga.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0102-prototypes-this.html">
+        <span class="num">0102</span><span class="tag">2 del corpus</span><span class="mins">16 min</span>
+        <h3>Prototypes y this</h3>
+        <p>La cadena como delegación en vivo, qué agrega class de verdad sobre una función constructora, y las cuatro reglas de this con el bug del callback.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0103-igualdad-copias.html">
+        <span class="num">0103</span><span class="tag">3 del corpus</span><span class="mins">19 min</span>
+        <h3>Igualdad, copias e inmutabilidad</h3>
+        <p>Las cinco reglas de ==, la identidad de los objetos como premisa, las cuatro formas de copiar con lo que rompe cada una, y por qué la inmutabilidad hace barato detectar cambios.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0104-promesas-concurrencia.html">
+        <span class="num">0104</span><span class="tag">3 del corpus</span><span class="mins">20 min</span>
+        <h3>Promesas, fallo parcial y concurrencia en Node</h3>
+        <p>Los cuatro combinadores medidos, la no cancelación, AbortController, un pool de concurrencia acotada, y los tres mecanismos de concurrencia de Node con el thread pool de cuatro.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0105-frecuencia-iteradores.html">
+        <span class="num">0105</span><span class="tag">3 del corpus</span><span class="mins">18 min</span>
+        <h3>Frecuencia e iteradores perezosos</h3>
+        <p>Debounce contra throttle implementados a mano con su caso degenerado medido, los dos protocolos de iteración, y la pereza de los generadores sobre una API paginada.</p>
+      </a></li>  </ul>
+
+  <h2 id="typescript">TypeScript</h2>
+  <p class="bloque-meta">El sistema de tipos como herramienta de diseño · 6 lecciones · 104 min · <a href="reference/typescript.html">hoja de referencia</a></p>
+  <ul class="lesson-list full">
+      <li><a class="lesson-card" href="lessons/0201-tipado-estructural-varianza.html">
+        <span class="num">0201</span><span class="tag">2 del corpus</span><span class="mins">16 min</span>
+        <h3>Tipado estructural: por qué compila lo que compila</h3>
+        <p>Cómo decide TypeScript que un tipo es asignable a otro, el excess property check, y los dos agujeros de varianza que deja abiertos a propósito.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0202-any-unknown-never-narrowing.html">
+        <span class="num">0202</span><span class="tag">2 del corpus</span><span class="mins">17 min</span>
+        <h3>any, unknown, never, y cómo se recupera un tipo</h3>
+        <p>Los tres bordes del sistema de tipos, el narrowing con predicados y assertion functions, y los límites reales del control flow analysis, medidos.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0203-type-interface-derivar.html">
+        <span class="num">0203</span><span class="tag">3 del corpus</span><span class="mins">16 min</span>
+        <h3>type contra interface, y derivar en vez de duplicar</h3>
+        <p>Las dos diferencias que cambian lo que podés hacer, module augmentation con su trampa, y por qué Omit no valida sus claves.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0204-genericos-condicionales-mapped.html">
+        <span class="num">0204</span><span class="tag">4 del corpus</span><span class="mins">18 min</span>
+        <h3>El sistema de tipos es un lenguaje</h3>
+        <p>Genéricos que infieren bien, condicionales y distribución, mapped types con key remapping, y template literals con el costo de compilación medido.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0205-modelar-dominio.html">
+        <span class="num">0205</span><span class="tag">4 del corpus</span><span class="mins">17 min</span>
+        <h3>Modelar el dominio: que lo ilegal no se pueda escribir</h3>
+        <p>Uniones discriminadas con el argumento aritmético, as const y el widening, satisfies contra la anotación, y branded types con sus dos límites.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0206-borde-runtime.html">
+        <span class="num">0206</span><span class="tag">5 del corpus</span><span class="mins">20 min</span>
+        <h3>El borde con el runtime</h3>
+        <p>Lo único que TypeScript sí emite (enums y decorators), los flags de tsconfig que importan, los archivos de declaración, y parse don't validate con Zod.</p>
+      </a></li>  </ul>
+
+  <h2 id="react">React</h2>
+  <p class="bloque-meta">Cómo renderiza y dónde vive el estado · 6 lecciones · 108 min · <a href="reference/react.html">hoja de referencia</a></p>
+  <ul class="lesson-list full">
+      <li><a class="lesson-card" href="lessons/0601-fiber-reconciliacion.html">
+        <span class="num">0601</span><span class="tag">1 del corpus</span><span class="mins">16 min</span>
+        <h3>Fiber y reconciliación</h3>
+        <p>Las dos heurísticas que hacen el diffing O(n), por qué key mal puesta mezcla el estado sin warning, y qué habilitó Fiber con sus dos fases.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0602-setstate-batching-closures.html">
+        <span class="num">0602</span><span class="tag">2 del corpus</span><span class="mins">18 min</span>
+        <h3>setState, batching y stale closures</h3>
+        <p>El state como snapshot congelado por render, por qué tres setters suman uno, el batching automático desde React 18, y los tres arreglos del stale closure con lo que cuesta cada uno.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0603-useeffect-cuando-si.html">
+        <span class="num">0603</span><span class="tag">2 del corpus</span><span class="mins">18 min</span>
+        <h3>useEffect: cuándo sí y cuándo no</h3>
+        <p>El único caso legítimo (sincronizar con un sistema externo) contra los cuatro antipatrones, qué declara el array de dependencias, y qué se filtra si no limpiás.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0604-memoizacion-listas.html">
+        <span class="num">0604</span><span class="tag">2 del corpus</span><span class="mins">20 min</span>
+        <h3>Memoización y listas grandes</h3>
+        <p>Cuándo useMemo, useCallback y memo ayudan y cuándo son ruido, cuánto cuesta memoizar de verdad (medido), qué es el React Compiler, y por qué una lista de 10.000 filas se arregla virtualizando.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0605-hooks-por-dentro.html">
+        <span class="num">0605</span><span class="tag">2 del corpus</span><span class="mins">16 min</span>
+        <h3>Hooks por dentro</h3>
+        <p>La lista enlazada del fiber inspeccionada de verdad, qué valor lee tu código cuando salteás un hook, las reglas completas, y qué hace bueno a un custom hook.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0606-react-moderno.html">
+        <span class="num">0606</span><span class="tag">4 del corpus</span><span class="mins">20 min</span>
+        <h3>React moderno</h3>
+        <p>Concurrencia como render interrumpible, useTransition y useDeferredValue con sus advertencias, qué activa Suspense y qué no, Server Components contra SSR, y qué trajo React 19 de verdad.</p>
+      </a></li>  </ul>
+
+  <h2 id="nestjs">NestJS</h2>
+  <p class="bloque-meta">Arquitectura, DI y el ciclo de vida del request · 6 lecciones · 109 min · <a href="reference/nestjs.html">hoja de referencia</a></p>
+  <ul class="lesson-list full">
+      <li><a class="lesson-card" href="lessons/0701-modulos-y-contenedor-di.html">
+        <span class="num">0701</span><span class="tag">3 del corpus</span><span class="mins">16 min</span>
+        <h3>Módulos y el contenedor de DI</h3>
+        <p>Cómo TypeScript emite design:paramtypes y por qué de ese hecho salen todas las reglas de la inyección, incluido el diagnóstico de los dos errores de arranque.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0702-providers-custom-y-scopes.html">
+        <span class="num">0702</span><span class="tag">2 del corpus</span><span class="mins">17 min</span>
+        <h3>Providers custom y los tres scopes</h3>
+        <p>Las cuatro formas de bindear un token, la factory async como arranque fail-fast, y el contagio del scope REQUEST medido en objetos y en latencia.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0703-ciclo-de-vida-request.html">
+        <span class="num">0703</span><span class="tag">4 del corpus</span><span class="mins">19 min</span>
+        <h3>El ciclo de vida de un request</h3>
+        <p>Las diez etapas con la salida real de consola, por qué guards van antes que pipes, y la estrategia de errores que deja al service sin saber qué es un código HTTP.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0704-validacion-config-modulos-dinamicos.html">
+        <span class="num">0704</span><span class="tag">3 del corpus</span><span class="mins">18 min</span>
+        <h3>Validación, configuración y módulos dinámicos</h3>
+        <p>Los dos bordes donde conviene fallar temprano, con la matriz medida de ValidationPipe y el schema de config que dejaba pasar una URL rota.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0705-persistencia-testing-estructura.html">
+        <span class="num">0705</span><span class="tag">3 del corpus</span><span class="mins">18 min</span>
+        <h3>Persistencia, testing y estructura</h3>
+        <p>Por qué en Nest los bugs que llegan a producción son de cableado, el mismo request dando 201 y 400, y dónde va el límite de una transacción.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0706-fuera-del-request-y-performance.html">
+        <span class="num">0706</span><span class="tag">5 del corpus</span><span class="mins">21 min</span>
+        <h3>Fuera del request, y dónde se va el tiempo</h3>
+        <p>Transportes, colas, GraphQL y WebSockets comparten el modo de falla silencioso, y los tres números que muestran dónde se va el tiempo de verdad.</p>
+      </a></li>  </ul>
+
+  <h2 id="sql">SQL</h2>
+  <p class="bloque-meta">Índices, joins, transacciones y escala · 5 lecciones · 92 min · <a href="reference/sql.html">hoja de referencia</a></p>
+  <ul class="lesson-list full">
+      <li><a class="lesson-card" href="lessons/0301-indices-estructura-y-costo.html">
+        <span class="num">0301</span><span class="tag">2 del corpus</span><span class="mins">18 min</span>
+        <h3>Índices: la estructura y el costo</h3>
+        <p>Cómo es un B-tree por dentro con números medidos, qué cuesta un índice en escrituras y WAL, composición de columnas y covering index con INCLUDE.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0302-algoritmos-de-join.html">
+        <span class="num">0302</span><span class="tag">1 del corpus</span><span class="mins">16 min</span>
+        <h3>Los tres algoritmos de join</h3>
+        <p>Nested loop, hash join y merge join: cuándo elige cada uno el planner, cómo se ven en el plan, y por qué el nested loop forzado ganó la medición.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0303-transacciones-aislamiento-locks.html">
+        <span class="num">0303</span><span class="tag">3 del corpus</span><span class="mins">20 min</span>
+        <h3>Transacciones, aislamiento y locks</h3>
+        <p>Qué NO garantiza cada letra de ACID, los niveles de aislamiento con las anomalías provocadas de verdad, deadlock real con su mensaje, y el DDL que frena la tabla entera.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0304-agregacion-ventanas-null.html">
+        <span class="num">0304</span><span class="tag">5 del corpus</span><span class="mins">18 min</span>
+        <h3>Agregación, ventanas y NULL</h3>
+        <p>Window functions contra GROUP BY, la trampa del frame RANGE, CTEs y recursivas, IN contra EXISTS contra JOIN, y la semántica de NULL con el bug de NOT IN.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0305-sql-a-escala.html">
+        <span class="num">0305</span><span class="tag">7 del corpus</span><span class="mins">20 min</span>
+        <h3>SQL a escala</h3>
+        <p>N+1 como problema de latencia, paginación keyset, upserts concurrentes, vistas materializadas, particionado y migraciones sin downtime, todo con el costo medido.</p>
+      </a></li>  </ul>
+
+  <h2 id="nosql">NoSQL</h2>
+  <p class="bloque-meta">Familias, consistencia y los motores especializados · 7 lecciones · 128 min · <a href="reference/nosql.html">hoja de referencia</a></p>
+  <ul class="lesson-list full">
+      <li><a class="lesson-card" href="lessons/0401-familias-nosql-y-criterio.html">
+        <span class="num">0401</span><span class="tag">2 del corpus</span><span class="mins">15 min</span>
+        <h3>Las familias y el criterio para elegir</h3>
+        <p>Las cinco familias NoSQL por lo que cada una resigna, y la pregunta invertida que ordena la decisión: qué descarta específicamente a un solo Postgres.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0402-cap-pacelc-consistencia.html">
+        <span class="num">0402</span><span class="tag">2 del corpus</span><span class="mins">17 min</span>
+        <h3>CAP, PACELC y el espectro de consistencia</h3>
+        <p>Por qué 'elegí dos de tres' está mal, qué agrega PACELC, y las garantías de sesión que son las que el usuario nota de verdad.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0403-embeber-referenciar-transacciones.html">
+        <span class="num">0403</span><span class="tag">2 del corpus</span><span class="mins">18 min</span>
+        <h3>Embeber, referenciar y transaccionar</h3>
+        <p>Las tres preguntas que deciden la forma de un documento, con la curva medida de lo que cuesta un array sin techo, y por qué necesitar transacciones seguido es un síntoma del modelo.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0404-indices-y-aggregation-mongo.html">
+        <span class="num">0404</span><span class="tag">2 del corpus</span><span class="mins">20 min</span>
+        <h3>Índices y aggregation pipeline en MongoDB</h3>
+        <p>La regla ESR con el porqué estructural y 1.470x medido de lo que cuesta invertir dos campos, más qué reordenamientos hace el optimizer del pipeline solo y cuándo no puede.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0405-sharding-replicacion-wide-column.html">
+        <span class="num">0405</span><span class="tag">3 del corpus</span><span class="mins">18 min</span>
+        <h3>Sharding, replicación y wide-column</h3>
+        <p>Los tres requisitos de una shard key con distribuciones medidas sobre datos reales, qué escala la replicación y qué no, y el modelado query-first de Cassandra.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0406-redis-en-serio.html">
+        <span class="num">0406</span><span class="tag">4 del corpus</span><span class="mins">20 min</span>
+        <h3>Redis en serio</h3>
+        <p>Las estructuras más allá del string, la pregunta cache-o-datastore que decide toda la configuración, los tres modos de falla de un cache medidos, y por qué un lock distribuido no garantiza exclusión mutua sin fencing token.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0407-especializados-dynamo-grafo-vector-busqueda.html">
+        <span class="num">0407</span><span class="tag">5 del corpus</span><span class="mins">20 min</span>
+        <h3>Los especializados: DynamoDB, grafos, vectores, búsqueda y outbox</h3>
+        <p>Las cinco preguntas que aparecen como repregunta, contestadas por dónde está el límite de cada tecnología, con el outbox y el problema de recall de pgvector reproducidos en PostgreSQL.</p>
+      </a></li>  </ul>
+
+  <h2 id="databases">Databases</h2>
+  <p class="bloque-meta">Decisiones de arquitectura de datos · 6 lecciones · 116 min · <a href="reference/databases.html">hoja de referencia</a></p>
+  <ul class="lesson-list full">
+      <li><a class="lesson-card" href="lessons/0501-escalar-una-base.html">
+        <span class="num">0501</span><span class="tag">4 del corpus</span><span class="mins">18 min</span>
+        <h3>Escalar una base de datos</h3>
+        <p>La escalera de seis escalones en orden de costo, con el pool y el hashing consistente medidos.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0502-que-no-se-caiga.html">
+        <span class="num">0502</span><span class="tag">2 del corpus</span><span class="mins">18 min</span>
+        <h3>Que no se caiga, y poder volver</h3>
+        <p>Redundancia contra tolerancia a fallos contra disponibilidad, aritmética de las nueves, y backup contra PITR.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0503-como-guarda-los-bytes.html">
+        <span class="num">0503</span><span class="tag">3 del corpus</span><span class="mins">20 min</span>
+        <h3>Cómo la base guarda los bytes</h3>
+        <p>B-tree contra LSM, particionar por tiempo, y por qué analytics necesita columnar.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0504-modelar.html">
+        <span class="num">0504</span><span class="tag">3 del corpus</span><span class="mins">20 min</span>
+        <h3>Modelar para que el error sea imposible</h3>
+        <p>Invariantes en la base, los tres modelos de multi-tenancy con RLS medido, y el costo del soft delete.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0505-mas-de-una-base.html">
+        <span class="num">0505</span><span class="tag">4 del corpus</span><span class="mins">20 min</span>
+        <h3>Cuando ya no entra en una sola base</h3>
+        <p>ACID contra BASE por tipo de dato, sagas con compensación semántica, colas y event sourcing.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0506-operar.html">
+        <span class="num">0506</span><span class="tag">4 del corpus</span><span class="mins">20 min</span>
+        <h3>Operar: migrar, medir, proteger y elegir</h3>
+        <p>Migración sin downtime en cinco fases, qué alertar, qué no protege el cifrado, y cómo elegir base.</p>
+      </a></li>  </ul>
+
+  <h2 id="fundamentals">Fundamentals</h2>
+  <p class="bloque-meta">Complejidad, performance, seguridad e infraestructura · 6 lecciones · 110 min · <a href="reference/fundamentals.html">hoja de referencia</a></p>
+  <ul class="lesson-list full">
+      <li><a class="lesson-card" href="lessons/0801-complejidad-de-verdad.html">
+        <span class="num">0801</span><span class="tag">3 del corpus</span><span class="mins">18 min</span>
+        <h3>Complejidad de verdad</h3>
+        <p>Big O como tasa de crecimiento, el costo real de cada operación de array y de hash, y por qué el hash se amortiza con la cantidad de consultas y no con el tamaño.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0802-arboles-y-grafos.html">
+        <span class="num">0802</span><span class="tag">2 del corpus</span><span class="mins">17 min</span>
+        <h3>Árboles y grafos</h3>
+        <p>Los cuatro recorridos y cuándo cada uno, DFS contra BFS decidido por memoria, y qué cambia en un grafo: visited, detección de ciclos y orden topológico.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0803-funcional-contra-imperativo.html">
+        <span class="num">0803</span><span class="tag">2 del corpus</span><span class="mins">16 min</span>
+        <h3>Funcional contra imperativo</h3>
+        <p>Pureza e inmutabilidad con el precio medido, el único anti-patrón que cambia la complejidad, y la regla de que la mutación puede ser local pero no compartida.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0804-que-la-pagina-cargue-rapido.html">
+        <span class="num">0804</span><span class="tag">3 del corpus</span><span class="mins">19 min</span>
+        <h3>Que la página cargue rápido</h3>
+        <p>LCP, INP y CLS medidos sobre dos versiones de la misma página, el método de diagnóstico en cliente y servidor, y por qué el promedio de latencia no le pasa a nadie.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0805-seguridad-web.html">
+        <span class="num">0805</span><span class="tag">5 del corpus</span><span class="mins">20 min</span>
+        <h3>Seguridad web</h3>
+        <p>XSS por contexto de salida, CSRF con SameSite medido en Chrome 151, CORS con el log del servidor que prueba que el pedido llega igual, CSP en tres modos, y DDoS por capas.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0806-la-infraestructura-entre-el-usuario-y-vos.html">
+        <span class="num">0806</span><span class="tag">5 del corpus</span><span class="mins">20 min</span>
+        <h3>La infraestructura entre el usuario y vos</h3>
+        <p>CDN con headers reales de producción, balanceador con least connections y hashing consistente medidos, REST contra GraphQL con bytes y viajes, caché HTTP y rate limiting.</p>
+      </a></li>  </ul>
+
+  <h2 id="aws">AWS</h2>
+  <p class="bloque-meta">Compute y mensajería · 6 lecciones · 112 min · <a href="reference/aws.html">hoja de referencia</a></p>
+  <ul class="lesson-list full">
+      <li><a class="lesson-card" href="lessons/0901-serverless-contra-servidor.html">
+        <span class="num">0901</span><span class="tag">doc oficial</span><span class="mins">18 min</span>
+        <h3>Serverless contra servidor: el criterio</h3>
+        <p>Los cuatro ejes que deciden Lambda o contenedor, con el que casi nunca aparece: un entorno de Lambda atiende una sola request por vez, así que 500 rps de 200 ms son 100 entornos esperando la base.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0902-lambda-por-dentro.html">
+        <span class="num">0902</span><span class="tag">doc oficial</span><span class="mins">20 min</span>
+        <h3>Lambda por dentro</h3>
+        <p>Los tres modelos de invocación con sus reintentos distintos, por qué el DLQ de la función no atrapa lo de SQS, y el techo de requests por segundo que throttlea funciones que "entran holgadas".</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0903-sqs-operarla.html">
+        <span class="num">0903</span><span class="tag">doc oficial</span><span class="mins">20 min</span>
+        <h3>SQS: la cola que hay que saber operar</h3>
+        <p>El bug del visibility timeout que duplica sin tirar un solo error, idempotencia con escritura condicional, la ventana de dedup de FIFO que caduca a los 5 minutos, y el batch parcial.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0904-eventbridge-enrutar.html">
+        <span class="num">0904</span><span class="tag">doc oficial</span><span class="mins">18 min</span>
+        <h3>EventBridge: enrutar sin acoplar</h3>
+        <p>Un bus no es una cola: lo que no matchea se descarta. Reintentos de 24 horas, archive y replay como única forma de reprocesar, y una contradicción dentro de la propia doc de AWS.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0905-elegir-la-pieza.html">
+        <span class="num">0905</span><span class="tag">doc oficial</span><span class="mins">20 min</span>
+        <h3>Elegir la pieza y armar el flujo</h3>
+        <p>SQS contra SNS contra EventBridge con tres preguntas, por qué varios consumidores en una cola no es fan-out, y el dual write con su solución: outbox en la misma transacción.</p>
+      </a></li>      <li><a class="lesson-card" href="lessons/0906-ecs-lo-minimo.html">
+        <span class="num">0906</span><span class="tag">doc oficial</span><span class="mins">16 min</span>
+        <h3>ECS: lo mínimo que hay que saber decir</h3>
+        <p>Los cuatro sustantivos que se mezclan, Fargate contra EC2 con las combinaciones fijas de CPU y memoria, los dos escalados que no son el mismo, y el deployment que se revierte solo si lo prendés.</p>
+      </a></li>  </ul>
+
+  <div class="callout note">
+    <span class="label">Estas seis son distintas al resto</span>
+    <p>El resto del curso mide todo en esta máquina. Con AWS no se puede, así que los números de
+      las <code>09xx</code> salen de la <strong>documentación oficial consultada el 31 de julio de
+      2026</strong>, con el link en cada lección. Dos que ya estaban desactualizados en todos los
+      blogs: el mensaje máximo de SQS es de 1 MiB y no de 256 KB, y el payload asincrónico de
+      Lambda también es de 1 MB.</p>
+  </div>
+
+  <h2 id="referencias">Referencias</h2>
+
+  <p>Las lecciones se hacen una vez; estas se vuelven a abrir. Densas, para consulta rápida, y
+    pensadas para imprimir.</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Hoja de referencia</th></tr></thead>
+      <tbody>
+        <tr><td><a href="reference/aws.html"><strong>aws</strong></a></td></tr>
+        <tr><td><a href="reference/databases.html"><strong>databases</strong></a></td></tr>
+        <tr><td><a href="reference/event-loop.html"><strong>event-loop</strong></a></td></tr>
+        <tr><td><a href="reference/explain-analyze.html"><strong>explain-analyze</strong></a></td></tr>
+        <tr><td><a href="reference/fundamentals.html"><strong>fundamentals</strong></a></td></tr>
+        <tr><td><a href="reference/glosario.html"><strong>glosario</strong></a></td></tr>
+        <tr><td><a href="reference/javascript.html"><strong>javascript</strong></a></td></tr>
+        <tr><td><a href="reference/nestjs.html"><strong>nestjs</strong></a></td></tr>
+        <tr><td><a href="reference/nosql.html"><strong>nosql</strong></a></td></tr>
+        <tr><td><a href="reference/react-state-props-refs.html"><strong>react-state-props-refs</strong></a></td></tr>
+        <tr><td><a href="reference/react.html"><strong>react</strong></a></td></tr>
+        <tr><td><a href="reference/sql.html"><strong>sql</strong></a></td></tr>
+        <tr><td><a href="reference/typescript.html"><strong>typescript</strong></a></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="workspace">El resto del workspace</h2>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Archivo</th><th>Para qué</th></tr></thead>
+      <tbody>
+        <tr><td><a href="MISSION.md"><code>MISSION.md</code></a></td>
+          <td>Por qué estás aprendiendo esto. Todas las lecciones se justifican contra eso.</td></tr>
+        <tr><td><a href="TEACHING.md"><code>TEACHING.md</code></a></td>
+          <td>Cómo se escribe una lección acá. Es lo que siguieron las 8 sesiones.</td></tr>
+        <tr><td><a href="RESOURCES.md"><code>RESOURCES.md</code></a></td>
+          <td>Las fuentes, calificadas por confianza, y las comunidades donde probar lo que sabés.</td></tr>
+        <tr><td><code>learning-records/</code></td>
+          <td>Qué reveló armar cada tema, y qué datos del corpus estaban mal.</td></tr>
+        <tr><td><a href="NOTES.md"><code>NOTES.md</code></a></td>
+          <td>Preferencias de cómo enseñarte y tics de escritura a evitar.</td></tr>
+        <tr><td><code>notes/practica.md</code></td>
+          <td>Las respuestas que ya trabajaste en voz alta, con nota por intento.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="siguiente">Qué sigue</h2>
+
+  <p>Con 59 lecciones el problema ya no es tener material, es el orden. Lo que más
+    rinde ahora:</p>
+
+  <ol>
+    <li><strong>Espaciado.</strong> Volvé a una lección tres días después y otra vez a los diez,
+      sin abrir la referencia primero. Recuperarla cuando ya se empezó a borrar es lo que la fija.</li>
+    <li><strong>Interleaving.</strong> Mezclá temas en la misma sesión. Practicar SQL puro es más
+      cómodo y sirve menos que alternar SQL con event loop.</li>
+    <li><strong>En voz alta.</strong> El formato de "respuesta de corrido" existe para decirse,
+      no para leerse. Pedime que te tome cualquiera como entrevista real, en inglés.</li>
+  </ol>
+
+  <div class="callout note">
+    <span class="label">Pendiente que te toca decidir</span>
+    <p>El corpus original (<code>content/*.json</code>) tiene más de 35 datos incorrectos que se
+      detectaron al medirlos. Esos mismos JSON generaron el PDF de 333 páginas y las 4,5 horas de
+      video. Mientras no se corrijan, el material viejo contradice al nuevo en varios puntos.
+      Corregir los JSON y volver a correr el pipeline es tu llamado.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Soy tu profesor en este workspace.</strong> Pedime que te tome cualquiera de estas
+      preguntas como entrevista real y te evalúo con la rúbrica del curso. O traeme un plan de
+      query del trabajo y lo leemos juntos. O decime qué te preguntaron en la última entrevista y
+      armamos la lección que falte.</p>
+  </div>
+
+</div>
+
+<script src="assets/course.js"></script>

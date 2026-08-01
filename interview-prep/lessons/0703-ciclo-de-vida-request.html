@@ -1,0 +1,446 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 07.3 · El ciclo de vida de un request</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/nestjs-lifecycle.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 07.3 · NestJS</p>
+    <h1>El ciclo de vida de un request</h1>
+    <p class="standfirst">Diez etapas envuelven tu handler. Recitarlas es la mitad fácil. Lo que
+      se evalúa en una entrevista es por qué están en ese orden y qué se rompe cuando algo tira
+      en el medio. Todo lo de acá salió de correrlo.</p>
+    <div class="meta-row">
+      <span>19 minutos</span>
+      <span>Corpus: <code>nestjs-07</code>, <code>nestjs-09</code>, <code>nestjs-10</code>,
+        <code>nestjs-11</code></span>
+      <span>Salida real de Nest 11.1.28 sobre Node v25.1.0</span>
+    </div>
+  </header>
+
+  <h2 id="el-hueco">La pregunta que no se contesta con la lista</h2>
+
+  <p>Un request llega con dos problemas al mismo tiempo: no trae credenciales válidas, y el body
+    es inválido. Tu app tiene el guard de auth y el <code>ValidationPipe</code> global. ¿Devuelve
+    401 o 400?</p>
+
+  <p>Si la respuesta se te ocurre pensando "primero corre X y después Y", tenés el modelo. Si te
+    la tenés que jugar, no. Y esa es la pregunta que hacen, no "nombrame las capas".</p>
+
+  <p>Armé una app con un <code>console.log</code> en cada etapa y le pegué requests. Todo lo que
+    sigue es lo que imprimió, sin retocar.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de abrir nada: nombrá en voz alta las cinco clases de capa que
+      envuelven un handler de Nest, en el orden en que corren. Y decí de cada una qué pregunta
+      contesta.</p>
+    <button class="reveal-btn">Ya las dije</button>
+    <div class="hidden-body">
+      <p>Si te salieron las cinco pero no en orden, sos el caso típico: el conocimiento está y lo
+        que falla es la recuperación. Justo eso es lo que entrena el recorrido de abajo, así que
+        no lo pases rápido.</p>
+    </div>
+  </div>
+
+  <h2 id="cinco">Las cinco capas y qué pregunta contesta cada una</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Capa</th><th>La pregunta que contesta</th><th>Lo que la distingue</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Middleware</strong></td>
+          <td>¿Qué le hago al request antes de que Nest opine?</td>
+          <td>Es middleware de Express o Fastify. <strong>No tiene ExecutionContext</strong>: no
+            sabe qué controller ni qué handler van a atender</td>
+        </tr>
+        <tr>
+          <td><strong>Guard</strong></td>
+          <td>¿Se permite este request?</td>
+          <td>Devuelve boolean o tira. Sí tiene contexto, así que puede leer los decoradores
+            del handler</td>
+        </tr>
+        <tr>
+          <td><strong>Interceptor</strong></td>
+          <td>¿Qué envuelvo alrededor del handler?</td>
+          <td>Corre antes y después, sobre un stream de RxJS. Funciona en cualquier transporte,
+            no solo HTTP</td>
+        </tr>
+        <tr>
+          <td><strong>Pipe</strong></td>
+          <td>¿Este argumento es válido, y con qué tipo llega?</td>
+          <td>Opera sobre argumentos sueltos, no sobre el request. Si tira, el handler no corre</td>
+        </tr>
+        <tr>
+          <td><strong>Filter</strong></td>
+          <td>¿En qué respuesta convierto esto que se tiró?</td>
+          <td>Es lo único que resuelve <strong>de adentro hacia afuera</strong>: ruta, después
+            controller, después global</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="recorrido">Recorré las diez etapas</h2>
+
+  <p>Andá con "Siguiente paso" leyendo la nota de cada uno. Las líneas de la consola son la
+    salida literal de la app: cuando una etapa no imprime nada es porque no imprime nada, no
+    porque la haya recortado. Los tres escenarios de arriba son la parte que más rinde.</p>
+
+  <div class="nlc full" data-nlc data-scenarios="feliz,error,guard"></div>
+
+  <h2 id="por-que">Por qué ese orden y no otro</h2>
+
+  <h3>Guards antes que pipes: es una defensa, no una preferencia</h3>
+
+  <p>El escenario del guard es la respuesta a la pregunta del principio. Body con
+    <code>quantity: -5</code> contra un DTO que exige <code>@Min(1)</code>, y un guard que
+    rechaza. La salida:</p>
+
+  <pre><code>=== C: guard que rechaza + body invalido (quantity: -5) ===
+  guard: corri, y rechazo (401)
+HTTP 401 {"message":"Unauthorized","statusCode":401}</code></pre>
+
+  <p>El pipe no imprimió nada porque no corrió. <strong>401, no 400.</strong> Un atacante sin
+    credenciales no puede hacerte gastar CPU parseando y validando payloads grandes: el rechazo
+    pasa antes de tocar el body. Es una propiedad de rendimiento y a la vez una defensa contra
+    denegación de servicio.</p>
+
+  <h3>Interceptors antes que pipes: para que la medición incluya la validación</h3>
+
+  <p>Los interceptors arrancan en la etapa 4 y los pipes en la 5. Si fuera al revés, tu
+    interceptor de timing mediría todo menos la validación, que es la parte que se vuelve el
+    cuello de botella el día que alguien mete un <code>@ValidateNested</code> sobre un array de
+    quinientos elementos.</p>
+
+  <h3>Y en la vuelta, al revés</h3>
+
+  <p>La salida imprimió 13, 14, 15 en ese orden: ruta, controller, global. El FAQ lo llama
+    <em>first in, last out</em>, porque los interceptors son una pila. El global entra primero y
+    sale último, que es lo que lo hace el lugar correcto para medir el tiempo total.</p>
+
+  <div class="callout note">
+    <span class="label">Esto no lo esperaba, y lo dejo porque enseña</span>
+    <p>Mirá el orden de los pipes en el escenario feliz: <code>query</code>,
+      <code>body</code>, <code>param</code>. El handler declara
+      <code>create(@Param('id'), @Body(), @Query('q'))</code>, o sea al revés.</p>
+    <p>Lo confirmé con un segundo controller que declara los parámetros en el orden opuesto, y el
+      orden de ejecución también se dio vuelta. No es una lista fija: es <strong>del último
+      parámetro declarado al primero</strong>. Está en el FAQ, escondido en un párrafo:
+      <em>"they will run in the order of the last parameter with a pipe to the first"</em>.</p>
+    <p>¿Importa en el día a día? Casi nunca. Importa el día que tenés dos pipes de parámetro con
+      efectos y el resultado depende de cuál corrió primero, y ahí te vas a pasar una hora
+      buscando en el lugar equivocado.</p>
+  </div>
+
+  <h3>Cuando el handler tira, la vuelta no existe</h3>
+
+  <p>En el escenario del error, después del throw se imprimió el filtro y nada más. Los tres
+    interceptors de salida no corrieron. Lo aislé con un interceptor que tiene los tres
+    operadores:</p>
+
+  <pre><code>GET /ok
+  tap        -&gt; corrio
+  finalize   -&gt; corrio (1 ms)
+  -&gt; HTTP 200
+
+GET /boom
+  <span class="hl">catchError -&gt; corrio</span>, error: a proposito
+  <span class="hl">finalize   -&gt; corrio</span> (0 ms)
+  -&gt; HTTP 418</code></pre>
+
+  <p>De ahí sale una regla práctica: <strong>si tu interceptor de timing usa <code>tap</code>, no
+    está midiendo los requests que fallan</strong>, que son los que más te interesa medir. Para
+    tiempo va <code>finalize</code>, que corre en los dos casos. <code>tap</code> para el camino
+    feliz, <code>catchError</code> para observar el error sin tragárselo.</p>
+
+  <h2 id="auth">Autenticación y autorización, en dos guards</h2>
+
+  <p>Son dos preguntas distintas: quién sos, y si podés hacer esto. Fusionarlas en un guard
+    produce algo difícil de testear y que no se puede reusar por separado.</p>
+
+  <p>Dos decisiones que importan más que la implementación:</p>
+
+  <p><strong>El guard de autenticación va global, y las rutas se marcan
+    <code>@Public()</code>.</strong> Al revés, un decorador olvidado deja un endpoint abierto y te
+    enterás por un pentest. Con el default global, olvidarse significa que la ruta queda
+    protegida, que es el fallo seguro.</p>
+
+  <p><strong>El guard lee el metadata con <code>getAllAndOverride</code>, no con
+    <code>getAllAndMerge</code>.</strong> Esto lo medí porque el corpus lo mencionaba de pasada.
+    Con un controller marcado <code>false</code> y un método marcado <code>@Public()</code>:</p>
+
+  <pre class="full"><code>GET /publico
+  getAllAndOverride=<span class="ok">true</span>       <span class="c">// el método gana sobre el controller</span>
+  getAllAndMerge=<span class="hl">[true,false]</span>  <span class="c">// un array, que además es truthy siempre</span></code></pre>
+
+  <p>Con <code>getAllAndMerge</code>, un <code>if (esPublico)</code> daría verdadero incluso
+    cuando el controller dice explícitamente que no, porque un array no vacío es truthy. Es un
+    agujero de autorización escrito con la función equivocada.</p>
+
+  <div class="callout trap">
+    <span class="label">El límite de los roles, que conviene decir sin que te pregunten</span>
+    <p>Un guard de roles corre <strong>antes</strong> de que se cargue el recurso. Puede contestar
+      "este usuario es editor" y no puede contestar "este usuario puede editar <em>este</em>
+      pedido". Para eso hace falta una capa de políticas evaluada donde ya tenés el recurso en la
+      mano, tipo CASL, o una verificación explícita en el service.</p>
+    <p>Nombrar ese límite vale más que enumerar estrategias de Passport. Es la diferencia entre
+      saber usar guards y saber dónde dejan de alcanzar.</p>
+  </div>
+
+  <h2 id="errores">La estrategia de errores: el service no sabe qué es un 404</h2>
+
+  <p>Es tentador tirar <code>NotFoundException</code> desde el service, porque Nest la trae y
+    funciona. El problema aparece cuando ese mismo service lo llama un consumer de cola, un cron
+    o un comando de CLI, y en ninguno de esos contextos un 404 significa nada.</p>
+
+  <p>El diseño que aguanta: <strong>el service tira excepciones de dominio</strong>, con nombres
+    del lenguaje del negocio, y <strong>un filtro en el borde las mapea</strong> a códigos HTTP.
+    El dominio queda agnóstico del transporte y el mapeo vive en un solo archivo.</p>
+
+  <pre class="full"><code>@Catch()
+export class AllExceptionsFilter implements ExceptionFilter {
+  catch(err: unknown, host: ArgumentsHost) {
+    const { status, code, message } = this.map(err);
+
+    <span class="c">// 5xx pagina a alguien, 4xx es un resultado de negocio</span>
+    if (status &gt;= 500) this.logger.error({ err, requestId });
+    else                this.logger.warn({ code, requestId });
+
+    res.status(status).json({ error: { code, message, requestId, timestamp } });
+  }
+
+  private map(err: unknown) {
+    if (err instanceof OrderNotFound)
+      return { status: 404, code: 'ORDER_NOT_FOUND', message: err.message };
+    if (err instanceof HttpException)
+      return { status: err.getStatus(), code: 'HTTP_ERROR', message: err.message };
+    <span class="hl">return { status: 500, code: 'INTERNAL', message: 'Internal server error' };</span>
+  }
+}</code></pre>
+
+  <p>La última línea del <code>map</code> es la de seguridad. Cualquier error que no reconozcas
+    sale como 500 genérico, así que un error del ORM nunca filtra nombres de tabla y columna en
+    una respuesta pública. El error completo va al log con el request id. Agregar un tipo de
+    error nuevo falla cerrado, no abierto.</p>
+
+  <p>Y la distinción de niveles de log no es cosmética. Loguear los 404 como error llena el canal
+    de ruido, y un canal ruidoso entrena a todo el equipo a ignorarlo. 4xx en warn, 5xx en error,
+    alertas solo sobre los segundos.</p>
+
+  <div class="callout note">
+    <span class="label">Dónde no estoy de acuerdo con el manual</span>
+    <p>Para un servicio HTTP chico y de un solo propósito, tirar las excepciones de Nest desde el
+      service es pragmático y no lo marcaría en un review. La capa de mapeo tiene un costo real:
+      una clase por tipo de error y un archivo más que mantener.</p>
+    <p>Lo que sí marco es <strong>mezclar los dos enfoques</strong>. Cuando la mitad de los
+      services tira <code>NotFoundException</code> y la otra mitad tira errores de dominio, nadie
+      sabe dónde se decide la semántica del error, y las dos capas empiezan a divergir.</p>
+  </div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz
+    data-note="Es la propiedad que hace que el orden importe: rechazar sin credenciales es barato, validar un payload grande no.">
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Llega un request sin credenciales válidas y además con el body inválido. Tenés
+      guard de auth y <code>ValidationPipe</code> global. ¿Qué devuelve?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Medido: el guard tira primero y el pipe nunca llega a ejecutarse sobre ese body.">
+        401, y el ValidationPipe nunca llega a correr</button>
+      <button class="opt"
+        data-explain="Los pipes son la etapa 5 y los guards la 3: el pipe global no corre antes que nada.">
+        400, porque el pipe global corre siempre primero</button>
+      <button class="opt"
+        data-explain="Nunca llegan a coexistir los dos errores, porque la cadena se corta en el guard.">
+        422, juntando los dos errores en la respuesta</button>
+      <button class="opt"
+        data-explain="El orden entre guards y pipes lo fija el framework, no el orden de registro.">
+        Depende del orden en que se registraron ambos</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Tu interceptor global mide duración con <code>tap()</code>. El handler tira una
+      excepción. ¿Qué pasa con la medición?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Verificado: en el camino con error corrió catchError y finalize, y tap no. Para medir siempre va finalize.">
+        No mide nada: el tap no ve los errores</button>
+      <button class="opt"
+        data-explain="Envolver el handler no alcanza: tap solo reacciona a los valores emitidos, no al error.">
+        Mide igual, porque el interceptor envuelve todo el handler</button>
+      <button class="opt"
+        data-explain="La excepción le llega a catchError, y sin mapear: el filtro corre después del interceptor.">
+        Mide, y además le llega la excepción ya mapeada</button>
+      <button class="opt"
+        data-explain="El filtro es la etapa 9, después de los interceptors: no se los saltea ni corre antes.">
+        El filtro corre antes y el interceptor lo ignora</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Tu <code>OrdersService</code> lo llaman un controller HTTP y un consumer de
+      cola. ¿Dónde mapeás <code>OrderNotFound</code> a un 404?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El filtro es el borde HTTP: ahí el 404 significa algo, y el service queda agnóstico del transporte.">
+        En un exception filter, que es el único borde</button>
+      <button class="opt"
+        data-explain="Eso mete un concepto HTTP en el dominio, y para el consumer de cola un 404 no significa nada.">
+        En el service, tirando la NotFoundException directamente desde ahí</button>
+      <button class="opt"
+        data-explain="Repetir el mapeo por handler garantiza que en el próximo endpoint alguien se lo olvide.">
+        En el controller, con un try catch por handler</button>
+      <button class="opt"
+        data-explain="Funciona, y duplica el trabajo del filtro, que ya existe para esto y corre más afuera.">
+        En un interceptor global, con el operador catchError puesto</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Las cinco capas</li>
+    <li>El orden completo</li>
+    <li>Por qué guards antes que pipes</li>
+    <li>La vuelta, y qué pasa si tira</li>
+    <li>Auth y autorización</li>
+    <li>La estrategia de errores</li>
+    <li>La contra</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Las cinco capas.</b> Un request atraviesa cinco tipos de capa antes de llegar al
+      handler, y cada una contesta una pregunta distinta. El middleware es middleware de la
+      plataforma, Express o Fastify, y no tiene contexto de Nest: no sabe qué controller va a
+      atender, así que sirve para cosas de protocolo como el request id, el body crudo o los
+      headers de seguridad. El guard contesta si el request está permitido. El interceptor
+      envuelve el handler y corre de los dos lados. El pipe transforma y valida los argumentos,
+      uno por uno. Y el filtro convierte cualquier cosa que se haya tirado en una respuesta.</p>
+
+    <p><b>El orden completo.</b> Middleware global, middleware de módulo, guards de global a
+      ruta, interceptors de entrada de global a ruta, pipes de global a ruta y después los de
+      parámetro, el handler, el service, los interceptors de salida <b>al revés</b>, de ruta a
+      global, y si algo se tiró, los filtros, que son los únicos que resuelven de adentro hacia
+      afuera. Dentro de cada nivel corren en el orden en que los bindeaste.</p>
+
+    <p><b>Por qué guards antes que pipes.</b> Esta es la parte que muestra que entendés el orden
+      en vez de recitarlo. Si llega un request sin credenciales y con el body inválido, la
+      respuesta es cuatrocientos uno, no cuatrocientos, porque el guard corta la cadena antes de
+      que el <code>ValidationPipe</code> toque el body. O sea que alguien sin credenciales no te
+      puede hacer gastar CPU validando un payload grande: es rendimiento y también defensa contra
+      denegación de servicio. Y en el otro extremo, los interceptors arrancan antes que los
+      pipes, así que un interceptor de timing incluye el tiempo de validación, que es lo que
+      querés cuando la validación resulta ser el cuello de botella.</p>
+
+    <p><b>La vuelta, y qué pasa si tira.</b> Los interceptors son una pila: el global entra
+      primero y sale último, por eso es el lugar correcto para medir el tiempo total. Y cuando el
+      handler tira, la vuelta no existe: se salta directo al filtro. Eso tiene una consecuencia
+      práctica que casi siempre se pasa por alto, y es que un interceptor que mide con
+      <code>tap</code> no mide los requests que fallan, que son los que más te importan. Para
+      medir va <code>finalize</code>, que corre en los dos caminos, y <code>catchError</code> si
+      además querés ver el error.</p>
+
+    <p><b>Auth y autorización.</b> Son dos preguntas distintas y las pongo en dos guards
+      distintos: uno verifica la credencial y deja el usuario en el request, el otro decide si
+      ese usuario puede hacer esta acción. El de autenticación lo registro global y las rutas
+      abiertas se marcan con un decorador <code>Public</code>, para que el default de cualquier
+      endpoint nuevo sea protegido. El de autorización lee el metadata del handler con el
+      <code>Reflector</code>, usando <code>getAllAndOverride</code> para que el decorador del
+      método le gane al del controller. Y digo el límite: un guard de roles corre antes de que se
+      cargue el recurso, así que puede decir que el usuario es editor pero no que puede editar
+      este pedido. Eso necesita una capa de políticas.</p>
+
+    <p><b>La estrategia de errores.</b> Mi regla es que el service no sabe qué es un código HTTP.
+      Tira excepciones de dominio con nombres del negocio, y un filtro en el borde las mapea a
+      status. Así el mismo service lo puede llamar un consumer de cola sin que un cuatrocientos
+      cuatro signifique nada raro, y el mapeo vive en un solo archivo. Ese filtro es además el
+      límite de seguridad: cualquier error que no reconozca sale como quinientos genérico, para
+      que un error del ORM no filtre el esquema, mientras el error completo va al log con el
+      request id. Y separo niveles: los cuatrocientos son resultados de negocio y van en warn,
+      los quinientos van en error y son los únicos que alertan.</p>
+
+    <p><b>La contra.</b> Todo esto es control de flujo implícito. Leer un método del controller
+      no te dice nada de las cinco capas que corrieron antes, y debuggear exige saber dónde
+      mirar y en qué orden. Es la misma crítica que se le hace a la programación orientada a
+      aspectos en general. Lo que lo mantiene manejable es tener pocas capas, bien nombradas y
+      aplicadas en niveles predecibles, en vez de repartidas por todos lados.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>Recitar "middleware, guards, interceptors, pipes" y frenar</td>
+          <td>La lista sola suena a memorizada. Cada capa se nombra <strong>con la pregunta que
+            contesta</strong>, y el orden se justifica con el caso del 401.</td>
+        </tr>
+        <tr>
+          <td>"Middleware e interceptor son parecidos"</td>
+          <td>El middleware <strong>no tiene ExecutionContext</strong> y es solo HTTP. El
+            interceptor ve el handler, lee su metadata y corre en cualquier transporte.</td>
+        </tr>
+        <tr>
+          <td>Medir duración con <code>tap()</code></td>
+          <td>No corre cuando el handler tira. Para tiempo va <code>finalize</code>, que corre
+            en los dos caminos.</td>
+        </tr>
+        <tr>
+          <td>Leer metadata con <code>getAllAndMerge</code></td>
+          <td>Devuelve un <strong>array</strong>, que siempre es truthy. Para un flag booleano va
+            <code>getAllAndOverride</code>, que además hace ganar al método sobre el controller.</td>
+        </tr>
+        <tr>
+          <td>"Los roles resuelven la autorización"</td>
+          <td>Los roles son gruesos. "¿Puede editar <strong>este</strong> pedido?" no lo contesta
+            un guard, porque corre antes de cargar el recurso.</td>
+        </tr>
+        <tr>
+          <td>Tirar <code>NotFoundException</code> desde el service</td>
+          <td>Solo si el servicio es chico y siempre HTTP. Si lo llama una cola, va excepción de
+            dominio y el filtro mapea. Lo que no se hace es <strong>mezclar los dos</strong>.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://docs.nestjs.com/faq/request-lifecycle">NestJS · Request lifecycle</a>, en
+      el FAQ. Es la única página de la doc que da el orden completo numerado, y es corta. La
+      elegí sobre las páginas de Guards, Pipes e Interceptors porque esas explican cada pieza
+      aislada, y lo que se pregunta en la entrevista es la secuencia.</p>
+    <p>Leé sobre todo el párrafo de <em>Pipes</em>, que es donde está escondido el detalle del
+      orden inverso de los parámetros, y el de <em>Filters</em>, que es la única capa que
+      resuelve de adentro hacia afuera.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Pedime la versión hablada.</strong> Esta pregunta se hace tal cual en entrevistas
+      de Nest, así que decime "tomame el ciclo de vida" y te la hago en inglés, con repreguntas,
+      y te evalúo con la rúbrica del curso. También podemos desarmar el pipeline de tu app del
+      trabajo y ver qué corre en cada etapa.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0702-providers-custom-y-scopes.html">&larr; Lección 07.2</a>
+    <a class="primary" href="0704-validacion-config-modulos-dinamicos.html">Siguiente: validación y configuración &rarr;</a>
+    <a href="../reference/nestjs.html">Referencia: NestJS</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/nestjs-lifecycle.js"></script>

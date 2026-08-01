@@ -1,0 +1,435 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 03 · Leer un EXPLAIN ANALYZE</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/plan-explorer.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 03 · SQL</p>
+    <h1>Leer un <code>EXPLAIN ANALYZE</code></h1>
+    <p class="standfirst">Un método de cuatro pasos que te lleva al nodo culpable en menos de un
+      minuto, y funciona igual en un plan de diez líneas que en uno de cien. Los tipos de nodo se
+      aprenden después, y con el diccionario abierto.</p>
+    <div class="meta-row">
+      <span>20 minutos</span>
+      <span>Corpus: <code>sql-02</code></span>
+      <span>Planes reales de PostgreSQL 16.13</span>
+    </div>
+  </header>
+
+  <h2 id="empezar">Las dos versiones del comando</h2>
+
+  <p>Antes del método, la distinción que se pregunta siempre:</p>
+
+  <dl>
+    <dt><code>EXPLAIN</code></dt>
+    <dd>Te muestra el plan que el planner <strong>eligió</strong>, con costos y cantidades de
+      filas <strong>estimadas</strong>. No ejecuta nada. Sirve para ver la estrategia.</dd>
+
+    <dt><code>EXPLAIN ANALYZE</code></dt>
+    <dd>Ejecuta la query <strong>de verdad</strong> y agrega, al lado de cada estimación, los
+      números <strong>reales</strong>: tiempo y filas. Es lo que usás para diagnosticar.</dd>
+  </dl>
+
+  <div class="callout trap">
+    <span class="label">La trampa práctica</span>
+    <p>Como <code>EXPLAIN ANALYZE</code> ejecuta de verdad, sobre un <code>UPDATE</code> o un
+      <code>DELETE</code> <strong>escribe</strong>. La doc oficial es explícita: <em>"any
+      side-effects will happen as usual"</em>. Se envuelve siempre:</p>
+    <pre><code>BEGIN;
+EXPLAIN ANALYZE UPDATE orders SET status = 'paid' WHERE id = 42;
+ROLLBACK;</code></pre>
+  </div>
+
+  <p>Las opciones que vale la pena agregar: <code>BUFFERS</code> (cuántos bloques leyó y si
+    vinieron de memoria o de disco), <code>VERBOSE</code> (qué columnas devuelve cada nodo),
+    <code>SETTINGS</code> (parámetros no default que afectaron el plan) y
+    <code>WAL</code> (escritura generada). En la práctica se usa así:</p>
+
+  <pre><code>EXPLAIN (ANALYZE, BUFFERS) SELECT …;</code></pre>
+
+  <aside class="side">En <strong>PostgreSQL 18</strong> <code>BUFFERS</code> pasó a estar
+    activado por defecto junto con <code>ANALYZE</code>, porque es lo que más veces explica que
+    dos planes idénticos tarden distinto.</aside>
+
+  <h2 id="anatomia">Anatomía de una línea</h2>
+
+  <p>Cada nodo del plan trae dos paréntesis. El primero es lo que el planner <em>creía</em>, el
+    segundo es lo que <em>pasó</em>. Toda la lectura vive en compararlos.</p>
+
+  <div class="pex-anatomy full">
+    <div class="pex-anatomy-line">
+      <span class="pt pt-node">Index Scan using orders_pkey on orders</span>
+      (<span class="pt pt-cost">cost=0.44..193.88</span>
+      <span class="pt pt-rows">rows=5472</span> width=0)
+      (<span class="pt pt-time">actual time=0.037..1.018</span>
+      <span class="pt pt-rows">rows=5482</span>
+      <span class="pt pt-loop">loops=1</span>)
+    </div>
+    <div class="pex-legend">
+      <div class="row">
+        <span class="tag pt-node">nodo</span>
+        <p>Qué operación hace y sobre qué. <code>Seq Scan</code>, <code>Index Scan</code>,
+          <code>Hash Join</code>, <code>Sort</code>. El nombre ya te dice mucho.</p>
+      </div>
+      <div class="row">
+        <span class="tag pt-cost">cost</span>
+        <p>Dos números <strong>estimados</strong> en una unidad interna, no en milisegundos: el
+          costo de <strong>arranque</strong> (hasta poder devolver la primera fila) y el
+          <strong>total</strong>. El costo de un nodo <strong>incluye el de sus hijos</strong>.</p>
+      </div>
+      <div class="row">
+        <span class="tag pt-time">actual time</span>
+        <p>Lo mismo pero <strong>real y en milisegundos</strong>: cuándo salió la primera fila y
+          cuándo terminó.</p>
+      </div>
+      <div class="row">
+        <span class="tag pt-rows">rows</span>
+        <p>Aparece dos veces: el de la izquierda es la <strong>estimación</strong>, el de la
+          derecha es la <strong>realidad</strong>. Comparar estos dos es el paso 1 del método.</p>
+      </div>
+      <div class="row">
+        <span class="tag pt-loop">loops</span>
+        <p>Cuántas veces se ejecutó el nodo. <strong>Si es mayor que 1, el tiempo y las filas
+          que ves son promedios por ejecución</strong> y hay que multiplicar.</p>
+      </div>
+    </div>
+  </div>
+
+  <p>Y el plan se lee <strong>de adentro hacia afuera</strong>, o sea de las hojas hacia la
+    raíz: la línea de más arriba es la última que se ejecuta. Las flechas <code>-&gt;</code> y
+    la indentación marcan la jerarquía.</p>
+
+  <h2 id="metodo">El método de cuatro pasos</h2>
+
+  <p>Esto sí conviene tenerlo de memoria, porque es un orden de búsqueda y sirve con cualquier
+    plan, incluso uno lleno de nodos que nunca viste.</p>
+
+  <ol class="beat-index">
+    <li>Buscar dónde se separan estimado y real</li>
+    <li>Multiplicar por loops</li>
+    <li>Mirar los buffers, no los milisegundos</li>
+    <li>Leer las líneas extra</li>
+  </ol>
+
+  <h3>Paso 1: ¿dónde se separan estimado y real?</h3>
+
+  <p>Saltate el tiempo por ahora y andá directo a comparar el <code>rows</code> estimado con el
+    <code>rows</code> real. La doc oficial dice literalmente: <em>"the thing that's usually most
+    important to look for is whether the estimated row counts are reasonably close to
+    reality"</em>.</p>
+
+  <p>Si el planner estimó 10 filas y salieron 400 mil, el problema de fondo no es el plan: es
+    que el planner está ciego, y con información equivocada eligió una estrategia que para 10
+    filas era buena y para 400 mil es un desastre. Y como los errores <strong>se propagan hacia
+    arriba</strong>, buscás el nodo <em>más profundo</em> donde se separan, no el de más arriba.</p>
+
+  <h3>Paso 2: multiplicar por loops</h3>
+
+  <p>Acá se equivoca todo el mundo, incluso gente con años de Postgres encima. Un nodo puede decir
+    <code>actual time=0.072..0.150</code> y parecer irrelevante, pero si termina en
+    <code>loops=50000</code>, su tiempo real es 0,150 × 50.000 = 7,5 segundos. La doc lo dice
+    explícito: <em>"multiply by the loops value to get the total time actually spent in the
+    node"</em>.</p>
+
+  <h3>Paso 3: mirar los buffers, no los milisegundos</h3>
+
+  <p>Los milisegundos mienten, porque dependen de si el dato estaba en cache. Los bloques
+    leídos no. <code>shared hit</code> son bloques que ya estaban en memoria,
+    <code>shared read</code> son los que hubo que ir a buscar. Cada bloque son 8 KB, así que
+    podés traducir a megabytes y preguntarte si tiene sentido tocar esa cantidad de datos para
+    la respuesta que devolvés.</p>
+
+  <h3>Paso 4: leer las líneas extra</h3>
+
+  <p>Las líneas sin costo, debajo de cada nodo, son las que más rápido te dan el diagnóstico:
+    <code>Filter</code>, <code>Index Cond</code>, <code>Rows Removed by Filter</code>,
+    <code>Heap Fetches</code>, <code>Sort Method</code>, <code>Batches</code>. La tabla del final
+    de la lección las traduce una por una.</p>
+
+  <h2 id="planes">Practicá con planes reales</h2>
+
+  <p>Estos cuatro planes son salida real de PostgreSQL 16.13 sobre una tabla
+    <code>orders</code> de 2.000.000 de filas. Nada está inventado ni retocado. Usá el
+    <strong>recorrido guiado</strong> de cada uno, o hacé clic en las líneas con punto.</p>
+
+  <h3>El mismo resultado, 280 veces más lento</h3>
+
+  <p>Los dos planes que siguen cuentan <strong>exactamente lo mismo</strong>: los pedidos de un
+    día. Devuelven las mismas 5.482 filas. Lo único que cambia es cómo está escrita la
+    condición del <code>WHERE</code>.</p>
+
+  <div class="pex full" data-pex="sargable-mal"></div>
+  <div class="pex full" data-pex="sargable-bien"></div>
+
+  <div class="callout key">
+    <span class="label">La lección de estos dos planes</span>
+    <p>Un predicado es <strong>sargable</strong> cuando deja que el índice se use. Envolver la
+      columna en una función lo rompe: el índice guarda valores de <code>created_at</code>, no
+      de <code>date_trunc(created_at)</code>.</p>
+    <pre><code><span class="c">-- no sargable: 422 ms</span>
+WHERE date_trunc('day', created_at) = '2026-07-25'
+
+<span class="c">-- sargable: 1,5 ms, mismo resultado</span>
+WHERE created_at &gt;= '2026-07-25' AND created_at &lt; '2026-07-26'</code></pre>
+    <p>Lo mismo pasa con <code>WHERE lower(email) = …</code> o
+      <code>WHERE id::text = …</code>. O reescribís el predicado, o creás un índice de
+      expresión sobre esa función exacta.</p>
+  </div>
+
+  <h3>Cuando el planner estima mal</h3>
+
+  <p>Acá el problema no está en la query ni en los índices, sino en lo que Postgres <em>cree</em>
+    sobre tus datos.</p>
+
+  <div class="pex full" data-pex="correlacion"></div>
+
+  <div class="callout note">
+    <span class="label">Lo que esperaba que pasara y no pasó</span>
+    <p>Armé los datos con <code>country</code> y <code>city</code> correlacionados esperando el
+      desastre de manual: que el planner subestimara tanto que eligiera un <code>Nested Loop</code>
+      y la query tardara minutos. No pasó. Se equivocó por 3,3 veces, sí, pero igual eligió un
+      <code>Hash Join</code>, que aguanta bien el error, y terminó en 188 ms.</p>
+    <p>Me parece más útil dejarlo así que maquillarlo, porque enseña algo que los ejemplos
+      armados no muestran: <strong>una mala estimación es un riesgo, no una condena</strong>. El
+      planner moderno es bastante robusto. El día que te muerde es cuando la subestimación es de
+      100x y del otro lado hay un índice que hace tentador el <code>Nested Loop</code>. Por eso
+      igual conviene arreglar la estimación: no porque hoy duela, sino porque el día que el plan
+      cambie solo, en producción, a las 3 de la mañana, te vas a enterar por el pager.</p>
+  </div>
+
+  <h3>El nodo que parece rápido y no lo es</h3>
+
+  <p>Este último es chiquito y sano, pero sirve para practicar la multiplicación por
+    <code>loops</code> sin el ruido de un plan de cuarenta líneas.</p>
+
+  <div class="pex full" data-pex="nested-loop"></div>
+
+  <h2 id="tabla">Síntoma, diagnóstico, arreglo</h2>
+
+  <p>Esta tabla es la que vas a querer tener a mano. Está también en la
+    <a href="../reference/explain-analyze.html">referencia imprimible</a>.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Ves esto</th><th>Significa</th><th>Se arregla con</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>Seq Scan</code> en tabla grande con filtro selectivo</td>
+          <td>Leyó todo para quedarse con poco</td>
+          <td>Índice sobre la columna del filtro</td>
+        </tr>
+        <tr>
+          <td><code>Filter</code> donde esperabas <code>Index Cond</code></td>
+          <td>Predicado no sargable, o falta el índice</td>
+          <td>Reescribir como rango, o índice de expresión</td>
+        </tr>
+        <tr>
+          <td><code>Index Cond</code> pero con muchos bloques leídos</td>
+          <td>La condición se evalúa adentro del índice pero <strong>no acota</strong> por dónde
+            entra: pasa con columnas no líderes de un índice multicolumna</td>
+          <td>Reordenar las columnas del índice. Ver
+            <a href="0301-indices-estructura-y-costo.html">0301</a></td>
+        </tr>
+        <tr>
+          <td><code>Rows Removed by Filter</code> mucho mayor que <code>rows</code></td>
+          <td>Estás leyendo de más y descartando</td>
+          <td>Índice, o un filtro más selectivo antes</td>
+        </tr>
+        <tr>
+          <td><code>rows</code> estimado muy distinto del real</td>
+          <td>Estadísticas viejas, o columnas correlacionadas</td>
+          <td><code>ANALYZE</code>, subir <code>default_statistics_target</code>,
+            o <code>CREATE STATISTICS</code></td>
+        </tr>
+        <tr>
+          <td><code>loops</code> alto en el lado interno de un <code>Nested Loop</code></td>
+          <td>Consecuencia de una subestimación río arriba</td>
+          <td>Arreglar la estimación, no forzar el join</td>
+        </tr>
+        <tr>
+          <td><code>Sort Method: external merge Disk: …</code></td>
+          <td>El sort no entró en memoria y fue a disco</td>
+          <td>Subir <code>work_mem</code>, o índice que ya venga ordenado</td>
+        </tr>
+        <tr>
+          <td><code>Batches</code> mayor que 1 en un <code>Hash</code></td>
+          <td>La tabla hash no entró en <code>work_mem</code></td>
+          <td>Subir <code>work_mem</code>, o reducir el lado que se hashea</td>
+        </tr>
+        <tr>
+          <td><code>Heap Fetches</code> alto en <code>Index Only Scan</code></td>
+          <td>El <em>visibility map</em> está desactualizado</td>
+          <td><code>VACUUM</code>, o autovacuum más agresivo</td>
+        </tr>
+        <tr>
+          <td><code>shared read</code> alto y <code>hit</code> bajo</td>
+          <td>Se está yendo a disco, no hay cache</td>
+          <td>Menos datos tocados, o más <code>shared_buffers</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="antes">Antes de mirar un plan</h2>
+
+  <p>Esto suma en entrevista y se escucha poco:
+    <strong><code>EXPLAIN ANALYZE</code> te dice por qué una query es lenta, pero no cuál query
+    optimizar.</strong></p>
+
+  <p>Para eso está <code>pg_stat_statements</code>, que te ordena las queries por tiempo total
+    acumulado. La query que tarda 3 segundos y corre una vez por día importa mucho menos que la
+    de 40 ms que corre diez mil veces por minuto. Y para capturar planes de producción que no
+    podés reproducir a mano, está <code>auto_explain</code> con un umbral de duración.</p>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Un nodo dice <code>actual time=0.05..0.20 rows=8 loops=40000</code>.
+      ¿Cuánto tiempo consumió realmente?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El tiempo mostrado es promedio por ejecución: 0.20 × 40000 = 8 segundos.">
+        Unos ocho segundos, no dos décimas</button>
+      <button class="opt"
+        data-explain="Ese sería el total solo si loops fuera 1, que no es el caso acá.">
+        Dos décimas de milisegundo en total</button>
+      <button class="opt"
+        data-explain="Los loops multiplican el tiempo del nodo; no se restan ni se ignoran.">
+        Depende del nodo padre del plan</button>
+      <button class="opt"
+        data-explain="El dato alcanza perfectamente: se multiplica el actual time por loops.">
+        No se puede saber con eso</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="La palabra Filter significa «leí la fila y después decidí»; Index Cond significa «la condición se evaluó adentro del índice». Ojo, que Index Cond NO garantiza que la condición acote por dónde entra el índice: sobre columnas no líderes de un B-tree multicolumna se evalúa adentro pero no reduce el rango. La lección 0301 muestra dos planes que dicen Index Cond y difieren 20x en bloques leídos.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">En el plan ves <code>Filter: (lower(email) = 'x@y.com')</code> y un
+      <code>Seq Scan</code>, aunque <code>email</code> tiene índice. ¿Por qué?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El índice guarda los valores de email, no los de lower(email): no le sirve para esa condición.">
+        La función sobre la columna lo anula</button>
+      <button class="opt"
+        data-explain="Las estadísticas afectan la elección del plan, no la posibilidad de usar el índice.">
+        Las estadísticas de la tabla están viejas</button>
+      <button class="opt"
+        data-explain="Postgres usa índices en un WHERE simple sin problema; el impedimento es la función.">
+        Postgres no sabe indexar columnas de texto</button>
+      <button class="opt"
+        data-explain="El tamaño influye en la decisión, pero acá el índice directamente no aplica.">
+        La tabla es demasiado chica para eso</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">El plan estima 3.000 filas y salen 50.000, con dos filtros sobre columnas de la
+      misma tabla. ¿Cuál es la causa más probable?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Postgres asume independencia entre columnas y multiplica selectividades; si están correlacionadas, subestima.">
+        Las dos columnas están correlacionadas entre sí</button>
+      <button class="opt"
+        data-explain="Un índice cambia cómo se leen las filas, no cuántas estima el planner.">
+        Falta un índice sobre las dos columnas</button>
+      <button class="opt"
+        data-explain="El work_mem afecta sorts y hashes, nunca la estimación de cardinalidad.">
+        El valor de work_mem quedó demasiado bajo</button>
+      <button class="opt"
+        data-explain="El paralelismo divide el trabajo, no distorsiona la estimación total.">
+        El plan se ejecutó con workers paralelos</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Las dos versiones del comando</li>
+    <li>Cómo se lee</li>
+    <li>Lo primero que miro</li>
+    <li>La trampa del loops</li>
+    <li>Las señales concretas</li>
+    <li>Antes de mirar el plan</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Las dos versiones del comando.</b> <code>EXPLAIN</code> muestra el plan que eligió el
+      planner con costos y cardinalidades estimadas, sin ejecutar nada.
+      <code>EXPLAIN ANALYZE</code> ejecuta la query de verdad y agrega los números reales:
+      tiempo y filas por nodo. Un detalle práctico: como ejecuta, sobre un <code>UPDATE</code> o
+      un <code>DELETE</code> escribe, así que se envuelve en <code>BEGIN … ROLLBACK</code>. Y le
+      agrego siempre <code>BUFFERS</code>, que desde Postgres 18 ya viene por defecto.</p>
+
+    <p><b>Cómo se lee.</b> El plan es un árbol y se lee de adentro hacia afuera, de las hojas
+      hacia la raíz. Cada nodo trae dos paréntesis: el primero es lo estimado, con
+      <code>cost</code> de arranque y total, y el segundo es lo real, con <code>actual time</code>,
+      <code>rows</code> y <code>loops</code>. El costo de un nodo incluye el de sus hijos.</p>
+
+    <p><b>Lo primero que miro.</b> No es el tiempo, es si el <code>rows</code> estimado se
+      parece al real. Si estimó diez filas y salieron cuatrocientas mil, el problema no es el
+      plan sino que el planner está ciego, y con esa información eligió una estrategia que para
+      diez filas era razonable. Como el error se propaga hacia arriba, busco el nodo más
+      profundo donde se separan. Eso se arregla con <code>ANALYZE</code>, subiendo el
+      <code>default_statistics_target</code>, o con estadísticas extendidas cuando hay columnas
+      correlacionadas, que es el caso clásico de país y ciudad.</p>
+
+    <p><b>La trampa del loops.</b> El <code>actual time</code> que muestra un nodo es por
+      iteración, no total. Si estoy adentro de un <code>Nested Loop</code> con cincuenta mil
+      loops, ver cero coma dos milisegundos no significa nada: el tiempo real del nodo es eso
+      multiplicado por los loops. Es el error de lectura más común y el que hace que la gente
+      busque el problema donde no está.</p>
+
+    <p><b>Las señales concretas.</b> Un <code>Seq Scan</code> sobre una tabla grande con filtro
+      selectivo, que grita índice faltante. Un <code>Filter</code> donde esperaba
+      <code>Index Cond</code>, que casi siempre es un predicado no sargable, típicamente una
+      función envolviendo la columna. Un <code>Rows Removed by Filter</code> mucho más grande
+      que las filas devueltas. Un <code>Sort Method: external merge</code>, que es un sort que
+      se fue a disco y se arregla con <code>work_mem</code>. Un <code>Hash</code> con
+      <code>Batches</code> mayor que uno, misma historia. Y <code>Heap Fetches</code> alto en un
+      <code>Index Only Scan</code>, que significa que falta vacuum.</p>
+
+    <p><b>Antes de mirar el plan.</b> Una cosa que me parece importante: el plan te dice por qué
+      una query es lenta, pero no cuál optimizar. Para eso uso
+      <code>pg_stat_statements</code>, que ordena por tiempo total acumulado, porque la query de
+      cuarenta milisegundos que corre diez mil veces por minuto importa más que la de tres
+      segundos que corre una vez por día. Y para capturar planes en producción sin poder
+      reproducir la query, <code>auto_explain</code> con un umbral de duración.</p>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://www.postgresql.org/docs/current/using-explain.html">PostgreSQL ·
+      Using EXPLAIN</a>. Es larga pero es <em>la</em> fuente: de ahí salen las citas sobre
+      comparar estimado contra real y sobre multiplicar por <code>loops</code>. Leé al menos
+      hasta la sección <em>EXPLAIN ANALYZE</em>.</p>
+    <p>Como herramienta diaria, <a href="https://explain.dalibo.com/">explain.dalibo.com</a>:
+      pegás el plan y te lo dibuja marcando el nodo caro y las malas estimaciones. Para
+      cualquier plan de más de quince líneas, usalo.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Traeme un plan de verdad.</strong> Si tenés una query lenta del trabajo, pegame
+      su <code>EXPLAIN (ANALYZE, BUFFERS)</code> y lo leemos juntos aplicando los cuatro pasos.
+      Es la forma más rápida de construir el ojo, y a diferencia de estos ejemplos, ese plan te
+      importa de verdad.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0002-await-en-for-microtasks.html">&larr; Lección 02</a>
+    <a class="primary" href="0004-orden-logico-sql.html">Siguiente: el orden lógico de SQL &rarr;</a>
+    <a href="../reference/explain-analyze.html">Referencia: EXPLAIN</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/plan-explorer.js"></script>

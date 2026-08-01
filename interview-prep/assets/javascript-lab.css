@@ -1,0 +1,159 @@
+/* ============================================================================
+   javascript-lab.css · drill de "predecí la salida".
+
+   Componente propio del tema javascript (lecciones 01xx). No pisa nada de
+   course.css: usa sus tokens y agrega solo el prefijo .jslab.
+
+   Uso:  <div class="jslab" data-jslab="coercion"></div>
+   ========================================================================= */
+
+.jslab {
+  border: 1px solid var(--rule-hard);
+  border-radius: var(--radius);
+  background: var(--paper-sunk);
+  margin: 1.75rem 0;
+  font-family: var(--sans);
+  overflow: hidden;
+}
+
+.jslab-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0.9rem;
+  border-bottom: 1px solid var(--rule);
+  background: var(--paper);
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--ink-faint);
+}
+.jslab-progress {
+  font-variant-numeric: lining-nums tabular-nums;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.jslab-body { padding: 0.9rem; }
+
+.jslab-setup {
+  font-family: var(--serif);
+  font-size: 0.95rem;
+  color: var(--ink-soft);
+  margin: 0 0 0.6rem;
+}
+
+.jslab pre {
+  margin: 0 0 0.85rem;
+  background: var(--paper);
+  font-size: 0.82rem;
+}
+
+.jslab-q {
+  font-family: var(--serif);
+  font-size: 1.02rem;
+  font-weight: 600;
+  line-height: 1.35;
+  margin: 0 0 0.75rem;
+  color: var(--ink);
+}
+
+.jslab-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.jslab-opt {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  padding: 0.5rem 0.85rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+  line-height: 1.35;
+  transition: border-color 0.12s, background 0.12s;
+}
+.jslab-opt:hover:not(:disabled) { border-color: var(--rule-hard); }
+.jslab-opt:disabled { cursor: default; }
+.jslab-opt.is-correct {
+  border-color: var(--good);
+  background: var(--good-soft);
+  color: var(--good);
+  font-weight: 600;
+}
+.jslab-opt.is-wrong {
+  border-color: var(--bad);
+  background: var(--bad-soft);
+  color: var(--bad);
+  text-decoration: line-through;
+}
+.jslab-opt.is-dimmed { opacity: 0.4; }
+
+.jslab-feedback {
+  margin-top: 0.85rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: var(--radius);
+  font-size: 0.88rem;
+  line-height: 1.5;
+  font-family: var(--serif);
+}
+.jslab-feedback.right { background: var(--good-soft); border-left: 3px solid var(--good); }
+.jslab-feedback.wrong { background: var(--bad-soft); border-left: 3px solid var(--bad); }
+.jslab-feedback p { margin: 0 0 0.5rem; }
+.jslab-feedback > :last-child { margin-bottom: 0; }
+.jslab-feedback code { background: var(--paper); }
+
+.jslab-foot {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.85rem;
+}
+.jslab-btn {
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.4rem 0.85rem;
+  border: 1px solid var(--rule-hard);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+}
+.jslab-btn:hover { border-color: var(--accent); color: var(--accent); }
+.jslab-score {
+  font-size: 0.72rem;
+  color: var(--ink-faint);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.jslab-final { padding: 0.2rem 0; }
+.jslab-final h4 {
+  font-family: var(--serif);
+  font-size: 1.05rem;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--ink);
+  margin: 0 0 0.5rem;
+}
+.jslab-final p { font-family: var(--serif); font-size: 0.95rem; margin: 0 0 0.7rem; }
+.jslab-final ul { font-family: var(--serif); font-size: 0.9rem; margin: 0 0 0.8rem; }
+.jslab-final li { margin-bottom: 0.3rem; }
+
+/* Sin JavaScript o al imprimir: el bloque no debe quedar vacío. */
+.jslab-fallback {
+  padding: 0.9rem;
+  font-family: var(--serif);
+  font-size: 0.92rem;
+  color: var(--ink-soft);
+}
+
+@media print {
+  .jslab { background: none; }
+  .jslab-opts, .jslab-foot { display: none; }
+  .jslab-feedback { display: block !important; }
+}

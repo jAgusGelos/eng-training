@@ -1,0 +1,73 @@
+{
+  "tema": "fundamentals",
+  "rango": "08xx",
+  "lecciones": [
+    {
+      "file": "lessons/0801-complejidad-de-verdad.html",
+      "titulo": "Complejidad de verdad",
+      "resumen": "Big O como tasa de crecimiento, el costo real de cada operación de array y de hash, y por qué el hash se amortiza con la cantidad de consultas y no con el tamaño.",
+      "minutos": 18,
+      "corpus": ["fundamentals-01", "fundamentals-02", "fundamentals-03"]
+    },
+    {
+      "file": "lessons/0802-arboles-y-grafos.html",
+      "titulo": "Árboles y grafos",
+      "resumen": "Los cuatro recorridos y cuándo cada uno, DFS contra BFS decidido por memoria, y qué cambia en un grafo: visited, detección de ciclos y orden topológico.",
+      "minutos": 17,
+      "corpus": ["fundamentals-04", "fundamentals-05"]
+    },
+    {
+      "file": "lessons/0803-funcional-contra-imperativo.html",
+      "titulo": "Funcional contra imperativo",
+      "resumen": "Pureza e inmutabilidad con el precio medido, el único anti-patrón que cambia la complejidad, y la regla de que la mutación puede ser local pero no compartida.",
+      "minutos": 16,
+      "corpus": ["fundamentals-06", "fundamentals-07"]
+    },
+    {
+      "file": "lessons/0804-que-la-pagina-cargue-rapido.html",
+      "titulo": "Que la página cargue rápido",
+      "resumen": "LCP, INP y CLS medidos sobre dos versiones de la misma página, el método de diagnóstico en cliente y servidor, y por qué el promedio de latencia no le pasa a nadie.",
+      "minutos": 19,
+      "corpus": ["fundamentals-08", "fundamentals-09", "fundamentals-10"]
+    },
+    {
+      "file": "lessons/0805-seguridad-web.html",
+      "titulo": "Seguridad web",
+      "resumen": "XSS por contexto de salida, CSRF con SameSite medido en Chrome 151, CORS con el log del servidor que prueba que el pedido llega igual, CSP en tres modos, y DDoS por capas.",
+      "minutos": 20,
+      "corpus": ["fundamentals-11", "fundamentals-12", "fundamentals-13", "fundamentals-14", "fundamentals-15"]
+    },
+    {
+      "file": "lessons/0806-la-infraestructura-entre-el-usuario-y-vos.html",
+      "titulo": "La infraestructura entre el usuario y vos",
+      "resumen": "CDN con headers reales de producción, balanceador con least connections y hashing consistente medidos, REST contra GraphQL con bytes y viajes, caché HTTP y rate limiting.",
+      "minutos": 20,
+      "corpus": ["fundamentals-16", "fundamentals-17", "fundamentals-18", "fundamentals-19", "fundamentals-20"]
+    }
+  ],
+  "referencia": "reference/fundamentals.html",
+  "componentes_nuevos": [
+    {
+      "archivos": ["assets/fundamentals-lab.css", "assets/fundamentals-lab.js"],
+      "componentes": [
+        {
+          "selector": "div.flab[data-flab]",
+          "que_hace": "Tabla de mediciones con barras comparativas y solapas por vista. Escala de raíz cuadrada para que una barra de 0,8 ms no desaparezca al lado de una de 500 ms.",
+          "usado_en": ["0801", "0802", "0803", "0804", "0806"]
+        },
+        {
+          "selector": "div.ftree[data-ftree]",
+          "que_hace": "Árbol de decisión genérico. A diferencia de assets/decision-tree.js, que tiene los árboles hardcodeados adentro del JS, este lee su definición de un <script type=\"application/json\"> en la propia página.",
+          "usado_en": ["0801", "0803"]
+        },
+        {
+          "selector": "div.fseq[data-fseq]",
+          "que_hace": "Recorrido paso a paso con anterior, siguiente y reiniciar. Cada paso es un bloque monoespaciado más una nota. Sirve para trazas de algoritmos y para secuencias de protocolo.",
+          "usado_en": ["0802", "0805"]
+        }
+      ],
+      "dependencias": "Solo course.css (usa sus tokens, no redefine ninguno). Sin librerías externas. Estilos de impresión incluidos."
+    }
+  ],
+  "notas_para_el_orquestador": "1) Los tres componentes de assets/fundamentals-lab.{css,js} son genéricos y se alimentan de JSON inline, así que sirven para cualquier tema: si te parece, promovelos a assets/course-lab.{css,js} y actualizá los seis <link>/<script> de las 08xx. El ftree en particular reemplaza a decision-tree.js sin necesidad de tocar el JS para agregar un árbol nuevo, que es lo que hoy obliga a editar un asset compartido desde varias sesiones a la vez. 2) NO toqué ningún asset existente ni ningún archivo fuera de mi rango. 3) La 0806 cierra el docnav apuntando a la referencia y a la 0801 porque es la última del rango: si en el índice va seguida de otro tema, conviene reapuntar ese link. 4) Los tres datos del corpus que estaban mal están listados en learning-records/fundamentals-0001-medir-antes-de-repetir.md; el más importante es el de prototype pollution, porque el ejemplo del corpus directamente no reproduce el ataque. 5) Todos los containers y servidores locales que levanté (puertos 54380 a 54389) están bajados; no usé Docker."
+}

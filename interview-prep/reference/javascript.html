@@ -1,0 +1,656 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Referencia · JavaScript</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Referencia</p>
+    <h1>JavaScript</h1>
+    <p class="standfirst">Hoja de consulta de los veinte temas del corpus. Todo lo que dice un
+      número se midió en Node v25.1.0 en esta máquina, salvo las dos secciones de browser, que
+      están marcadas.</p>
+    <div class="meta-row">
+      <span>De las lecciones <a href="../lessons/0101-closures-scope-fugas.html">0101</a> a
+        <a href="../lessons/0105-frecuencia-iteradores.html">0105</a></span>
+      <span>Corpus <code>javascript-01</code> a <code>javascript-20</code></span>
+      <span>Pensada para imprimir</span>
+    </div>
+  </header>
+
+  <h2 id="mapa">Dónde está cada pregunta</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Corpus</th><th>Tema</th><th>Dónde se trabaja</th></tr></thead>
+      <tbody>
+        <tr><td><code>javascript-01</code></td><td>Event loop</td>
+          <td>Lecciones <a href="../lessons/0001-fases-event-loop-node.html">01</a> y
+            <a href="../lessons/0002-await-en-for-microtasks.html">02</a>, y
+            <a href="event-loop.html">su referencia</a></td></tr>
+        <tr><td><code>javascript-02</code>, <code>-05</code>, <code>-13</code></td>
+          <td>Closures, scope, memoria</td>
+          <td>Lección <a href="../lessons/0101-closures-scope-fugas.html">0101</a></td></tr>
+        <tr><td><code>javascript-03</code>, <code>-04</code></td><td>Prototipos y <code>this</code></td>
+          <td>Lección <a href="../lessons/0102-prototypes-this.html">0102</a></td></tr>
+        <tr><td><code>javascript-06</code>, <code>-10</code>, <code>-18</code></td>
+          <td>Coerción, copias, inmutabilidad</td>
+          <td>Lección <a href="../lessons/0103-igualdad-copias.html">0103</a></td></tr>
+        <tr><td><code>javascript-07</code>, <code>-08</code>, <code>-19</code></td>
+          <td>Promesas, async/await, concurrencia</td>
+          <td>Lección <a href="../lessons/0104-promesas-concurrencia.html">0104</a></td></tr>
+        <tr><td><code>javascript-09</code>, <code>-11</code>, <code>-17</code></td>
+          <td>Debounce, iteradores, símbolos</td>
+          <td>Lección <a href="../lessons/0105-frecuencia-iteradores.html">0105</a></td></tr>
+        <tr><td><code>javascript-12</code>, <code>-14</code>, <code>-15</code>,
+          <code>-16</code>, <code>-20</code></td>
+          <td>Módulos, eventos, funcional, Proxy, performance</td>
+          <td><strong>Solo acá</strong>, en las secciones de abajo</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="scope">Scope, closures y memoria</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th></th><th><code>var</code></th><th><code>let</code></th><th><code>const</code></th></tr></thead>
+      <tbody>
+        <tr><td>Scope</td><td>Función</td><td>Bloque</td><td>Bloque</td></tr>
+        <tr><td>Al entrar al scope</td><td>Inicializada en <code>undefined</code></td>
+          <td>Creada sin inicializar (TDZ)</td><td>Creada sin inicializar (TDZ)</td></tr>
+        <tr><td>Acceso previo</td><td><code>undefined</code></td><td><code>ReferenceError</code></td>
+          <td><code>ReferenceError</code></td></tr>
+        <tr><td>Redeclarar</td><td>Permitido</td><td><code>SyntaxError</code></td><td><code>SyntaxError</code></td></tr>
+        <tr><td>Binding por iteración</td><td>No</td><td>Sí</td><td>Sí, en <code>for…of</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code>for (var i = 0; i &lt; 3; i++) fns.push(() =&gt; i);   <span class="c">// [3, 3, 3]</span>
+for (let j = 0; j &lt; 3; j++) fns.push(() =&gt; j);   <span class="c">// [0, 1, 2]</span>
+
+typeof jamasDeclarada;   <span class="c">// "undefined"</span>
+typeof enTDZ;            <span class="c">// ReferenceError  ← typeof perdió su inmunidad</span>
+
+<span class="c">// en Node, var top-level NO se cuelga de globalThis (sí en un &lt;script&gt; del browser)</span>
+var arriba = 1;  typeof globalThis.arriba;   <span class="c">// "undefined"</span></code></pre>
+
+  <div class="callout key">
+    <span class="label">La regla del contexto compartido</span>
+    <p>El contexto de un scope contiene <strong>la unión de lo que capturan todas sus closures</strong>,
+      y vive tanto como la más longeva de ellas. Ni el frame entero, ni solo lo tuyo.</p>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Qué retengo (medido con <code>--expose-gc</code>)</th><th>heapUsed</th></tr></thead>
+      <tbody>
+        <tr><td>Nada</td><td>3,2 MB</td></tr>
+        <tr><td>Solo <code>usaChico</code>, con una hermana que nombra el array de 76 MB</td>
+          <td><strong>79,5 MB</strong></td></tr>
+        <tr><td>Solo <code>usaChico</code>, y nadie nombra el array</td><td>3,2 MB</td></tr>
+        <tr><td>Cache con <code>Map</code>, clave ya muerta</td><td>79,5 MB</td></tr>
+        <tr><td>El mismo cache con <code>WeakMap</code></td><td>3,2 MB</td></tr>
+        <tr><td>Listener nunca dado de baja / después de <code>removeAllListeners</code></td>
+          <td>79,5 MB / 3,4 MB</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p><strong>Los cuatro leaks:</strong> listener o interval sin dar de baja · cache a nivel módulo
+    sin techo · nodos del DOM desconectados · closure que arrastra el contexto de sus hermanas.
+    <strong>Método:</strong> snapshot, repetir la acción 20 veces, snapshot, comparar por
+    <em>retained size</em> (no shallow), abrir el camino de retención.</p>
+
+  <p><code>WeakMap</code> ata tiempos de vida, no acota memoria: no se enumera ni se mide. Para un
+    techo hace falta un LRU con tamaño máximo.</p>
+
+  <h2 id="proto">Prototipos y <code>this</code></h2>
+
+  <p><code>[[Prototype]]</code> lo tiene todo objeto y es el link de búsqueda.
+    <code>.prototype</code> lo tienen las funciones y es el molde que usa <code>new</code>.
+    La búsqueda es <strong>delegación en vivo</strong>: agregar un método al prototipo lo hace
+    visible en instancias que ya existían.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th></th><th>Función constructora</th><th><code>class</code></th></tr></thead>
+      <tbody>
+        <tr><td>Sin <code>new</code></td><td>Se permite (rompe al tocar <code>this</code> en strict)</td>
+          <td><code>TypeError</code> siempre</td></tr>
+        <tr><td><code>Object.keys(X.prototype)</code></td><td><code>["ladrar"]</code></td>
+          <td><code>[]</code>, no enumerables</td></tr>
+        <tr><td>Modo</td><td>El del archivo</td><td>Siempre strict</td></tr>
+        <tr><td>Hoisting</td><td>Completo</td><td>TDZ</td></tr>
+        <tr><td>Privados</td><td>Convención <code>_x</code></td><td><code>#x</code> real</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>#</th><th>Regla de <code>this</code></th><th>Forma</th><th>Valor</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>new</td><td><code>new Foo()</code></td><td>El objeto nuevo</td></tr>
+        <tr><td>2</td><td>Explícita</td><td><code>call</code>, <code>apply</code>, <code>bind</code></td>
+          <td>Lo que pasaste</td></tr>
+        <tr><td>3</td><td>Implícita</td><td><code>obj.f()</code></td><td><code>obj</code></td></tr>
+        <tr><td>4</td><td>Default</td><td><code>f()</code></td>
+          <td><code>undefined</code> en strict, <code>globalThis</code> en sloppy</td></tr>
+        <tr><td>&middot;</td><td>Flechas</td><td>cualquiera</td>
+          <td>Léxico. <code>call</code> y <code>bind</code> no las afectan</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code><span class="c">// medido: perder el receptor no es "quedar en undefined"</span>
+setTimeout(function () { console.log(this.constructor.name); }, 0);
+<span class="c">// Node: "Timeout"        browser: window</span>
+
+<span class="c">// medido: super viaja con [[HomeObject]], que es un slot de la FUNCIÓN</span>
+const m = new Hija().saludar;
+m.call({ nombre: 'otro' });   <span class="c">// "hija sobre [base de otro]" ← super anduvo</span>
+
+<span class="c">// medido: 500.000 instancias</span>
+método en el prototipo &rarr;  40 bytes c/u
+arrow class field      &rarr; 144 bytes c/u   <span class="c">// 3,6x, y fuera del prototipo</span>
+
+<span class="c">// medido: 20M de lecturas de una propiedad heredada</span>
+prototipo estable          &rarr; 10,4 ms
+tras Object.setPrototypeOf &rarr; 14,2 ms   <span class="c">// +37%. Sobre propiedades PROPIAS: sin cambio</span>
+
+<span class="c">// medido: profundidad de la cadena, 20M de lecturas</span>
+0 niveles &rarr; 9,7 ms   ·   5 &rarr; 22,3 ms   ·   15 &rarr; 24,8 ms</code></pre>
+
+  <h2 id="igualdad">Igualdad y coerción</h2>
+
+  <p><strong>Las cinco reglas de <code>==</code>:</strong> (1) mismo tipo, se comporta como
+    <code>===</code>; (2) <code>null</code> y <code>undefined</code> son iguales entre sí y a nada
+    más; (3) número contra string, el string va a número; (4) un booleano en cualquier lado va a
+    número <em>primero</em>; (5) objeto contra primitivo, el objeto pasa por
+    <code>ToPrimitive</code> y se reintenta.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Expresión</th><th></th><th>Expresión</th><th></th></tr></thead>
+      <tbody>
+        <tr><td><code>null == undefined</code></td><td><code>true</code></td>
+          <td><code>[] == false</code></td><td><code>true</code></td></tr>
+        <tr><td><code>null == 0</code></td><td><code>false</code></td>
+          <td><code>[] == ![]</code></td><td><code>true</code></td></tr>
+        <tr><td><code>null &gt;= 0</code></td><td><strong><code>true</code></strong></td>
+          <td><code>[1,2] == '1,2'</code></td><td><code>true</code></td></tr>
+        <tr><td><code>null &gt; 0</code></td><td><code>false</code></td>
+          <td><code>'0' == false</code></td><td><code>true</code></td></tr>
+        <tr><td><code>NaN == NaN</code></td><td><code>false</code></td>
+          <td><code>'' == 0</code></td><td><code>true</code></td></tr>
+        <tr><td><code>Object.is(NaN, NaN)</code></td><td><code>true</code></td>
+          <td><code>true == 1</code></td><td><code>true</code></td></tr>
+        <tr><td><code>Object.is(0, -0)</code></td><td><code>false</code></td>
+          <td><code>true == 2</code></td><td><strong><code>false</code></strong></td></tr>
+        <tr><td><code>0 === -0</code></td><td><code>true</code></td>
+          <td><code>({}) == '[object Object]'</code></td><td><code>true</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p><strong>Los ocho falsy:</strong> <code>false</code>, <code>0</code>, <code>-0</code>,
+    <code>0n</code>, <code>''</code>, <code>null</code>, <code>undefined</code>,
+    <code>NaN</code>. Todo lo demás es truthy, incluidos <code>'0'</code>, <code>'false'</code>,
+    <code>[]</code> y <code>{}</code>.</p>
+
+  <p><strong>Los cuatro mecanismos de igualdad:</strong> <code>==</code> (laxa),
+    <code>===</code> (estricta), <code>Object.is</code> (SameValue) y <strong>SameValueZero</strong>,
+    que usan <code>includes</code>, <code>Set</code> y las claves de <code>Map</code>. El cuarto es
+    el que explica que <code>[NaN].includes(NaN)</code> sea <code>true</code> mientras
+    <code>[NaN].indexOf(NaN)</code> es <code>-1</code>, y que
+    <code>new Set([0, -0]).size</code> sea <code>1</code>.</p>
+
+  <pre><code>if (valor == null) …   <span class="c">// el único == que se defiende: null o undefined</span>
+
+config.reintentos || 3   <span class="c">// 3  ← se comió el cero</span>
+config.reintentos ?? 3   <span class="c">// 0  ← correcto</span></code></pre>
+
+  <h2 id="copias">Copias e inmutabilidad</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Opción</th><th>Profundidad</th><th>Qué rompe</th><th>Medido, 50k objetos</th></tr></thead>
+      <tbody>
+        <tr><td><code>{...x}</code></td><td>Un nivel</td><td>Nada, si sabés que es superficial</td>
+          <td>menos de 0,01 ms</td></tr>
+        <tr><td>Structural sharing</td><td>Solo el camino tocado</td><td>Nada</td>
+          <td><strong>0,53 ms</strong></td></tr>
+        <tr><td><code>JSON.parse(JSON.stringify(x))</code></td><td>Profunda</td>
+          <td>Mucho, y en silencio</td><td>19,81 ms</td></tr>
+        <tr><td><code>structuredClone(x)</code></td><td>Profunda</td>
+          <td>Funciones, DOM, prototipos</td><td><strong>40,08 ms</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="caption">El nativo salió el doble de lento que pasar por texto. Se usa porque es
+    correcto, no porque sea rápido.</p>
+
+  <pre><code><span class="c">// qué pierde el round-trip de JSON, medido</span>
+Date        &rarr; string          Map / Set / RegExp &rarr; {}
+undefined   &rarr; la clave desaparece
+funciones   &rarr; la clave desaparece
+Infinity / NaN &rarr; null         ciclos y BigInt   &rarr; TypeError
+
+<span class="c">// structuredClone, medido</span>
+Date, Map, Set, RegExp, Infinity, NaN, BigInt, undefined, ciclos  &rarr; OK
+funciones y nodos del DOM  &rarr; DOMException: could not be cloned
+instancia de clase         &rarr; objeto plano, instanceof false, sin métodos
+claves con Symbol          &rarr; se descartan</code></pre>
+
+  <p><strong>Por qué importa la inmutabilidad:</strong> si nunca mutás, "cambió la referencia"
+    equivale a "cambió el contenido", así que detectar un cambio cuesta una comparación de
+    punteros en vez de un recorrido. Es lo que le permite a React cortar con <code>===</code>.</p>
+
+  <pre><code>state.items.push(x); setState(state);                      <span class="c">// no re-renderiza</span>
+setState({ ...state, items: [...state.items, x] });        <span class="c">// sí</span>
+
+Object.freeze({ a: 1, anidado: { b: 2 } });
+<span class="c">// .a = 9        → TypeError en strict, silencioso en sloppy</span>
+<span class="c">// .anidado.b=9  → pasa: freeze es de UN nivel</span></code></pre>
+
+  <p><strong>Costo real de <code>freeze</code>, medido:</strong> leer no cuesta nada (2,27 contra
+    2,35 ms, dentro del ruido). Congelar 50.000 objetos cuesta 5,35 ms en superficie y 10,15 ms en
+    profundidad, contra 3,37 ms de crearlos. Escribir un millón de veces sobre un objeto congelado
+    en strict: <strong>3.789 ms</strong> contra 0,42 ms, porque cada escritura arma una excepción.
+    De ahí que se congele solo fuera de producción.</p>
+
+  <h2 id="promesas">Promesas y async/await</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Combinador</th><th>Se asienta</th><th>Si falla algo</th><th>Para qué</th></tr></thead>
+      <tbody>
+        <tr><td><code>all</code></td><td>Con todas listas</td><td>Rechaza al primer error</td>
+          <td>Todas son necesarias</td></tr>
+        <tr><td><code>allSettled</code></td><td>Cuando todas terminan</td><td><strong>Nunca rechaza</strong></td>
+          <td>Éxito parcial aceptable</td></tr>
+        <tr><td><code>race</code></td><td>Con la primera que se asiente</td><td>Puede rechazar</td>
+          <td>Timeouts</td></tr>
+        <tr><td><code>any</code></td><td>Con el primer éxito</td>
+          <td><code>AggregateError</code> si fallan todas</td><td>Redundancia</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code><span class="c">// medido: all NO cancela</span>
+all rechazó a los  88 ms   ·   la promesa lenta terminó igual a los 137 ms
+
+<span class="c">// medido: y NO deja unhandled rejections</span>
+Promise.all([falla(10), falla(40)]).catch(…)   &rarr; unhandled: ninguno
+const arr = [falla(10), falla(15)]; Promise.all([arr[1]])  &rarr; unhandled: el arr[0]
+
+<span class="c">// medido: 10 tareas de 50 ms</span>
+for … await  &rarr; 501 ms      Promise.all &rarr; 50 ms      pool de 3 &rarr; 200 ms
+
+<span class="c">// medido: cuántos ticks cuesta un await</span>
+await Promise.resolve()  &rarr; 1 tick   (eran 3 antes de V8 7.2 / Node 12)
+await unThenableAMano    &rarr; 2 ticks
+await 1                  &rarr; 1 tick   (nunca es sincrónico)</code></pre>
+
+  <pre><code>async function poolLimitado(tareas, limite) {
+  const resultados = new Array(tareas.length);
+  let siguiente = 0;
+  async function worker() {
+    while (siguiente &lt; tareas.length) {
+      const i = siguiente++;
+      resultados[i] = await tareas[i]();
+    }
+  }
+  await Promise.all(Array.from({ length: limite }, worker));
+  return resultados;
+}</code></pre>
+
+  <pre><code>const ac = new AbortController();
+ac.abort(new Error('motivo'));
+await fetch(url, { signal: ac.signal });
+await fetch(url, { signal: AbortSignal.timeout(5000) });   <span class="c">// atajo</span></code></pre>
+
+  <h2 id="node">Concurrencia en Node</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Qué</th><th>Quién</th><th>Concurrencia</th></tr></thead>
+      <tbody>
+        <tr><td>Tu JavaScript</td><td>Un hilo</td><td>Uno. Nada corre en paralelo con tu código</td></tr>
+        <tr><td>TCP, HTTP, sockets</td><td>Kernel (<code>epoll</code>/<code>kqueue</code>)</td>
+          <td>Miles. <strong>Medido: 200 conexiones en 45 ms</strong></td></tr>
+        <tr><td><code>fs</code>, <code>dns.lookup</code>, <code>crypto</code>, <code>zlib</code></td>
+          <td>Thread pool de libuv</td>
+          <td><strong>4 por defecto</strong> (<code>UV_THREADPOOL_SIZE</code>)</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code><span class="c">// medido: 8 pbkdf2 juntos, pool por defecto</span>
+#2 153 ms  #3 153 ms  #0 157 ms  #1 159 ms      <span class="c">← tanda 1</span>
+#4 309 ms  #6 309 ms  #5 311 ms  #7 314 ms      <span class="c">← tanda 2</span>
+
+<span class="c">// medido: lag del event loop con perf_hooks.monitorEventLoopDelay</span>
+en reposo                        max =  10,2 ms
+tras 400 ms de CPU sincrónica    max = 408,9 ms
+
+<span class="c">// medido: el mismo cálculo, 3e8 iteraciones</span>
+en el hilo principal &rarr; 437 ms | latidos de 10 ms atendidos:  0
+en un worker         &rarr; 458 ms | latidos de 10 ms atendidos: 45</code></pre>
+
+  <p><strong><code>worker_threads</code></strong> son hilos en el mismo proceso, para sacar
+    cómputo del hilo principal, con <code>SharedArrayBuffer</code> para compartir memoria.
+    <strong><code>cluster</code> / PM2</strong> forkean procesos, para throughput sobre todos los
+    núcleos. Problemas distintos. Antes de decidir, medir el lag.</p>
+
+  <h2 id="frecuencia">Debounce y throttle</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Envoltorio</th><th>Corre</th><th>Medido: 20 eventos cada 25 ms</th><th>Para</th></tr></thead>
+      <tbody>
+        <tr><td><code>debounce(fn, 100)</code></td><td>Cuando hay silencio de N ms</td>
+          <td><strong>1 vez</strong>, en 581 ms</td><td>Búsqueda al tipear, autosave</td></tr>
+        <tr><td><code>throttle(fn, 100)</code></td><td>A ritmo máximo fijo</td>
+          <td><strong>6 veces</strong>: 0, 100, 200, 300, 400, 499</td>
+          <td>Scroll, resize, mousemove</td></tr>
+        <tr><td><code>debounce(fn, 100, {maxWait: 200})</code></td><td>Las dos cosas</td>
+          <td><strong>3 veces</strong>: 203, 430, 581</td><td>Autosave que no puede fallar</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code><span class="c">// medido: 1 segundo de tecleo continuo sin pausas de 150 ms</span>
+debounce(autosave, 150)                &rarr; 0 guardados   <span class="c">← el bug</span>
+debounce(autosave, 150, {maxWait:300}) &rarr; 2 guardados
+
+<span class="c">// medido: 8 eventos cada 30 ms, throttle de 100 ms</span>
+leading:true  trailing:false  &rarr; [1, 120] ms
+leading:false trailing:true   &rarr; [101, 221] ms</code></pre>
+
+  <p><strong>Al implementar:</strong> usá <code>function</code> y no flecha (para que pase
+    <code>this</code>) · guardá los últimos argumentos para el trailing · exponé
+    <code>cancel</code> y <code>flush</code> · en React va en <code>useMemo</code> o
+    <code>useRef</code>, si no se recrea en cada render y no debouncea nada · para scroll que toca
+    layout, <code>requestAnimationFrame</code> antes que throttle.</p>
+
+  <h2 id="iteradores">Iteradores, generadores y símbolos</h2>
+
+  <p><strong>Iterable</strong>: tiene <code>[Symbol.iterator]()</code>, que devuelve un iterator.
+    <strong>Iterator</strong>: tiene <code>next()</code> que devuelve
+    <code>{ value, done }</code>. Un generador cumple los dos:
+    <code>g[Symbol.iterator]() === g</code>.</p>
+
+  <pre><code><span class="c">// medido: la pereza en números</span>
+generador infinito, tomo 3         &rarr; el cuerpo corre      3 veces
+Array.from({length:1e5}).slice(0,3) &rarr; el cuerpo corre 100.000 veces
+
+<span class="c">// medido: async generator sobre API paginada (4 páginas de 3)</span>
+pido 4 items y corto  &rarr; 2 requests
+consumo todo          &rarr; 4 requests
+
+<span class="c">// medido: sumar 10M de enteros</span>
+for plano &rarr; 43,3 ms   ·   generador &rarr; 234,7 ms (5,4x)
+array materializado antes &rarr; 612,3 ms (14,1x)</code></pre>
+
+  <p>El <code>break</code> de un <code>for…of</code> llama a <code>.return()</code> del iterador,
+    que ejecuta el <code>finally</code> del generador. Por eso sirven para tener un recurso
+    abierto, y por eso Redux-Saga podía cancelar tareas.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Símbolo conocido</th><th>Para qué</th></tr></thead>
+      <tbody>
+        <tr><td><code>Symbol.iterator</code></td><td><code>for…of</code>, spread, destructuring</td></tr>
+        <tr><td><code>Symbol.asyncIterator</code></td><td><code>for await…of</code></td></tr>
+        <tr><td><code>Symbol.toPrimitive</code></td><td>Controla la coerción a número o string</td></tr>
+        <tr><td><code>Symbol.hasInstance</code></td><td>Personaliza <code>instanceof</code></td></tr>
+        <tr><td><code>Symbol.toStringTag</code></td><td>Cambia <code>Object.prototype.toString</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code><span class="c">// medido: los símbolos no son privados, son sin colisión</span>
+Object.keys(o)                    &rarr; ["normal"]     <span class="c">// no lo lista</span>
+Object.getOwnPropertySymbols(o)   &rarr; [Symbol(meta)] <span class="c">// sí lo lista</span>
+JSON.stringify(o)                 &rarr; {"normal":1}   <span class="c">// lo descarta</span>
+structuredClone(o)                &rarr; sin el símbolo <span class="c">// lo descarta</span>
+
+Symbol.for('x') === Symbol.for('x')  &rarr; true   <span class="c">// registro global</span>
+Symbol('x')     === Symbol('x')      &rarr; false</code></pre>
+
+  <p class="caption">Guardar estado en una clave Symbol significa que ese estado desaparece,
+    sin error, apenas el objeto cruza la red o va a un worker.</p>
+
+  <h2 id="modulos">Módulos: ESM contra CommonJS <span class="pill">javascript-12</span></h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th></th><th>CommonJS</th><th>ESM</th></tr></thead>
+      <tbody>
+        <tr><td>Resolución</td><td>En runtime: <code>require()</code> es una llamada</td>
+          <td>Estática: el grafo se conoce antes de ejecutar</td></tr>
+        <tr><td>Condicional / dinámica</td><td>Sí, es una función común</td>
+          <td>Solo con <code>import()</code> dinámico</td></tr>
+        <tr><td>Exports</td><td><strong>Copia de valor</strong> al desestructurar</td>
+          <td><strong>Live bindings</strong></td></tr>
+        <tr><td>Fases</td><td>Una: ejecutar</td>
+          <td>Tres: construcción, instanciación, evaluación</td></tr>
+        <tr><td>Ciclos</td><td>Te da un objeto a medio llenar</td>
+          <td>Resuelven mejor, por las tres fases</td></tr>
+        <tr><td>Tree shaking</td><td>No, el grafo no se conoce</td><td>Sí</td></tr>
+        <tr><td>Top-level await</td><td>No existe</td><td>Sí, y bloquea a sus importadores</td></tr>
+        <tr><td>Paths</td><td><code>__dirname</code>, <code>__filename</code></td>
+          <td><code>import.meta.url</code>, <code>import.meta.dirname</code></td></tr>
+        <tr><td>Cómo se elige</td><td colspan="2">El campo <code>type</code> del
+          <code>package.json</code>, o las extensiones <code>.mjs</code> y <code>.cjs</code>.
+          <strong>No la sintaxis</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code><span class="c">// medido: live binding contra copia de valor</span>
+import { n, inc } from './contador.mjs';
+inc(); inc();  console.log(n);       <span class="c">// 2   ← se actualizó solo</span>
+
+const { n, inc } = require('./contador.cjs');
+inc(); inc();  console.log(n);       <span class="c">// 0   ← quedó la copia vieja</span>
+console.log(mod.n);                  <span class="c">// 2   ← leyendo la propiedad, sí</span></code></pre>
+
+  <div class="callout note">
+    <span class="label">Un dato del corpus que quedó viejo</span>
+    <p>La tarjeta dice que "CJS no puede requerir ESM, solo <code>import()</code> dinámico". Desde
+      Node 22.12 y 23 eso cambió, y en Node v25.1.0 lo verifiqué:</p>
+    <pre><code>require('./modulo.mjs')                    <span class="c">// FUNCIONA</span>
+require('./con-top-level-await.mjs')       <span class="c">// ERR_REQUIRE_ASYNC_MODULE</span></code></pre>
+    <p>La regla actualizada: <code>require()</code> de ESM funciona <strong>si el módulo es
+      sincrónico</strong>. Si tiene top-level await, o si algo en su grafo lo tiene, sigue
+      necesitando <code>import()</code>. En una entrevista, decir la versión con esa condición
+      vale más que cualquiera de las dos absolutas.</p>
+  </div>
+
+  <p><strong>Dual package hazard:</strong> una librería publicada en los dos formatos puede
+    terminar cargada dos veces en el mismo proceso. Dos copias del módulo, dos estados, dos
+    registros de instancias, y un <code>instanceof</code> que devuelve <code>false</code> entre
+    objetos que deberían ser del mismo tipo. Para apps, ESM sin dudar; para librerías, dual build
+    con <code>exports</code> bien armado y sin estado a nivel módulo.</p>
+
+  <h2 id="eventos">Eventos y delegación <span class="pill">javascript-14</span></h2>
+
+  <p class="caption">Esta sección es de browser: no se puede medir en Node, así que sale de la doc
+    de MDN y no de un experimento propio.</p>
+
+  <p><strong>Tres fases:</strong> capture (de la raíz al target), target, y bubble (del target a
+    la raíz). Un listener se registra en bubble por defecto; con
+    <code>addEventListener(t, fn, true)</code> o <code>{ capture: true }</code> se registra en la
+    bajada.</p>
+
+  <p><strong>Delegación:</strong> un listener en un contenedor en vez de mil en los hijos. Adentro
+    se mira <code>event.target.closest('.fila')</code> para saber quién fue. Gana en memoria y,
+    sobre todo, en contenido dinámico: las filas que se agregan después funcionan sin cablear
+    nada.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Cosa</th><th>Qué es</th></tr></thead>
+      <tbody>
+        <tr><td><code>stopPropagation()</code></td><td>Corta el viaje del evento. No cancela nada
+          del browser</td></tr>
+        <tr><td><code>preventDefault()</code></td><td>Cancela la acción por defecto (navegar,
+          submit). No corta el viaje</td></tr>
+        <tr><td>No burbujean</td><td><code>focus</code>, <code>blur</code>, <code>load</code>,
+          <code>scroll</code> y casi todos los de media. Para foco existen
+          <code>focusin</code> y <code>focusout</code>, que sí</td></tr>
+        <tr><td><code>{ passive: true }</code></td><td>Promete que no vas a llamar a
+          <code>preventDefault</code>, así el browser scrollea sin esperar tu handler</td></tr>
+        <tr><td><code>{ once: true }</code></td><td>Se da de baja solo después de correr una vez</td></tr>
+        <tr><td><code>{ signal }</code></td><td>Un <code>AbortController</code> da de baja muchos
+          listeners de una</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p><strong>Los dos costos de delegar:</strong> cualquier hijo que llame a
+    <code>stopPropagation</code> rompe tu handler en silencio, y el que lo rompió suele ser un
+    componente de terceros lejos del código roto; y tu handler corre para <em>todo</em> click del
+    contenedor, así que el filtro de <code>target</code> tiene que ser barato y correcto.</p>
+
+  <h2 id="funcional">Currying, aplicación parcial y composición
+    <span class="pill">javascript-15</span></h2>
+
+  <pre><code>curry:     f(a, b, c)  &rarr;  f(a)(b)(c)        <span class="c">// siempre de a un argumento</span>
+parcial:   fijás algunos ahora, el resto después. `bind` es aplicación parcial
+compose:   compose(f, g)(x) === f(g(x))       <span class="c">// pipe es lo mismo al revés</span></code></pre>
+
+  <p><strong>El orden de los argumentos es la decisión de diseño:</strong> la configuración
+    primero y el dato último. Así <code>const logDeAuth = log('auth')</code> queda listo para usar
+    en todos lados. Es por eso que las librerías funcionales invierten el orden respecto de los
+    métodos nativos: <code>map(fn)(array)</code> en vez de <code>array.map(fn)</code>.</p>
+
+  <div class="callout note">
+    <span class="label">El costo que sí y el que no</span>
+    <p>Medí un millón de llamadas: directa <strong>0,4 ms</strong>, curried
+      <strong>0,4 ms</strong>. Sin diferencia medible, porque V8 inlinea las flechas
+      intermedias. Así que el argumento de performance contra el currying no se sostiene en este
+      caso.</p>
+    <p>Los costos reales son otros dos. Uno, el stack trace se llena de frames anónimos y
+      debuggear un pipeline es saltar entre funciones diminutas sin contexto. Dos, y este pesa
+      más en el día a día: en TypeScript las firmas profundamente curried infieren mal, y terminás
+      anotando a mano lo que el compilador debería deducir solo.</p>
+  </div>
+
+  <h2 id="proxy">Proxy y Reflect <span class="pill">javascript-16</span></h2>
+
+  <p>Un <code>Proxy</code> envuelve un target e intercepta operaciones fundamentales con
+    <em>traps</em>: <code>get</code>, <code>set</code>, <code>has</code>,
+    <code>deleteProperty</code>, <code>ownKeys</code>, <code>apply</code>, <code>construct</code>.
+    <code>Reflect</code> expone el comportamiento por defecto de esas mismas operaciones como
+    funciones, así una trap puede delegar bien:</p>
+
+  <pre><code>new Proxy(target, {
+  get(t, clave, receptor) {
+    registrar(clave);
+    return Reflect.get(t, clave, receptor);   <span class="c">// receptor importa con getters heredados</span>
+  },
+});</code></pre>
+
+  <p><strong>Dónde se usa de verdad:</strong> la reactividad de Vue 3 (leer registra la
+    dependencia, escribir dispara el re-render), Immer (graba las mutaciones sobre un draft y
+    produce el próximo estado inmutable), validación al asignar, índices negativos en arrays, y
+    clientes de API que arman la URL a partir del path de propiedades.</p>
+
+  <pre><code><span class="c">// medido: 5M de lecturas</span>
+lectura directa      &rarr;   2,4 ms
+a través de un Proxy &rarr; 141,1 ms   <span class="c">// 58x</span></code></pre>
+
+  <p>Cincuenta y ocho veces, con una trap que solo delega a <code>Reflect</code>. Cada operación
+    interceptada es una llamada que rompe los inline caches de V8. Nunca en un path caliente. Y
+    los <strong>invariantes</strong> se respetan a la fuerza: si el target tiene una propiedad no
+    configurable y no escribible, la trap no puede devolver otro valor, el motor tira
+    <code>TypeError</code>. Lo verifiqué.</p>
+
+  <h2 id="performance">Performance del front <span class="pill">javascript-20</span></h2>
+
+  <p class="caption">Sección de browser: los umbrales y las herramientas salen de la doc de
+    Chrome y de web.dev, no de mediciones propias en esta máquina.</p>
+
+  <ol>
+    <li><strong>Medir antes de tocar.</strong> Flame chart del panel Performance, la API de
+      <em>Long Animation Frames</em>, e INP de usuarios reales. Optimizar sin perfil es adivinar
+      con más pasos.</li>
+    <li><strong>Long tasks.</strong> Cualquier tarea de más de 50 ms en el main thread bloquea la
+      entrada del usuario. Eso es lo que se siente como jank.</li>
+    <li><strong>Layout thrashing.</strong> Leer <code>offsetHeight</code> después de escribir
+      fuerza un layout sincrónico. Si eso pasa dentro de un loop, forzás uno por vuelta. El
+      arreglo es agrupar: todas las lecturas primero, todas las escrituras después.</li>
+    <li><strong>Partir el trabajo largo.</strong> <code>scheduler.yield()</code> donde exista,
+      <code>scheduler.postTask()</code> con prioridades, o <code>requestIdleCallback</code> para
+      lo que no urge. En Node, el equivalente para no bloquear es <code>setImmediate</code>.</li>
+    <li><strong>Sacarlo del main thread.</strong> Un Web Worker para parseo, diffing, crypto o
+      transformaciones grandes.</li>
+    <li><strong>Lo que más rinde no es micro.</strong> Mandar menos JavaScript, virtualizar listas
+      largas, y lazy-load por ruta. Un <code>for</code> optimizado a mano no compite con no
+      descargar 300 KB.</li>
+  </ol>
+
+  <p>Y el cierre que conviene decir: fijate un <strong>presupuesto</strong> explícito, medí en un
+    dispositivo de gama media y no en tu máquina de desarrollo, y pará cuando lo alcanzás. Cada
+    optimización agrega complejidad, y la complejidad también se paga todos los meses.</p>
+
+  <h2 id="errores">Errores a no repetir</h2>
+
+  <ul>
+    <li>"Un closure guarda los valores" &rarr; guarda los <strong>bindings</strong>.</li>
+    <li>"Retiene el scope entero del padre" &rarr; retiene lo que <strong>alguna</strong> closure
+      del scope nombra.</li>
+    <li>"<code>let</code> no se hoistea" &rarr; se hoistea, no se <strong>inicializa</strong>.</li>
+    <li>"<code>var</code> top-level va a <code>globalThis</code>" &rarr; en el browser sí, en Node
+      no.</li>
+    <li>"<code>this</code> depende de dónde se define" &rarr; del <strong>call site</strong>.</li>
+    <li>"Al extraer un método se pierde <code>super</code>" &rarr; se pierde <code>this</code>;
+      <code>super</code> viaja en <code>[[HomeObject]]</code>.</li>
+    <li>"Perder el receptor deja <code>this</code> en <code>undefined</code>" &rarr; queda lo que
+      elija quien llama; en Node, el <code>Timeout</code>.</li>
+    <li>"<code>class</code> es solo azúcar" &rarr; agrega strict, <code>new</code> obligatorio, no
+      enumerables, TDZ y privados.</li>
+    <li>"<code>null == 0</code> es <code>true</code>" &rarr; es <code>false</code>;
+      <code>null &gt;= 0</code> es <code>true</code>.</li>
+    <li>"El spread copia el objeto" &rarr; copia <strong>un nivel</strong>.</li>
+    <li>"<code>structuredClone</code> es más rápido por nativo" &rarr; medido, es el doble de
+      lento que JSON. Se usa por correcto.</li>
+    <li>"<code>Promise.all</code> cancela las otras" &rarr; no cancela nada; para eso está
+      <code>AbortController</code>.</li>
+    <li>"Las perdedoras de <code>all</code> quedan sin manejar" &rarr; <code>all</code> se
+      suscribe a todas.</li>
+    <li>"Paralelizo con <code>Promise.all</code>" &rarr; con concurrencia <strong>acotada</strong>.</li>
+    <li>"Node escala porque es asincrónico" &rarr; tres mecanismos, y el pool tiene
+      <strong>cuatro</strong> hilos.</li>
+    <li>"Va lento, metemos workers" &rarr; medir el <strong>lag del event loop</strong> primero.</li>
+    <li>"Con debounce el autosave siempre guarda" &rarr; con input continuo no dispara nunca; va
+      <code>maxWait</code>.</li>
+    <li>"Iterable e iterator son lo mismo" &rarr; uno tiene <code>Symbol.iterator</code>, el otro
+      <code>next()</code>.</li>
+    <li>"Los símbolos son privados" &rarr; son <strong>sin colisión</strong>;
+      <code>getOwnPropertySymbols</code> los lista.</li>
+    <li>"CJS no puede requerir ESM" &rarr; desde Node 22.12 sí, salvo que el módulo tenga
+      top-level await.</li>
+    <li>"El currying es más lento" &rarr; medido, sin diferencia. El costo es el stack trace y la
+      inferencia de TypeScript.</li>
+  </ul>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="../lessons/0101-closures-scope-fugas.html">Lección 0101</a>
+    <a href="../lessons/0103-igualdad-copias.html">Lección 0103</a>
+    <a href="../lessons/0105-frecuencia-iteradores.html">Lección 0105</a>
+    <a href="event-loop.html">Referencia: event loop</a>
+    <a href="glosario.html">Glosario</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>

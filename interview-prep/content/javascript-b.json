@@ -1,0 +1,465 @@
+{
+  "topic": "javascript",
+  "questions": [
+    {
+      "n": 11,
+      "id": "javascript-11",
+      "tag": "Generators",
+      "question": "What are generators and iterators, and where have you used them in production?",
+      "intuition": {
+        "line": "A function you can pause, walk away from, and come back to: that produces values only when asked.",
+        "say": "A normal function has one entry and one exit: you call it, it runs, it returns, it is done. A generator breaks that rule. It can stop in the middle, hand you a value, and stay frozen exactly where it was until you ask for the next one. Think of a vending machine versus a delivery truck. A normal function that returns an array is the truck: it computes everything, loads it all up, and dumps it on you whether you needed it or not. A generator is the vending machine: nothing happens until you press the button, and then it produces exactly one item. That laziness is the entire point. It means you can express an infinite sequence without infinite memory, you can read a huge file without loading it, and if the consumer stops early, the work simply never happens. And because generators implement the iterator protocol automatically, everything in the language that loops, for-of, spread, destructuring, knows how to talk to them for free."
+      },
+      "headline": "Generators are pausable functions that produce values lazily and implement the iterator protocol for free.",
+      "points": [
+        {
+          "point": "An iterable has Symbol.iterator; an iterator has next() returning {value, done}.",
+          "say": "The protocol is two simple contracts. Something is iterable if it has a method under the key Symbol dot iterator that returns an iterator. And an iterator is anything with a next method that returns an object with value and done. That is all. Every for-of loop, every spread, every array destructuring is just calling next repeatedly until done is true. Once you know that, you can make any object of your own work with all of them."
+        },
+        {
+          "point": "function* pauses at each yield and resumes with the value passed into next().",
+          "say": "A generator function, written with an asterisk, returns an iterator when you call it: it does not run the body at all yet. The body runs when you call next, and it runs until it hits a yield, at which point it freezes and hands you that value. Call next again and it thaws and continues from that exact line. And there is a detail people miss: next can take an argument, and that value becomes the result of the yield expression inside. So it is a two-way channel, not just a producer."
+        },
+        {
+          "point": "Laziness is the point: infinite sequences and early exit without computing the whole set.",
+          "say": "Laziness is where the value is. You can write a generator for all the natural numbers, or all the pages of an API, and it costs nothing until someone pulls. And if the consumer breaks out of the loop after three items, items four onwards are never computed and the requests are never made. With an array you would have paid for everything up front."
+        },
+        {
+          "point": "async generators plus for await…of are the clean way to consume paginated APIs and streams.",
+          "say": "Async generators are where this becomes genuinely useful in production. Combined with for await of, they let you hide pagination completely. The generator owns the cursor, the loop, the fetching. The caller just writes for await over the items and never knows there were pages at all. I find this the cleanest solution to pagination I have used."
+        },
+        {
+          "point": "Redux-Saga used generators to make side effects testable: yield a description, the runtime executes it.",
+          "say": "The famous production use was Redux-Saga. The insight there was clever: instead of performing side effects, you yield a plain object describing the effect you want, and the runtime performs it. That makes the whole thing trivially testable, because in a test you just call next and assert on the descriptions, no mocking, no network, no timers."
+        },
+        {
+          "point": "Generators also give you cancellation: calling .return() runs finally blocks and cleans up.",
+          "say": "And a property that is easy to overlook: generators support cancellation cleanly. Calling return on the iterator resumes the generator as if a return statement appeared at the pause point, which means your finally block runs and you can release resources. A for-of loop that breaks early does this automatically, so cleanup happens even on early exit."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "async function* pages(url) {\n  let next = url;\n  while (next) {\n    const res = await fetch(next);\n    const {items, nextUrl} = await res.json();\n    yield* items;              // delegate: yield each item\n    next = nextUrl;\n  }\n}\n\nfor await (const item of pages('/api/orders')) {\n  if (item.total > 1000) break;   // stops fetching further pages\n}",
+        "say": "This is the pattern I actually ship, so it is worth walking through. The generator holds the loop and the cursor. The yield star delegates to the array, meaning it yields each item individually rather than the whole page. And now look at the consumer: it is an ordinary loop over items, with no idea pagination exists. The break is the payoff, because everything is lazy, breaking out means the next page is never requested at all. With an eager function that returned all the orders, you would have downloaded everything before the caller got to decide."
+      },
+      "tradeoff": {
+        "point": "Trade-off: generators are slower than plain loops and harder to debug. Use them for laziness, not for style.",
+        "say": "The trade-off: generators allocate an iterator object and each next is a function call with state restoration, so they are measurably slower than a plain loop. And stepping through one in a debugger is genuinely more confusing, because execution jumps in and out. So reach for them when you actually need laziness, cancellation, or an infinite sequence. If you are just transforming an array you already have in memory, map is clearer and faster."
+      }
+    },
+    {
+      "n": 12,
+      "id": "javascript-12",
+      "tag": "Modules",
+      "question": "ESM vs CommonJS: what are the real differences and why do they cause interop pain?",
+      "intuition": {
+        "line": "require is a function call at runtime; import is a declaration the tooling can read before anything runs.",
+        "say": "The difference between these two module systems comes down to one thing: when does the system know what depends on what? With CommonJS, require is an ordinary function call. It happens while your code runs, so you can call it inside an if, inside a loop, with a path built from a variable. Very flexible. And that flexibility means no tool can know your dependency graph without actually running the program. With ESM, import is a declaration, not a call. It must be at the top level, the path must be a literal string, and that rigidity is the feature: a bundler can read your files and know the entire graph before executing a single line. That is what makes tree shaking possible, what lets a browser preload modules in parallel, and what makes circular imports behave sanely. Almost every practical difference between the two, and all the interop pain, flows from that single design choice."
+      },
+      "headline": "CommonJS is dynamic and synchronous; ESM is statically analyzable and asynchronous, which is why tree shaking and top-level await only work in ESM.",
+      "points": [
+        {
+          "point": "CommonJS resolves at runtime: require() is a function call, so it can be conditional and dynamic.",
+          "say": "CommonJS resolves while running. Require is a function that reads a file, executes it, and returns whatever it assigned to module dot exports. Because it is just a call, you can do it conditionally or with a computed path. That was genuinely useful on the server, and it is exactly what makes static analysis impossible."
+        },
+        {
+          "point": "ESM imports are hoisted and static: the graph is known before any code runs.",
+          "say": "ESM imports are hoisted and static. The engine parses the file, finds every import, and fetches the whole graph before executing anything. That is what enables tree shaking, a bundler can prove a function is never imported anywhere and drop it, and it is what lets the browser fetch modules in parallel instead of discovering them one at a time."
+        },
+        {
+          "point": "ESM exports are live bindings; CommonJS module.exports is a value copy.",
+          "say": "Here is a difference that bites in practice. ESM exports are live bindings: if the exporting module reassigns the variable later, importers see the new value, because they hold a reference to the binding rather than a copy. CommonJS copies the value at the moment of require. So a counter, or a lazily-initialized singleton, behaves differently in the two systems, and it is a genuinely confusing bug when you hit it."
+        },
+        {
+          "point": "ESM has three phases (construction, instantiation, evaluation) so cycles resolve better than in CJS.",
+          "say": "ESM evaluates in three phases: it constructs the graph, then it instantiates, wiring up all the bindings without running any code, and only then evaluates the module bodies. Because the wiring happens before execution, a circular import gives you a binding that exists but is not yet initialized. In CommonJS you get a half-built object with some properties missing, which fails much more mysteriously."
+        },
+        {
+          "point": "Interop: ESM can import CJS (as a default), but CJS cannot require ESM, only dynamic import().",
+          "say": "The interop is asymmetric, and this is the practical pain. ESM can import a CommonJS module, usually getting module dot exports as the default export. But CommonJS cannot require an ESM module at all, because ESM loading is asynchronous and require is synchronous. Your only route is dynamic import, which returns a promise, so the calling code has to become async, which often means it cannot be done where you need it."
+        },
+        {
+          "point": "In Node, the mode comes from package.json type field and the.mjs/.cjs extensions, not from syntax.",
+          "say": "And the detail that causes the most confusion in Node: the module system is decided by configuration, not by what you wrote. The type field in package dot json, plus the m j s and c j s extensions, determine how a file is interpreted. So you can write import syntax in a file Node treats as CommonJS and get a syntax error that seems to make no sense."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "// live binding (ESM)\n// counter.js\nexport let count = 0;\nexport const inc = () => count++;\n\n// main.js\nimport {count, inc} from './counter.js';\ninc();\nconsole.log(count); // 1  <-- live\n\n// CommonJS equivalent prints 0: the value was copied at require time.\n// CJS importing ESM must go async:\nconst {thing} = await import('./esm-only.mjs');",
+        "say": "This is the live binding difference made concrete, and it surprises almost everyone. In ESM, importing count gives you a window onto that variable, so after calling inc the log prints one. Write the identical logic in CommonJS and it prints zero, because require copied the number at import time and your copy never changes. Neither is wrong, but they are genuinely different semantics, and porting code between them can silently change behaviour."
+      },
+      "tradeoff": {
+        "point": "Ship ESM for apps and dual builds for libraries, but know that dual packages risk two copies of the same module.",
+        "say": "For applications I ship ESM without hesitation. For libraries you often still need a dual build, and the trade-off there has a name: the dual package hazard. A consumer can end up loading both your ESM and your CommonJS build in the same process. Now there are two copies of your module, two sets of module state, two separate singletons, and instanceof checks between them fail because the classes are technically different. It is a nasty class of bug precisely because everything looks correct."
+      }
+    },
+    {
+      "n": 13,
+      "id": "javascript-13",
+      "tag": "Memory & GC",
+      "question": "How does garbage collection work in V8, and how do you find and fix a memory leak?",
+      "intuition": {
+        "line": "The collector does not free what you stopped using: it frees what you can no longer reach.",
+        "say": "The mental model people usually have is that the garbage collector frees objects you are done with. That is not quite it, and the difference is exactly why leaks happen. The collector has no idea what you are done with. What it does is start from a set of roots, global variables, the current call stack, and walk every reference it can follow. Anything it reaches is kept. Anything it cannot reach is freed. That is the whole algorithm. So a memory leak in JavaScript is never the collector failing. It is always something still holding a reference you forgot about: a listener nobody removed, a cache that only grows, a closure capturing more than it needed. And that reframing is what makes leaks findable, because the question stops being why is this not freed and becomes who is still pointing at it. The dev tools answer that question directly."
+      },
+      "headline": "V8 uses generational mark-and-sweep: anything still reachable from a root survives, so a leak is always an unintended reference.",
+      "points": [
+        {
+          "point": "GC is reachability-based, not reference-counting, so cycles are collected fine.",
+          "say": "V eight collects by reachability, not by counting references. That distinction matters because it means cycles are not a problem: two objects pointing at each other, with nothing else pointing at either, are both unreachable from the roots and both get collected. Languages with naive reference counting leak on cycles; JavaScript does not. So if someone tells you their leak is a circular reference, that is almost certainly not the cause."
+        },
+        {
+          "point": "Generational: a small young space is scavenged often; survivors get promoted to old space.",
+          "say": "The heap is generational, based on the observation that most objects die very young. So there is a small young space that gets collected extremely frequently and cheaply: it just copies out the few survivors and wipes the rest. Objects that survive a couple of these rounds get promoted to old space, which is collected far less often with a full mark and sweep. That is why allocating short-lived objects is cheaper than people assume."
+        },
+        {
+          "point": "Major GCs are mostly concurrent and incremental now, but compaction can still pause the main thread.",
+          "say": "Modern V eight does most of its marking concurrently on background threads and incrementally in small slices, so the old multi-hundred-millisecond stop-the-world pauses are largely gone. But compaction, moving objects to defragment memory, still touches the main thread, and in a latency-sensitive application you can measure those pauses."
+        },
+        {
+          "point": "The four usual leaks: forgotten listeners/timers, growing module-level caches, detached DOM nodes, stray closures.",
+          "say": "In practice there are four suspects and it is almost always one of them. Event listeners and intervals that were never cleaned up. A module-level cache or array that only ever grows. Detached DOM nodes: you removed an element from the page but JavaScript still holds a reference, so the whole subtree stays in memory. And closures capturing more than they needed."
+        },
+        {
+          "point": "WeakMap/WeakSet/WeakRef hold weakly: perfect for metadata keyed by an object you do not own.",
+          "say": "The weak collections are the structural fix. A WeakMap holds its keys weakly, meaning the reference does not count for reachability. So if the key becomes unreachable everywhere else, the entry simply disappears. That is exactly what you want for attaching metadata to objects whose lifecycle you do not control: DOM nodes, third-party objects, component instances."
+        },
+        {
+          "point": "Method: take heap snapshots before/after a repeated action and compare retained size, not shallow size.",
+          "say": "And the method matters more than the theory, so have this ready. Take a heap snapshot. Perform the suspicious action several times: open and close the modal ten times. Force a collection, take a second snapshot, and use the comparison view. Sort by retained size, not shallow size: shallow is the object itself, retained is everything that would be freed if it went away, and that is the number that tells you what is holding the memory. Then follow the retainer path back to whoever is pointing at it."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "// LEAK: cache grows forever, keyed by object\nconst cache = new Map();\nfunction meta(node) {\n  if (!cache.has(node)) cache.set(node, expensive(node));\n  return cache.get(node);\n}\n\n// FIX: entries die with their key\nconst cache = new WeakMap();\n\n// LEAK: listener outlives the component\nel.addEventListener('resize', onResize);\n// FIX\nconst ac = new AbortController();\nel.addEventListener('resize', onResize, {signal: ac.signal});\nac.abort();   // removes every listener registered with this signal",
+        "say": "Two fixes worth memorizing because they are one-line changes with real impact. Swapping Map for WeakMap makes the cache self-cleaning: when the DOM node is removed and nothing else references it, the cache entry vanishes on its own. And passing an AbortController signal to addEventListener means you can remove any number of listeners with a single abort call. That is far more reliable than calling removeEventListener, which requires passing the exact same function reference and silently does nothing if you get it wrong."
+      },
+      "tradeoff": {
+        "point": "Trade-off: WeakMap is not a cache eviction strategy, you cannot enumerate it or control when entries go.",
+        "say": "One clarification, because people over-apply this: WeakMap is not a caching policy. You cannot enumerate it, you cannot ask how big it is, and you have no control over when entries disappear. It solves lifetime coupling, not memory limits. If what you need is bounded memory with predictable eviction, you want a real L R U cache with a maximum size. Those are different problems and reaching for weak references to solve the second one will not work."
+      }
+    },
+    {
+      "n": 14,
+      "id": "javascript-14",
+      "tag": "Events",
+      "question": "Explain event propagation and event delegation. Why does delegation matter at scale?",
+      "intuition": {
+        "line": "The event travels down to the target and back up, so a parent can hear everything its children do.",
+        "say": "When you click a button inside a row inside a table, the browser does not just notify the button. The event makes a round trip. It starts at the root of the document and travels down through every ancestor to the element you actually clicked: that is the capture phase. Then it reaches the target. Then it travels back up through all those same ancestors: that is bubbling, and it is where your handlers normally run. Why does that design matter? Because it means an ancestor can hear about everything that happens inside it. And that unlocks delegation: instead of attaching a listener to each of a thousand rows, you attach one to the table and ask each event which row it came from. One listener instead of a thousand, and, this is the part that really matters, rows added to the page ten minutes later work automatically, because the listener was never on the row in the first place."
+      },
+      "headline": "Events capture down to the target then bubble back up; delegation puts one listener on an ancestor instead of thousands on children.",
+      "points": [
+        {
+          "point": "Three phases: capture (root → target), target, then bubble (target → root).",
+          "say": "So the three phases: capture going down from the root, then the target itself, then bubbling back up. Listeners default to the bubble phase, which is why parent handlers run after child handlers. If you pass capture true as the third argument, your handler runs on the way down instead, before the target's own handler: useful when you need to intercept something before the element sees it."
+        },
+        {
+          "point": "Delegation: one listener on a container, then check event.target to find which child was hit.",
+          "say": "Delegation means putting one listener on a container and using event dot target to work out which descendant was clicked. In practice you use closest with a selector, which walks up from the target until it finds a matching ancestor. That handles the case where the user clicked an icon inside a button inside the row: closest gets you to the row regardless of how deep the click landed."
+        },
+        {
+          "point": "It wins on memory and on dynamic content: rows added later work with no extra wiring.",
+          "say": "It wins twice, and the second win is bigger than people realize. You save the memory and setup cost of thousands of listeners, yes. But more importantly, elements added to the DOM later just work with no re-binding, because the listener lives on the container that was always there. That is why it is the default approach for tables, lists, and anything virtualized where rows are constantly created and destroyed."
+        },
+        {
+          "point": "stopPropagation halts travel; preventDefault cancels the browser's default action. They are unrelated.",
+          "say": "Two methods that get confused constantly. stopPropagation stops the event travelling any further through the tree: your parent handlers never fire. preventDefault cancels the browser's built-in behaviour, like following a link or submitting a form, but the event keeps travelling normally. They are completely independent, and calling stopPropagation when you meant preventDefault is what silently breaks delegated handlers elsewhere on the page."
+        },
+        {
+          "point": "Not all events bubble: focus, blur, and most media events do not. Use focusin/focusout instead.",
+          "say": "Not everything bubbles, and this catches people out. Focus and blur do not bubble, nor do mouseenter and mouseleave, nor most media events. For focus there are bubbling variants, focusin and focusout, which is what you delegate with. For mouseenter, the bubbling equivalent is mouseover, with the caveat that it fires again when moving between children."
+        },
+        {
+          "point": "passive: true on scroll/touch listeners lets the browser scroll without waiting for your handler.",
+          "say": "And one performance flag worth knowing: passive true on scroll and touch listeners. It is a promise that you will not call preventDefault, which lets the browser start scrolling immediately instead of waiting to see whether your handler cancels it. On mobile that is a genuine, measurable fix for scroll jank, and browsers now default to passive for some events precisely because it mattered so much."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "// One listener for a table of any size\ntable.addEventListener('click', (e) => {\n  const row = e.target.closest('tr[data-id]');\n  if (!row || !table.contains(row)) return;\n  onSelect(row.dataset.id);\n});\n\n// React's synthetic events do the same thing at the root container.\n// Note: React 17+ attaches at the root DOM container, not at document.",
+        "say": "This is the complete pattern in four lines. Listen on the container. Use closest to walk up from whatever was actually clicked to the meaningful ancestor. And then the guard, which people skip: check that the row is genuinely inside your table, because closest walks all the way up the document and could match a row belonging to a different table that happens to contain yours. And it is worth knowing React does exactly this internally: it attaches handlers at the root container and dispatches to your components, which is why React events and native events sometimes fire in an order you did not expect."
+      },
+      "tradeoff": {
+        "point": "Trade-off: delegation breaks if a child calls stopPropagation, and the handler runs for every click in the container.",
+        "say": "Two trade-offs to name. First, any child that calls stopPropagation silently breaks your delegated handler, and that is painful to debug because the broken code is nowhere near the code that caused it, often it is in a third-party component. Second, your handler now runs for every single click inside the container, including ones you do not care about, so it needs to bail out fast on the non-matching case. Neither is a reason to avoid delegation, but both are reasons to keep the handler cheap and defensive."
+      }
+    },
+    {
+      "n": 15,
+      "id": "javascript-15",
+      "tag": "Functional JS",
+      "question": "Explain currying, partial application and composition. When are they worth it?",
+      "intuition": {
+        "line": "Configure a function once, then use it as if it only ever needed the data.",
+        "say": "These three names sound academic, and the underlying idea is very practical. Most functions need two kinds of arguments: configuration that rarely changes, and data that changes every call. A logger needs a level and a scope, configuration, and a message: data. The usual approach is to pass all four every time, which is noisy and repetitive. Currying and partial application let you split that: supply the configuration once, get back a smaller function that only wants the data, and use that everywhere. Composition is the companion idea: instead of one function that does four things, write four small ones and glue them into a pipeline. The payoff is real, and there is a catch worth knowing up front: in TypeScript, deeply curried and composed code often infers badly, so what looks elegant in JavaScript can force you to annotate types by hand. That is a genuine cost, not a matter of taste."
+      },
+      "headline": "Currying turns an n-argument function into a chain of one-argument functions; partial application just fixes some arguments up front.",
+      "points": [
+        {
+          "point": "Currying: f(a, b, c) becomes f(a)(b)(c), always one argument at a time.",
+          "say": "Currying, strictly defined, transforms a function of three arguments into three nested functions of one argument each. One at a time, always. That strictness is what distinguishes it from partial application, and interviewers occasionally check whether you know the difference."
+        },
+        {
+          "point": "Partial application: fix some arguments now, supply the rest later. bind is partial application.",
+          "say": "Partial application is looser: fix some arguments now, supply the rest later, in whatever grouping you like. And you already use it: Function dot prototype dot bind is partial application built into the language. Binding this and a first argument gives you back a function that wants the rest."
+        },
+        {
+          "point": "Composition: compose(f, g)(x) = f(g(x)). Pipe is the same thing left to right.",
+          "say": "Composition combines small functions into a bigger one. Compose applies right to left, matching mathematical notation. Pipe applies left to right, matching the order the data actually flows, which is why most people find pipe easier to read: it reads like a recipe rather than like an equation."
+        },
+        {
+          "point": "The payoff is point-free, reusable configuration: a curried logger or fetcher configured once, used everywhere.",
+          "say": "The real payoff is removing repeated configuration. A curried logger configured once at the top of a module becomes a plain one-argument function everywhere else in that file. Same for a fetcher that already knows its base URL and headers, or a validator that already knows its schema. It removes a lot of noise from call sites."
+        },
+        {
+          "point": "Argument order matters: put the data last so the configuration can be applied first.",
+          "say": "And there is a design rule that makes all of this work: data last. Configuration arguments first, the data you are operating on last. That is exactly why Ramda and Lodash-fp reversed the argument order compared to plain Lodash: with data first you cannot partially apply the configuration, which defeats the whole purpose."
+        },
+        {
+          "point": "In TypeScript, deeply curried signatures often infer badly: a real cost, not a style opinion.",
+          "say": "The warning worth repeating: in TypeScript, heavily curried and composed pipelines often lose type inference. You end up with unknown halfway down a pipe, or writing explicit generic annotations that are longer than the code they describe. That is a real engineering cost, and it is the main reason I use these techniques selectively rather than as a default style."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "const curry = (fn) =>\n  function next(...args) {\n    return args.length >= fn.length ? fn(...args) : (...rest) => next(...args, ...rest);\n  };\n\nconst pipe = (...fns) => (x) => fns.reduce((acc, fn) => fn(acc), x);\n\nconst log = curry((level, scope, msg) => console[level](`[${scope}] ${msg}`));\nconst warnAuth = log('warn', 'auth');   // configured once\nwarnAuth('token expired');\n\nconst slugify = pipe(\n  (s) => s.trim(),\n  (s) => s.toLowerCase(),\n  (s) => s.replace(/\\s+/g, '-'),\n);",
+        "say": "The curry helper is worth understanding because it is a common interview exercise. It uses fn dot length, the declared arity of the function, to know whether it has enough arguments yet. If it does, it calls through; if not, it returns a function that collects more. And notice pipe is a one-line reduce: start with the value, apply each function in turn, feed the result forward. Then look at how they are used: log gets configured into warnAuth once, and every call site after that is a single argument. That is the ergonomic win."
+      },
+      "tradeoff": {
+        "point": "Trade-off: stack traces and debugging get worse. Use it for genuine reuse, not to make code look functional.",
+        "say": "The honest trade-off is debuggability. Curried and composed code produces stack traces full of anonymous frames, and stepping through a pipeline in a debugger means jumping between tiny functions with no context. So I apply it where there is genuine reuse of configuration, and I avoid it when a plain function with default parameters would communicate the same thing more directly. Elegance that the next person cannot debug at two in the morning is not elegance."
+      }
+    },
+    {
+      "n": 16,
+      "id": "javascript-16",
+      "tag": "Proxy & Reflect",
+      "question": "What are Proxy and Reflect, and what real problems do they solve?",
+      "intuition": {
+        "line": "A Proxy sits between you and an object and can intercept every single interaction with it.",
+        "say": "Normally, reading a property from an object is a primitive operation: it happens and there is no hook into it. A Proxy changes that. It wraps an object and lets you intercept the fundamental operations: reading a property, writing one, checking if a key exists, deleting, calling, constructing. Your code runs in the middle. Think of it as a receptionist for an object: every request goes through them first, and they can log it, validate it, transform it, or answer it themselves. This is real metaprogramming, and it is behind two things you have almost certainly used. Vue's reactivity: when you read a property, the get trap records that this component depends on it; when you write, the set trap triggers the re-render. And Immer: you mutate a draft object, and the proxy records every write so it can produce a correctly immutable next state. Both feel like magic and both are just traps."
+      },
+      "headline": "Proxy intercepts fundamental operations on an object; Reflect gives you the default behaviour of those same operations as functions.",
+      "points": [
+        {
+          "point": "A Proxy wraps a target with traps: get, set, has, deleteProperty, apply, construct, and more.",
+          "say": "A Proxy takes a target object and a handler containing traps. There are thirteen traps in total, covering property reads and writes, the in operator, deletion, enumeration, function calls and construction. Any trap you do not define falls through to the default behaviour on the target, so you only intercept what you care about."
+        },
+        {
+          "point": "Reflect mirrors those traps as plain functions, so a trap can delegate to the default behaviour correctly.",
+          "say": "Reflect is the companion, and its purpose is not obvious at first. It exposes each of those operations as a plain function, so inside a trap you can perform the default behaviour by calling Reflect dot get or Reflect dot set. You could try to do that by hand with bracket notation, but you would get it subtly wrong: Reflect forwards the receiver correctly, which matters when the target has getters."
+        },
+        {
+          "point": "Vue 3's reactivity is a Proxy: reads register dependencies, writes trigger re-renders.",
+          "say": "Vue three is the flagship example. Reading a property goes through a get trap that records which effect is currently running, so Vue knows that component depends on that property. Writing goes through a set trap that triggers those effects. And this is why Vue three could fix things Vue two could not: the old version used Object dot defineProperty, which had to be applied per known property, so adding a new property or setting an array index by number was invisible. A proxy intercepts everything, including keys that did not exist yet."
+        },
+        {
+          "point": "Immer uses proxies to record mutations on a draft and produce an immutable next state.",
+          "say": "Immer is the other one worth naming. You write what looks like a mutation, draft dot user dot name equals X, and Immer's proxy records that you touched that path. Then it builds a new state, copying only the nodes along that path and reusing every untouched branch. You get mutable ergonomics with immutable guarantees and structural sharing, which is why Redux Toolkit reducers look like they mutate."
+        },
+        {
+          "point": "Also good for: validation on assignment, negative array indices, API clients that build URLs from property paths.",
+          "say": "Other genuinely good uses: validating on assignment so an invalid value throws at the point of the write rather than later, implementing negative array indices, supplying defaults for missing keys, and API client libraries where accessing a property path builds the request URL dynamically, that is how some SDKs give you a fully typed-looking client with no generated code."
+        },
+        {
+          "point": "Invariants are enforced: you cannot lie about non-configurable, non-writable properties, the engine throws.",
+          "say": "One constraint worth knowing for a senior answer: proxies must respect object invariants. If the target has a property that is non-configurable and non-writable, your get trap must return exactly that value or the engine throws a TypeError. You cannot lie arbitrarily. The specification protects the guarantees other code relies on, and that is a deliberate design decision."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "const withDefaults = (target, fallback) =>\n  new Proxy(target, {\n    get(t, prop, receiver) {\n      return Reflect.has(t, prop)\n        ? Reflect.get(t, prop, receiver)   // receiver keeps getters correct\n        : fallback;\n    },\n    set(t, prop, value, receiver) {\n      if (typeof value === 'function') throw new TypeError('no functions in config');\n      return Reflect.set(t, prop, value, receiver);\n    },\n  });",
+        "say": "The detail to notice is the receiver being threaded through into Reflect. That is the part people get wrong. If the target has a getter that uses this, and you read the property with plain bracket notation instead of Reflect with the receiver, this points at the wrong object and you get subtly incorrect values. Reflect exists precisely so that traps can delegate correctly rather than approximately. Also note the set trap returns Reflect dot set's boolean: returning false from a set trap in strict mode throws, which is how assignment failures surface."
+      },
+      "tradeoff": {
+        "point": "Trade-off: proxies are slow, deoptimize inline caches, and are invisible in the debugger. Never on a hot path.",
+        "say": "The trade-off is significant and worth stating plainly. Every trapped operation is a function call that defeats V eight's inline caches, so property access through a proxy is dramatically slower than direct access: we are talking an order of magnitude, not a few percent. They also confuse debuggers, break identity comparisons if you are not careful, and make stack traces harder to read. Use them at framework boundaries or as a development-only guard. Never in a hot loop."
+      }
+    },
+    {
+      "n": 17,
+      "id": "javascript-17",
+      "tag": "Symbols",
+      "question": "What are Symbols and well-known symbols? Give a real use case.",
+      "intuition": {
+        "line": "A key that is guaranteed to be unique, so nobody else can ever collide with it, plus a set of hooks into the language itself.",
+        "say": "Symbols solve two different problems, and it helps to separate them. The first is collision. If you are writing a library and you want to attach some bookkeeping data to an object your user gave you, you need a property key. Any string you pick could collide with theirs, now or after a future update. A Symbol is guaranteed unique, even two symbols with the same description are different values, so your key can never clash with anyone's. The second problem is more interesting: the language itself has a set of predefined symbols, called well-known symbols, that act as hooks. Implement Symbol dot iterator and your object works with for-of and spread. Implement Symbol dot toPrimitive and you control what happens when your object is used in arithmetic or a template string. These are the extension points of JavaScript, and they are how you make a custom type feel native rather than bolted on."
+      },
+      "headline": "A Symbol is a unique, non-enumerable-by-default key: used for collision-free properties and for hooking into language protocols.",
+      "points": [
+        {
+          "point": "Every Symbol() is unique, even with the same description, so keys can never collide.",
+          "say": "Every call to Symbol returns a brand new unique value. The string you pass is only a description for debugging; two symbols with identical descriptions are still different keys. That uniqueness is the whole guarantee, and it is what makes them safe for library metadata on objects you do not own."
+        },
+        {
+          "point": "Symbol keys are skipped by Object.keys, for…in and JSON.stringify, but not truly private.",
+          "say": "Symbol-keyed properties are skipped by Object dot keys, by for-in, and by JSON dot stringify. So they stay out of the way of normal iteration and serialization. But be precise in an interview: they are hidden, not private. Object dot getOwnPropertySymbols will find them. For genuine privacy you want hash-prefixed class fields."
+        },
+        {
+          "point": "Symbol.for() uses a global registry, same key returns the same symbol across realms.",
+          "say": "Symbol dot for is different from plain Symbol: it uses a global registry, so the same string always returns the identical symbol, even across realms like iframes or workers. Plain Symbol does not. That distinction matters when values cross those boundaries, because a plain symbol created in one realm will not match one created in another."
+        },
+        {
+          "point": "Symbol.iterator makes anything work with for…of, spread and destructuring.",
+          "say": "The most useful well-known symbol is Symbol dot iterator. Implement it on your class and suddenly for-of works, spread works, Array dot from works, and array destructuring works. You did not integrate with four features: you implemented one protocol and got all of them. That is the payoff of building the language on protocols."
+        },
+        {
+          "point": "Symbol.asyncIterator powers for await…of; Symbol.toPrimitive controls coercion.",
+          "say": "Symbol dot asyncIterator does the same job for for-await-of, which is what async generators implement. And Symbol dot toPrimitive lets you decide exactly what your object becomes when coerced: it receives a hint of number, string or default, so a Money or Duration class can behave sensibly both in arithmetic and in a template literal."
+        },
+        {
+          "point": "Symbol.hasInstance customizes instanceof; Symbol.toStringTag changes Object.prototype.toString output.",
+          "say": "Two more worth knowing: Symbol dot hasInstance customizes what instanceof does for your type, which is how libraries make duck-typed checks work. And Symbol dot toStringTag changes what Object dot prototype dot toString reports, so your class shows up as its own type in logs and type-checking utilities instead of the generic object."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "class Money {\n  constructor(cents, currency) { this.cents = cents; this.currency = currency; }\n  [Symbol.toPrimitive](hint) {\n    if (hint === 'number') return this.cents / 100;\n    return `${(this.cents / 100).toFixed(2)} ${this.currency}`;\n  }\n  get [Symbol.toStringTag]() { return 'Money'; }\n}\n\nconst m = new Money(1050, 'USD');\n`${m}`;                       // '10.50 USD'\n+m;                           // 10.5\nObject.prototype.toString.call(m); // '[object Money]'",
+        "say": "This is a genuinely useful pattern rather than a curiosity. Without toPrimitive, putting this object in a template literal gives you object Object, which is useless and a common source of embarrassing UI bugs. With it, the object formats itself correctly in strings and converts sensibly in arithmetic, and the hint parameter lets you distinguish those two contexts. Two lines of code make a custom type behave like a built-in one."
+      },
+      "tradeoff": {
+        "point": "Trade-off: symbol-keyed state does not survive JSON serialization, it silently disappears over the wire.",
+        "say": "The trap to be aware of: symbol-keyed properties are dropped by JSON dot stringify and by structuredClone. So if you store meaningful state on a symbol key, it silently vanishes the moment the object crosses a network boundary or gets sent to a worker. No error, no warning, the property is just gone on the other side. That makes symbols great for in-memory metadata and wrong for anything that needs to be serialized."
+      }
+    },
+    {
+      "n": 18,
+      "id": "javascript-18",
+      "tag": "Immutability",
+      "question": "How do you achieve immutability in JavaScript, and why does it matter for React and state management?",
+      "intuition": {
+        "line": "If nothing is ever mutated, then a changed reference means changed data, and checking that is one comparison.",
+        "say": "The reason immutability matters in JavaScript is not philosophical, it is performance. Imagine React needs to decide whether a component should re-render. If data can be mutated in place, then the only way to know whether something changed is to walk the entire structure and compare it field by field: expensive, and it gets worse as your state grows. But if you establish a rule that nothing is ever mutated, that every change produces a new object, then the check becomes trivial: is this the same object I had before? One comparison, constant time, regardless of how big the data is. That is the entire deal. You give up mutation, and in exchange change detection becomes free. Every memoization, every React bailout, every Redux selector depends on that bargain. And it also explains the most common React bug in existence: you pushed to an array in state, the contents changed but the reference did not, and React correctly concluded nothing happened."
+      },
+      "headline": "Immutability makes change detection an O(1) reference comparison instead of a deep scan.",
+      "points": [
+        {
+          "point": "const only freezes the binding. Object.freeze freezes one level: it is shallow.",
+          "say": "First, separate two things people conflate. Const freezes the binding, you cannot point the name at something else, and does nothing about the contents. Object dot freeze freezes the object's own properties so they cannot be reassigned, but only one level deep: nested objects are still fully mutable. A genuine deep freeze has to recurse, and most codebases that think they froze something only froze the top."
+        },
+        {
+          "point": "The payoff: if the reference changed, the value changed. That is why React can bail out with ===.",
+          "say": "The payoff is the one from the intuition: reference equality becomes a reliable proxy for value equality. Same reference means unchanged, different reference means changed. React, Redux and every memoization utility rely on that, which is why they can skip work with a single triple-equals comparison instead of a deep scan."
+        },
+        {
+          "point": "Mutating state is the classic React bug: the component does not re-render because the reference is identical.",
+          "say": "And the flip side is the classic bug. You push to an array in state. The array genuinely changed. But the reference is identical, so React's bailout check sees no difference and never re-renders. The data is right and the screen is wrong, which is a maddening thing to debug if you do not know the mechanism."
+        },
+        {
+          "point": "Structural sharing: copy only the path you changed and reuse every untouched branch.",
+          "say": "The technique that makes this scale is structural sharing. When you update a deeply nested field, you do not copy the whole tree: you copy only the nodes along the path from the root to the change, and reuse every other branch by reference. So an update costs the depth of the tree, not its size, and unchanged branches keep their identity, which means memoized components depending on them correctly do not re-render."
+        },
+        {
+          "point": "Immer gives you mutable syntax with immutable results via a Proxy-recorded draft.",
+          "say": "Immer is how most teams get this without the pain. You write a function that appears to mutate a draft, Immer records every write through a proxy, and hands back a new immutable state with structural sharing already applied. Redux Toolkit builds this in, which is why modern Redux reducers look like they mutate state and are nevertheless correct."
+        },
+        {
+          "point": "Object.freeze in dev only: it catches accidental mutation but costs performance in production.",
+          "say": "One practical pattern: freeze in development only. You catch accidental mutations loudly during development, a frozen object throws on assignment in strict mode, and you skip the cost in production, where frozen objects can actually deoptimize property access in V eight. Best of both, and it takes one conditional."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "// mutation: React will NOT re-render\nstate.items.push(item);\n\n// new reference: React WILL re-render\nsetState({...state, items: [...state.items, item]});\n\n// deep update without a library gets ugly fast:\nsetState({...s, a: {...s.a, b: {...s.a.b, c: value}}});\n\n// with Immer:\nsetState(produce(s, (draft) => { draft.a.b.c = value; }));",
+        "say": "The third line is the honest argument for Immer. Hand-written spread chains for deep updates are unreadable and fragile: miss one level and you have silently reintroduced shared mutable state, which is exactly the bug you were trying to avoid, now hidden inside code that looks like it is doing the right thing. The Immer version says what you mean in one line and produces the correct immutable result."
+      },
+      "tradeoff": {
+        "point": "Trade-off: immutability allocates. For very large or high-frequency state, normalize it rather than copying more.",
+        "say": "The trade-off is allocation and garbage collection pressure: every update creates new objects. For very large collections or very high update frequency, the answer is not to copy harder or reach for a fancier library. It is to normalize: flatten your state into lookup tables keyed by id, so an update touches one small record rather than rewriting a path through a deep tree. Fixing the shape of the data beats optimizing the copying of a bad shape."
+      }
+    },
+    {
+      "n": 19,
+      "id": "javascript-19",
+      "tag": "Node concurrency",
+      "question": "Node is single-threaded, so how does it handle thousands of concurrent connections, and when do you need worker threads?",
+      "intuition": {
+        "line": "One thread that never waits: it hands slow work to the OS and only comes back when there is something to do.",
+        "say": "The apparent paradox is: how does a single-threaded runtime handle ten thousand simultaneous connections when traditional servers needed a thread per connection? The answer is that Node's thread never waits. In a thread-per-connection model, most threads are sitting idle, blocked on a socket, each consuming a megabyte or two of stack. That is enormously wasteful, because waiting for the network is not work: it is doing nothing, expensively. Node inverts it: when you read from a socket, it tells the operating system to notify it when data arrives, and moves on. Ten thousand idle connections cost almost nothing, because nobody is waiting on them; the OS is. That is the whole scaling story, and it comes with a sharp corollary. Node is brilliant at concurrency for waiting, and terrible at concurrency for computing. Any C P U-bound work runs on that single thread and blocks every one of those ten thousand connections at once."
+      },
+      "headline": "One JS thread plus libuv's thread pool and OS async I/O: Node is concurrent for I/O, but genuinely single-threaded for CPU.",
+      "points": [
+        {
+          "point": "Your JavaScript runs on one thread; I/O is handed to the OS or to libuv's pool and comes back as a callback.",
+          "say": "Your JavaScript runs on exactly one thread. What scales is that network I O is delegated to the operating system through mechanisms like epoll on Linux, which can watch thousands of sockets and report which ones are ready. There is no thread per connection, so idle connections are nearly free."
+        },
+        {
+          "point": "libuv keeps a small thread pool (default 4) for things the OS cannot do async: fs, DNS, zlib, crypto.",
+          "say": "Not everything has a good asynchronous system call, though. File system operations, D N S lookups through getaddrinfo, zlib compression and some crypto have to be done on a real thread. For those, libuv keeps a thread pool that defaults to only four threads, tunable with the U V underscore THREADPOOL underscore SIZE environment variable."
+        },
+        {
+          "point": "That pool is a real bottleneck: a few slow zlib or bcrypt calls can starve all file and DNS work.",
+          "say": "And that small pool is a genuine bottleneck people do not know about. Four concurrent bcrypt hashes will occupy every thread, and now every file read and every D N S lookup in your process is queued behind them. The symptom is bizarre: your application gets slow at things that seem unrelated to what it is doing. Raising the pool size or moving that work elsewhere is the fix."
+        },
+        {
+          "point": "CPU-bound work blocks everything: a 500ms JSON parse or sort stalls every request in flight.",
+          "say": "The bigger issue is C P U-bound work, because it blocks the one thread everything depends on. A five hundred millisecond synchronous JSON parse, a big sort, template rendering, image processing: during that time your server answers nothing. Not slowly. Nothing. Every concurrent request waits."
+        },
+        {
+          "point": "worker_threads: real threads sharing memory via SharedArrayBuffer, for CPU work inside one process.",
+          "say": "Worker threads are the tool for that. They give you real operating system threads inside the same process, each with its own V eight isolate and its own event loop. They communicate by message passing, can share memory through SharedArrayBuffer, and can transfer large buffers with zero copy. That is genuine parallelism for computation."
+        },
+        {
+          "point": "cluster / PM2 forks processes for throughput; workers are for CPU work. Different problems.",
+          "say": "Do not confuse worker threads with cluster. Cluster forks entire processes so you can use all your cores for request throughput, with the operating system distributing connections. Worker threads offload computation within one process. Most web applications need cluster far more often than they need workers, and reaching for workers when you meant cluster is a common mistake."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "import {Worker} from 'node:worker_threads';\n\nconst runHeavy = (data) =>\n  new Promise((resolve, reject) => {\n    const w = new Worker('./heavy.js', {workerData: data});\n    w.on('message', resolve);\n    w.on('error', reject);\n    w.on('exit', (code) => code !== 0 && reject(new Error(`exit ${code}`)));\n  });\n\n// Spawning per task is expensive (~10-40ms + memory).\n// In production use a pool: Piscina, or workerpool.",
+        "say": "This works, and note the exit handler: without it, a worker that dies without sending a message leaves your promise pending forever, which is a subtle hang. But read the comment: creating a worker per task costs tens of milliseconds and its own heap of several megabytes. If you do that per request you have made things worse. In production you keep a pool of workers sized roughly to your core count, and Piscina does that well."
+      },
+      "tradeoff": {
+        "point": "Senior signal: measure event loop lag first. Most 'we need workers' turns out to be a bad query or sync fs call.",
+        "say": "The senior move here is to measure before reaching for threads. Instrument event loop lag, perf hooks has monitorEventLoopDelay for exactly this, and you will see immediately whether something is blocking. In my experience most cases of we need worker threads turn out to be a synchronous file read that someone left in, an accidental synchronous crypto call, or a database query returning far more rows than anyone intended. Adding worker threads to a system whose real problem is a missing index is expensive and does not help."
+      }
+    },
+    {
+      "n": 20,
+      "id": "javascript-20",
+      "tag": "Performance",
+      "question": "A page feels janky. How do you diagnose and fix JavaScript performance problems?",
+      "intuition": {
+        "line": "Jank is not slow code: it is the main thread being busy when the browser needed it to paint.",
+        "say": "It helps to be precise about what jank actually is, because the word gets used for everything. The browser wants to repaint about sixty times a second, which gives it roughly sixteen milliseconds per frame. It can only do that when the main thread is free. So if your JavaScript occupies the thread for two hundred milliseconds, the browser misses about twelve frames: the animation stutters, the click does not respond, the input lags. Notice what this means: the problem is not that your code is slow in the abstract. It is that it is holding the thread when the browser needed it. That reframing changes what you do about it. You have three moves and only three. Do less work. Do the work somewhere else, in a worker. Or break the work into small pieces and hand the thread back between them. Everything else, memoization, virtualization, code splitting, is a specific instance of one of those three."
+      },
+      "headline": "Measure first: find long tasks and layout thrash in a profile, then either do less work or move it off the main thread.",
+      "points": [
+        {
+          "point": "Anything over 50ms on the main thread is a 'long task' and blocks input: that is what jank feels like.",
+          "say": "The formal definition: any task occupying the main thread for more than fifty milliseconds is a long task, and while it runs the browser cannot respond to input. That threshold is what Interaction to Next Paint measures, and it is the metric that correlates with users saying the app feels slow."
+        },
+        {
+          "point": "Profile before optimizing: Performance panel flame chart, Long Animation Frames, and real-user INP data.",
+          "say": "Profile before changing anything. The Performance panel's flame chart shows where time actually goes, and it is almost never where you guessed. The Long Animation Frames API attributes blocking work to specific scripts. And real-user I N P data tells you which interactions matter to actual users, rather than which ones you happened to test."
+        },
+        {
+          "point": "Layout thrashing: reading offsetHeight after a write forces synchronous layout. Batch reads, then writes.",
+          "say": "The most common self-inflicted problem is layout thrashing, and it is worth understanding the mechanism. The browser batches style changes and computes layout once, lazily. But if you write a style and then read a geometry property like offsetHeight, the browser is forced to compute layout immediately to give you an accurate answer. Do that in a loop and you force a full layout on every iteration. The fix is to batch: do all the reads first, then all the writes."
+        },
+        {
+          "point": "Break up long work: yield with scheduler.yield / postTask, or chunk with requestIdleCallback.",
+          "say": "For work that genuinely has to happen on the main thread, break it up and yield between chunks so the browser can paint and handle input. Scheduler dot yield is the modern API for this and it does exactly what it says. Scheduler dot postTask lets you assign priorities. And requestIdleCallback is for genuinely low-priority work that can wait for a quiet moment."
+        },
+        {
+          "point": "Move real computation to a Web Worker: parsing, diffing, crypto, big transforms.",
+          "say": "If the work is real computation, parsing a large payload, diffing datasets, cryptography, image manipulation, move it into a Web Worker so the main thread stays free entirely. Comlink makes the message passing feel like ordinary async function calls, which removes most of the friction that used to make people avoid workers."
+        },
+        {
+          "point": "Cheapest wins are usually not micro-optimizations: ship less JS, virtualize long lists, and lazy-load routes.",
+          "say": "And the biggest wins are almost always structural rather than clever. Ship less JavaScript: code split by route so the initial bundle is small. Virtualize long lists so you render twenty rows instead of ten thousand. Defer non-critical work until after the first interaction. Those changes routinely deliver an order of magnitude more than any amount of memoization."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "// Layout thrash: forces layout on every iteration\nfor (const el of items) el.style.height = el.offsetHeight * 2 + 'px';\n\n// Batched: one layout pass\nconst heights = items.map((el) => el.offsetHeight);      // read\nitems.forEach((el, i) => (el.style.height = heights[i] * 2 + 'px')); // write\n\n// Yield so the browser can paint and handle input\nfor (const chunk of chunks) {\n  process(chunk);\n  await scheduler.yield();     // fallback: new Promise(r => setTimeout(r, 0))\n}",
+        "say": "The first loop looks completely innocent and is quadratic in effect: each write invalidates layout, and the read on the next iteration forces it to be recomputed. Splitting it into a read pass and a write pass turns hundreds of layout computations into one. And the last block is the correct way to yield: note the comment, because this connects back to the event loop question: awaiting a plain promise is a microtask and does not let the browser paint. You need a real yield."
+      },
+      "tradeoff": {
+        "point": "Trade-off: every optimization adds complexity. Set a budget, measure on a mid-tier device, and stop when you hit it.",
+        "say": "The trade-off worth raising in an interview: every optimization costs complexity and ongoing maintenance, and complexity has its own long-term price. So set an explicit performance budget, measure on a mid-tier device rather than your development machine, which is probably three times faster than what your users have, and stop optimizing when you meet the budget. Endless optimization without a target is how you end up with an unmaintainable codebase that is no faster than the simple version would have been."
+      }
+    }
+  ]
+}

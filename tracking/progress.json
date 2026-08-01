@@ -1,21 +1,40 @@
 {
   "student": "Agus",
   "start_date": "2026-07-06",
-  "status": "not_started",
+  "status": "in_progress",
   "course": "eng-training",
   "total_lessons": 86,
   "current_lesson": 1,
-  "sessions": [],
-  "attempts": [],
+  "sessions": [
+    { "session_date": "2026-07-08", "lesson_day": 1, "items_evaluated": ["L1_A1"] }
+  ],
+  "attempts": [
+    {
+      "attempt_id": "L1_A1",
+      "lesson_day": 1,
+      "concept": "Naming y expresividad",
+      "phase": "Fundamentos de código y diseño local",
+      "question": "Criticar la función getThem del buscaminas solo desde naming/expresividad: identificar problemas, reescribir con nombres que revelen intención, y nombrar los principios aplicados.",
+      "attempt_number": 1,
+      "is_retry": false,
+      "retry_of_attempt_id": null,
+      "score": 7,
+      "score_breakdown": { "correctness": 8, "completeness": 6, "tradeoffs": 6, "communication": 7 },
+      "passed": true,
+      "evaluated_at": "2026-07-08",
+      "sources_used": ["clean-code/chapters/2. Meaningful Names.md", "the-pragmatic-programmer-from-journeyman-to-master/chapters/44. It's All Writing.md"],
+      "feedback_summary": "Identificó los smells centrales (getThem sin intención, int[]->Cell, magic number 4, indice[0]=estado, enum para estados). Faltó: reescribir el código explícitamente, nombrar theList/list1 y la desinformación del tipo List<int[]>, proponer nombres concretos (getFlaggedCells/FLAGGED) y el principio de nombres buscables. Error menor de terminología (dijo 'magic string' por 'magic number')."
+    }
+  ],
   "retry_queue": [],
   "analytics": {
-    "average_score_first_attempts": null,
-    "average_score_all_attempts": null,
-    "retry_rate": null,
+    "average_score_first_attempts": 7.0,
+    "average_score_all_attempts": 7.0,
+    "retry_rate": 0.0,
     "topics_mastered": [],
     "topics_struggled": [],
     "needs_offline_study": [],
-    "streak": 0,
+    "streak": 1,
     "best_phase": null,
     "worst_phase": null
   }

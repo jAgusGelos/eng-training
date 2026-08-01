@@ -1,0 +1,465 @@
+{
+  "topic": "react",
+  "questions": [
+    {
+      "n": 1,
+      "id": "react-01",
+      "tag": "Fiber & reconciliation",
+      "question": "Explain React's reconciliation algorithm and what Fiber changed.",
+      "intuition": {
+        "line": "React compares two trees to find what changed, and it cheats, using two assumptions, to make that fast.",
+        "say": "Every time your component renders, React produces a description of what the UI should look like. It then has to work out the minimum set of D O M changes to get from the previous description to the new one. Comparing two arbitrary trees properly is an order n cubed problem, which is completely unusable. So React cheats with two assumptions. First: if the element type at a position changed, a div became a span, or one component became another, do not try to reconcile, throw the whole subtree away and build fresh. Second: developers can tell React which items are the same across renders, using keys. Those two assumptions get it to linear time, and they are also the source of the classic bugs, because when you violate them, React does not warn you, it silently reuses or destroys the wrong nodes. Fiber, added later, did something different: it rewrote the traversal so React can pause halfway through rendering and give the browser the thread back."
+      },
+      "headline": "Reconciliation diffs the element tree in O(n) using heuristics; Fiber made that work interruptible and prioritized.",
+      "points": [
+        {
+          "point": "A general tree diff is O(n³). React gets O(n) with two heuristics.",
+          "say": "A general tree diff algorithm is order n cubed, which for a thousand nodes is a billion operations. React gets to linear time with two heuristics, and everything about how React behaves, including its bugs, follows from those two assumptions."
+        },
+        {
+          "point": "Heuristic 1: different type at the same position means unmount the whole subtree and mount fresh.",
+          "say": "The first heuristic: if the element type at a position changes, React does not attempt to reconcile. It unmounts the entire subtree, destroying all its state, and mounts a new one. That is why conditionally rendering two different component types in the same slot resets everything inside: the state is not preserved because React assumed the trees are unrelated."
+        },
+        {
+          "point": "Heuristic 2: keys identify elements across renders. Index keys break on reorder, insert or delete.",
+          "say": "The second is keys. Without them, React matches children by position, so inserting at the front makes it believe every single item changed. And using the array index as a key has exactly the same problem, because the index is the position: it tells React nothing it did not already know."
+        },
+        {
+          "point": "Before Fiber, rendering was a synchronous recursive walk: once started it could not be interrupted.",
+          "say": "Before Fiber, React's reconciler was a synchronous recursive tree walk. Once it started, it ran to completion, blocking the main thread, because it was a recursive function call stack, and you cannot pause a call stack halfway. A large tree meant dropped frames and unresponsive input with no way to yield."
+        },
+        {
+          "point": "Fiber is a linked-list tree of units of work, so React can pause, resume, reprioritize or discard rendering.",
+          "say": "Fiber restructured that into a linked list of work units: each fiber points to its child, its sibling and its parent. Because traversal became a loop over a list rather than recursion, React can stop after any unit, hand the thread back to the browser, and resume later, or throw the partial work away entirely and start over with newer data."
+        },
+        {
+          "point": "Two phases: render (interruptible, no side effects) and commit (synchronous, atomic DOM mutation).",
+          "say": "That gives the two-phase model. The render phase builds the new tree and is interruptible, which is exactly why it must be pure and free of side effects, because it may run twice or be discarded. The commit phase applies changes to the D O M synchronously and atomically, so the user never sees a half-updated screen."
+        }
+      ],
+      "code": {
+        "lang": "tsx",
+        "content": "// Index keys: correct only for static, never-reordered lists\n{items.map((item, i) => <Row key={i} {...item} />)} // ← bug on insert\n{items.map((item) => <Row key={item.id} {...item} />)} // ← correct\n\n// Why it matters: with index keys, prepending an item makes React\n// reuse the wrong DOM nodes, uncontrolled inputs keep the previous\n// value and component state attaches to the wrong row.\n\n// Type change destroys state, even if it looks like the same UI:\n{isEditing? <EditableRow row={r} />: <ReadOnlyRow row={r} />}\n// state inside these components is NOT preserved across the switch",
+        "say": "The index key bug is worth understanding mechanically. You prepend an item, so what was index zero is now index one. React sees key zero in both renders and concludes it is the same element, so it reuses that D O M node and just updates the props. Any state living in that node, an uncontrolled input's value, a checkbox, focus, stays with the wrong row. The list looks right on first render, which is why this ships."
+      },
+      "tradeoff": {
+        "point": "Trade-off: the heuristics make diffing fast but assume stable types and keys. Violate that and you pay in bugs, not warnings.",
+        "say": "The trade-off worth voicing: React's speed comes from assumptions rather than from analysis. It assumes types are stable at a position and that your keys are true identities. When you violate those, React does not warn you and cannot: it silently reuses or discards the wrong nodes. So you get state bugs rather than performance problems, and they are much harder to trace back to the cause."
+      }
+    },
+    {
+      "n": 2,
+      "id": "react-02",
+      "tag": "State & rendering",
+      "question": "What actually happens when you call setState? Why does React batch updates?",
+      "intuition": {
+        "line": "setState does not change a variable: it schedules a new render, and this render's variables stay frozen.",
+        "say": "The mental model that makes React click is this: each render is a snapshot. When your component function runs, it creates const variables holding the state values for that particular render, and those never change. Calling the setter does not modify them: it schedules React to run your function again, and the new run gets new constants. That is why reading the state variable immediately after setting it gives you the old value: you are looking at this render's frozen copy, and the new value does not exist yet. And it explains batching too. React collects all the updates from one event and re-renders once with the final state, rather than re-rendering three times for three setters. That is a big performance property, and the cost is that you genuinely cannot observe the intermediate values, which is not a limitation to work around, it is the design that keeps rendering consistent."
+      },
+      "headline": "setState schedules work rather than mutating: React batches updates and re-renders once with the final state.",
+      "points": [
+        {
+          "point": "State updates are asynchronous with respect to your code: reading state right after setting it gives the old value.",
+          "say": "Calling the setter does not mutate a variable. It schedules an update. So reading the state variable on the next line gives you the value from the current render, because that variable is a const captured by this render's closure and it will never change for as long as this render exists."
+        },
+        {
+          "point": "React batches multiple updates in one event into a single re-render: three setStates, one render.",
+          "say": "React batches updates that happen in the same tick into a single re-render. Three calls to different setters in one click handler produce one render, not three. That is a significant performance property and it is why you cannot rely on seeing intermediate values."
+        },
+        {
+          "point": "React 18 made batching automatic everywhere: including promises, timeouts and native handlers.",
+          "say": "In React seventeen, batching only happened inside React's own event handlers. Updates in a promise callback, a setTimeout or a native listener each triggered their own render, which meant an async function updating three pieces of state caused three renders. React eighteen made batching automatic everywhere, which is one of the quiet but significant wins in that release."
+        },
+        {
+          "point": "Use the functional updater when the new value depends on the old one: it reads the latest queued value.",
+          "say": "When the new value derives from the previous one, use the functional form. It receives the latest queued state rather than the value captured at render time, which is what makes three increments actually add three instead of one. That is the fix for the classic interview question."
+        },
+        {
+          "point": "Bailout: if the new state is Object.is-equal to the current, React may skip the re-render entirely.",
+          "say": "React compares the new state to the current one using Object dot is, and bails out if they are identical. That is precisely why mutating an object or array in state does not re-render: the contents changed but the reference did not, so React correctly concludes nothing happened. It is not a bug, it is the bailout doing its job on data that broke the immutability assumption."
+        },
+        {
+          "point": "A parent re-render re-renders all children by default: that is normal and usually cheap.",
+          "say": "And one clarification that comes up constantly: when a component re-renders, all its children re-render by default, regardless of whether their props changed. That is normal, it is usually cheap because rendering just builds objects, and it only becomes a problem when a specific child's render is genuinely expensive. Do not memoize preemptively because of this."
+        }
+      ],
+      "code": {
+        "lang": "tsx",
+        "content": "const [count, setCount] = useState(0);\n\nfunction handleClick() {\n setCount(count + 1);\n setCount(count + 1);\n setCount(count + 1);\n console.log(count); // 0: this render's closure\n} // result: 1, not 3\n\nfunction handleClickFixed() {\n setCount((c) => c + 1);\n setCount((c) => c + 1);\n setCount((c) => c + 1); // result: 3, each reads the queued value\n}\n\n// bailout: same reference -> no re-render\nsetItems(items); // nothing happens\nsetItems([...items, next]); // new reference -> re-renders",
+        "say": "This is the classic interview question and the answer is one and three. In the first, count is a const holding zero for this entire render, so all three calls compute zero plus one and queue the value one: the last one wins. In the second, each updater receives the value queued by the previous one, so they chain: zero to one to two to three. Same three calls, completely different result, and the difference is whether you read from the closure or from the queue."
+      },
+      "tradeoff": {
+        "point": "Trade-off: batching means you cannot observe intermediate states. That is a feature: it prevents tearing.",
+        "say": "The trade-off is that you cannot observe intermediate states, which occasionally frustrates people trying to debug. But that is the point: it prevents tearing, where different parts of the interface render with inconsistent data because they read state at different moments. Predictable, consistent rendering is worth far more than the ability to watch a counter tick up three times."
+      }
+    },
+    {
+      "n": 3,
+      "id": "react-03",
+      "tag": "useEffect",
+      "question": "When should you use useEffect, and when is it the wrong tool?",
+      "intuition": {
+        "line": "An effect is for synchronizing with something outside React: most of the time, you do not need one.",
+        "say": "useEffect is the most overused hook in React, and the reason is that people think of it as a lifecycle callback: run this after render. That framing leads directly to the two big misuses. The right framing, and the one the React docs now push, is synchronization with an external system. Something outside React exists, a subscription, a timer, a browser A P I, a non-React widget, and your effect keeps it in sync with your component's state. If nothing outside React is involved, an effect is probably wrong. The two misuses follow immediately. Transforming state into other state does not need an effect: compute it during render. And reacting to a user event does not need an effect: put the logic in the event handler where the user's intention actually happened. Applying that one test: is there an external system?: removes most of the effects in a typical codebase, and each one removed is a render cycle and a class of bug you no longer have."
+      },
+      "headline": "Effects are for synchronizing with systems outside React: most of the time you do not need one.",
+      "points": [
+        {
+          "point": "An effect exists to sync with an external system: a subscription, the DOM, a timer, a non-React library.",
+          "say": "The mental model is synchronization with an external system: subscriptions, browser A P Is, timers, analytics, a third-party widget, a WebSocket. If nothing outside React is involved in what you are doing, an effect is almost certainly the wrong tool and there is a simpler place for that logic."
+        },
+        {
+          "point": "Do not use an effect to transform data for rendering: compute it during render instead.",
+          "say": "The most common misuse is transforming state into other state. If a value can be computed from existing props and state, compute it during render. Storing it in state and syncing with an effect causes an extra render pass, and creates two sources of truth that can disagree for one frame, which produces flickers nobody can reproduce."
+        },
+        {
+          "point": "Do not use an effect to handle a user event: put that logic in the event handler.",
+          "say": "The second misuse is reacting to user events with an effect. If something should happen because the user clicked, put it in the click handler. Setting a flag in state and having an effect notice it splits one intention across two places, and makes the flow much harder to follow for the next person reading it."
+        },
+        {
+          "point": "The dependency array is not a trigger list: it declares every reactive value the effect reads.",
+          "say": "The dependency array is frequently misunderstood as a list of triggers: run when these change. It is a declaration of every reactive value the effect reads. Omitting one to control when it runs is not a clever workaround, it is a bug that produces stale values. The exhaustive-deps linter is right essentially always."
+        },
+        {
+          "point": "Always clean up: return a function that unsubscribes, clears the timer, or aborts the request.",
+          "say": "Always return a cleanup function: unsubscribe, clear the interval, abort the fetch, disconnect the observer. Without it you leak listeners and get callbacks firing against unmounted components. And note React runs cleanup between re-runs too, not just on unmount, which is what keeps effects correct as dependencies change."
+        },
+        {
+          "point": "StrictMode double-invokes effects in dev on purpose: it surfaces missing cleanup immediately.",
+          "say": "And StrictMode in development deliberately mounts, unmounts and remounts each component, running your effect twice. That is not a bug to work around: it is a test. If your effect breaks under double invocation, it is missing cleanup, and it would have leaked in production too. Disabling StrictMode to silence it is hiding the evidence."
+        }
+      ],
+      "code": {
+        "lang": "tsx",
+        "content": "// ❌ derived state via effect: extra render, two sources of truth\nconst [full, setFull] = useState('');\nuseEffect(() => { setFull(`${first} ${last}`); }, [first, last]);\n\n// ✅ just compute it\nconst full = `${first} ${last}`;\n\n// ✅ a real effect: external system + cleanup + cancellation\nuseEffect(() => {\n  const ac = new AbortController();\n  fetch(`/api/users/${id}`, {signal: ac.signal})\n    .then((r) => r.json()).then(setUser)\n    .catch((e) => { if (e.name !== 'AbortError') setError(e); });\n  return () => ac.abort();          // cancels on unmount AND when id changes\n}, [id]);",
+        "say": "The abort in the cleanup does double duty and this is worth understanding. It cancels on unmount, obviously. But it also runs when id changes, before the effect re-runs, which prevents the race where a slow response for the old user arrives after the fast response for the new one and overwrites it. That out-of-order response bug is extremely common in hand-rolled data fetching, and it only appears under real network conditions."
+      },
+      "tradeoff": {
+        "point": "Trade-off: for data fetching, do not hand-roll effects. React Query or the framework's loader handles races, caching and retries.",
+        "say": "The trade-off I would raise is that hand-written fetch effects are almost always incomplete. You need cancellation, deduplication, caching, retries, and refetch on focus and reconnect. React Query, S W R or your framework's data loader solve all of it, tested, for free. Writing it yourself with useEffect is a well-known path to subtle bugs, and recognizing that rather than demonstrating you can write the effect is the senior signal."
+      }
+    },
+    {
+      "n": 4,
+      "id": "react-04",
+      "tag": "Stale closures",
+      "question": "What is the stale closure problem in React, and how do you fix it?",
+      "intuition": {
+        "line": "A function created in one render remembers that render's values forever: even after ten more renders.",
+        "say": "We said each render is a snapshot, with its own frozen constants. Every function you create during that render closes over those specific values. That is usually exactly what you want, and it becomes a bug when a function outlives the render that created it. The canonical case is setInterval registered once in an effect with an empty dependency array. That callback was created during the first render, so it closed over count equals zero. Ten renders later, count is ten, but the interval callback is still the one from render one, still looking at its own frozen zero. It logs zero forever while the screen shows ten. The variable did not go stale; the function did. Once you see it that way, the fixes are obvious: either stop depending on the current value at all, using the functional updater; or let the effect re-run so a fresh closure is created; or keep a ref that always points at the latest value."
+      },
+      "headline": "Every render creates new closures over that render's values: a callback that outlives its render sees frozen state.",
+      "points": [
+        {
+          "point": "Each render is a snapshot: props and state are consts captured by the functions created in that render.",
+          "say": "The key model is that every render is a snapshot. Props and state are constants for that render, and every function created during it closes over those specific values. That makes rendering predictable and it means functions carry a copy of the world as it was when they were born."
+        },
+        {
+          "point": "The bug appears when a callback outlives its render: an interval, a subscription, or an event listener.",
+          "say": "The problem appears when a function outlives the render that created it: an interval, a subscription, an event listener registered once. It keeps seeing values from the render where it was created, forever, while the component moves on without it."
+        },
+        {
+          "point": "The classic: setInterval in an effect with [] deps always logs the initial count.",
+          "say": "The canonical example is setInterval inside an effect with an empty dependency array. It logs zero forever no matter how many times count increases, because that callback closed over the first render's count and the effect never re-ran to create a new one."
+        },
+        {
+          "point": "Fix 1: the functional updater: it does not need to read current state at all.",
+          "say": "The best fix is usually to remove the dependency on current state entirely by using the functional updater. Set count to a function of the previous count, and the callback no longer needs to know the current value, so there is nothing that can go stale. Removing the dependency beats managing it."
+        },
+        {
+          "point": "Fix 2: include it in deps and let the effect re-subscribe. Correct, at the cost of tearing down each time.",
+          "say": "The second fix is to declare the dependency honestly and let the effect tear down and re-subscribe when it changes. That is always correct. The cost is recreating the subscription or interval on every change, which for a timer means resetting it, so it fits some cases and not others."
+        },
+        {
+          "point": "Fix 3: a ref holding the latest value: escape hatch for handlers you must not re-subscribe.",
+          "say": "The third is a ref that always holds the latest value, updated on every render. The long-lived callback reads ref dot current instead of a captured variable, so it always sees fresh data without the subscription tearing down. That is the escape hatch when re-subscribing is genuinely too expensive, and it is essentially what the proposed useEffectEvent hook formalizes."
+        }
+      ],
+      "code": {
+        "lang": "tsx",
+        "content": "// ❌ stale: always logs 0\nuseEffect(() => {\n  const id = setInterval(() => console.log(count), 1000);\n  return () => clearInterval(id);\n}, []);\n\n// ✅ no dependency on current state at all\nuseEffect(() => {\n  const id = setInterval(() => setCount((c) => c + 1), 1000);\n  return () => clearInterval(id);\n}, []);\n\n// ✅ ref escape hatch: latest value, no re-subscribe\nconst latest = useRef(onEvent);\nuseEffect(() => { latest.current = onEvent; });          // every render\nuseEffect(() => {\n  const h = (e: Event) => latest.current(e);             // always current\n  socket.addEventListener('message', h);\n  return () => socket.removeEventListener('message', h);\n}, [socket]);                                            // no re-subscribe on handler change",
+        "say": "The third pattern is worth memorizing for interviews and for real WebSocket code. Notice the dependency array contains only the socket, so the subscription is created once and does not tear down every time the parent passes a new handler function. But the handler it calls goes through the ref, which is updated on every render, so it always invokes the latest one. You get a stable subscription with fresh behaviour, which is exactly what long-lived connections need."
+      },
+      "tradeoff": {
+        "point": "Trade-off: refs opt out of reactivity. Overuse them and you get components that silently do not update.",
+        "say": "The trade-off is that a ref deliberately opts out of React's reactivity: nothing re-renders when it changes. So overusing refs to silence the dependency linter produces components that quietly fail to update, which is a worse bug than the one you were fixing because it has no error message. I treat it as a targeted escape hatch for long-lived subscriptions, never as a general answer to dependency warnings."
+      }
+    },
+    {
+      "n": 5,
+      "id": "react-05",
+      "tag": "Memoization",
+      "question": "When do useMemo, useCallback and React.memo actually help? When do they hurt?",
+      "intuition": {
+        "line": "Memoization is a cache, and every cache has a cost. Applied reflexively, it makes an app slower.",
+        "say": "The instinct people develop is that memoization is free insurance: wrap everything and you cannot lose. That is wrong, and the reason is that every memo hook does real work on every render: it allocates, stores a dependency array, and compares dependencies. For a cheap computation, that bookkeeping costs more than just recomputing the value. So memoizing everything makes your app measurably slower while making the code noisier. There is a second failure that is even more common: React dot memo silently does nothing if you pass an inline object, array, or arrow function as a prop, because those get a new reference every render and the shallow comparison always fails. So you pay the comparison cost and get zero benefit. And the big update for twenty twenty-six is the React Compiler, which does this automatically at build time, which means the right default for new code is to write it clean and let the compiler handle it."
+      },
+      "headline": "Memoization is a cache with a cost: it helps for expensive computation and stable props, and hurts when applied by reflex.",
+      "points": [
+        {
+          "point": "useMemo caches a computed value; useCallback caches a function identity; React.memo skips a re-render on equal props.",
+          "say": "Three different tools for three different things. useMemo caches the result of a computation between renders. useCallback caches a function's identity so it stays referentially stable. And React dot memo wraps a component so it skips re-rendering when its props are shallowly equal."
+        },
+        {
+          "point": "They are not free: you pay an allocation, a dependency comparison, and retained memory on every render.",
+          "say": "None of them are free. Each allocates, stores the dependency array, and compares dependencies on every render. For a cheap computation that bookkeeping costs more than recomputing. And they retain memory longer than necessary, holding references to values that could otherwise be collected."
+        },
+        {
+          "point": "useCallback is pointless unless the consumer is memoized or it is an effect dependency.",
+          "say": "Specifically, useCallback does nothing on its own. A stable function identity only matters if something actually compares it: a React dot memo child, a dependency array, or a custom hook. Passing a useCallback to a plain D O M button achieves precisely nothing except cost, and that is one of the most common pieces of pointless code in React codebases."
+        },
+        {
+          "point": "React.memo fails silently if you pass an inline object, array or function: those are new every render.",
+          "say": "And React dot memo is defeated by any inline object, array, arrow function or J S X child, because those get a fresh reference every render and the shallow comparison always fails. So a memoized component receiving a style object literal re-renders every single time, and now you pay the comparison cost for no benefit at all: strictly worse than not memoizing."
+        },
+        {
+          "point": "The React Compiler in React 19 auto-memoizes, making most manual memoization unnecessary.",
+          "say": "The important update is the React Compiler. It analyses your components at build time and inserts memoization automatically, which makes most manual useMemo and useCallback unnecessary. Knowing that signals you are current, and it means new code should stop reaching for them reflexively: you write clean code and get the optimized version compiled."
+        },
+        {
+          "point": "Measure first: the Profiler tells you which components are actually slow. Intuition is usually wrong.",
+          "say": "And measure first. Use the React Profiler, find the components that are genuinely expensive, memoize those. In my experience intuition about React performance is wrong most of the time: the real problem is usually a huge unvirtualized list or an expensive third-party component, not the arrow function someone was worried about."
+        }
+      ],
+      "code": {
+        "lang": "tsx",
+        "content": "// ❌ pointless: cheap computation, memo costs more than the work\nconst doubled = useMemo(() => count * 2, [count]);\n\n// ✅ worth it: genuinely expensive, runs on every keystroke otherwise\nconst filtered = useMemo(\n  () => hugeList.filter((r) => matches(r, query)).sort(byRelevance),\n  [hugeList, query],\n);\n\n// ❌ React.memo defeated by inline props\n<MemoRow row={row} style={{padding: 8}} onSelect={() => pick(row.id)} />\n\n// ✅ stable references make the memo actually work\nconst style = useMemo(() => ({padding: 8}), []);\nconst onSelect = useCallback((id: string) => pick(id), [pick]);\n<MemoRow row={row} style={style} onSelect={onSelect} />",
+        "say": "The third block is the mistake I see most in code review, and it is worth being able to spot instantly. Someone wrapped Row in React dot memo to stop it re-rendering, and then passed an inline style object and an inline arrow. Both are new references every render, so the shallow comparison fails every time, so it re-renders every time, plus now you run a props comparison first. They made it slower while believing they made it faster."
+      },
+      "tradeoff": {
+        "point": "Trade-off: memoization adds code complexity and retains memory. With the React Compiler, prefer no manual memoization by default.",
+        "say": "My position for twenty twenty-six is to write clean readable components without manual memoization by default, enable the React Compiler, and reach for explicit memoization only where the Profiler shows a real cost. Premature memoization makes code noisier, holds memory longer, and creates dependency arrays that go stale and cause bugs: all for a benefit that usually does not exist."
+      }
+    },
+    {
+      "n": 6,
+      "id": "react-06",
+      "tag": "Rules of Hooks",
+      "question": "Why can't you call hooks conditionally? Explain how hooks are implemented.",
+      "intuition": {
+        "line": "Hooks have no names: React matches them purely by the order you call them.",
+        "say": "This rule looks arbitrary until you know the implementation, and then it becomes obvious. React does not know that a particular useState is your user state. There is no name, no key, nothing identifying it. What React has is a list attached to your component, and it walks that list in order: the first useState call gets the first slot, the second gets the second, and so on. Matching is purely positional. So if a hook is skipped by a condition, every hook after it shifts by one position, and your state hook now reads the slot that belonged to a different hook. You get someone else's value, or a crash, with an error message pointing nowhere useful. That is the whole reason for the rule. And it is worth knowing why React chose this design: named or keyed hooks would need a registry and would collide when custom hooks compose. Order-based matching makes composition trivial, and they paid for it with one rule that a linter enforces."
+      },
+      "headline": "Hooks are stored in a per-component linked list matched by call order: conditional calls shift the order and hand you someone else's state.",
+      "points": [
+        {
+          "point": "Hooks have no names or keys: React matches them purely by the order they are called in.",
+          "say": "The essential fact is that hooks have no identity. React does not know which hook is which: it just knows this is the first one, this is the second. State is matched by call index and nothing else."
+        },
+        {
+          "point": "Each fiber holds a linked list of hook records; each render walks it in order, position by position.",
+          "say": "Each component's fiber holds a linked list of hook records containing their state and update queues. On every render React walks that list in order, handing the first call the first record, the second call the second, and so on. Perfectly deterministic, as long as the call sequence is identical."
+        },
+        {
+          "point": "A conditional hook shifts every subsequent hook by one: your useState now reads a useEffect's slot.",
+          "say": "So if a hook is skipped, every hook after it shifts by one. Your state hook now reads the record that belonged to a different hook entirely. You get the wrong value, or a crash inside React's internals, and the error message tells you nothing about which condition caused it."
+        },
+        {
+          "point": "That is why the rules exist: top level only, and only in components or custom hooks.",
+          "say": "That is the entire reason for the rules: call hooks at the top level, never inside conditions, loops or nested functions, and only from components or custom hooks. It is not stylistic dogma, it is a direct consequence of positional matching."
+        },
+        {
+          "point": "The fix is always to move the condition inside the hook, not around it.",
+          "say": "The fix always has the same shape: move the condition inside the hook rather than around the call. Pass a null dependency, put an early return inside the effect body, or split into two components where one is rendered conditionally and its hooks are unconditional."
+        },
+        {
+          "point": "Why an array instead of names? It makes custom hooks composable without a naming registry or key collisions.",
+          "say": "And it is worth knowing why the React team chose this, because it shows the trade was deliberate. Named or keyed hooks would require a registry and would collide when custom hooks compose: you could not call the same custom hook twice. Order-based matching makes composition trivially correct. They traded one rule for unlimited composability, and I think that was right."
+        }
+      ],
+      "code": {
+        "lang": "tsx",
+        "content": "// ❌ order changes between renders -> state reads the wrong slot\nif (isLoggedIn) {\n  const [name, setName] = useState('');   // hook #1 only sometimes\n}\nconst [theme, setTheme] = useState('dark'); // #1 or #2 depending on the branch\n\n// ✅ condition goes INSIDE\nconst [name, setName] = useState('');\nconst [theme, setTheme] = useState('dark');\n\nuseEffect(() => {\n  if (!isLoggedIn) return;                 // condition inside the effect\n  const sub = subscribe(userId);\n  return () => sub.unsubscribe();\n}, [isLoggedIn, userId]);\n\n// ✅ or split: <Inner /> rendered conditionally, hooks unconditional inside",
+        "say": "Trace the broken version: when logged in, theme is hook number two. When logged out, theme is hook number one, and hook one holds the name state. So theme reads a string meant for a name field, and React may or may not error depending on the types. The splitting approach at the bottom is the cleanest answer for genuinely conditional logic: you conditionally render a component whose own hooks are all unconditional, which respects the rule and usually produces a better component boundary anyway."
+      },
+      "tradeoff": {
+        "point": "Trade-off: order-based hooks are a real footgun, but they buy composability. The lint rule makes it a non-issue in practice.",
+        "say": "The trade-off is that positional matching is genuinely a footgun for newcomers and produces confusing errors. What makes it acceptable is tooling: the rules-of-hooks and exhaustive-deps lint rules catch essentially every violation at write time. It is a case where a language-level constraint was replaced by a linter, which works well as long as nobody disables it, and disabling it is where the pain comes from."
+      }
+    },
+    {
+      "n": 7,
+      "id": "react-07",
+      "tag": "Custom hooks",
+      "question": "What makes a good custom hook? How do you decide what to extract?",
+      "intuition": {
+        "line": "Components share markup. Hooks share stateful logic. That one distinction answers most questions here.",
+        "say": "A custom hook is not a special construct: it is a plain function that happens to call other hooks, and the use prefix is a naming convention the linter keys on. So the interesting question is not how to write one, it is when. And the distinction that answers it: if what you want to reuse renders something, extract a component. If it is state, effects and derived values with no markup, that is a hook. The other thing worth knowing up front, because it surprises people, is that hooks do not share state between callers. Two components using the same custom hook each get completely independent state. A hook shares the logic, not the data. If you need shared data, you need context or a store, and reaching for a hook will silently give you two separate copies. Finally, the test for a good hook is whether it has a real name from the domain: useDebounce, useCart. If the best name you can find is useLogic, it is doing several unrelated things."
+      },
+      "headline": "A custom hook extracts stateful logic, not markup: the test is whether it has a clear name and a single responsibility.",
+      "points": [
+        {
+          "point": "A custom hook is just a function calling other hooks: the 'use' prefix is what the linter keys on.",
+          "say": "There is no special machinery: a custom hook is a plain function that calls other hooks. The use prefix is a convention that the lint rules rely on to know it must follow the rules of hooks. That is genuinely all there is to it, which is why they compose so freely."
+        },
+        {
+          "point": "Extract stateful logic, not JSX. If you want to share markup, that is a component.",
+          "say": "The distinction that matters: hooks share stateful logic, components share markup. If what you want to reuse renders something, extract a component. If it is state, effects and derived values with no markup, that is a hook. Getting that backwards produces hooks that return J S X, which works and is confusing."
+        },
+        {
+          "point": "Each call gets completely isolated state: two components using useToggle do not share anything.",
+          "say": "State is not shared between calls. Every component calling your hook gets its own independent state. That surprises people who expect a hook to behave like a store: if you need shared state you need context or an external store, and a hook alone will silently give you two separate copies that drift apart."
+        },
+        {
+          "point": "Good hooks have a real name from the domain: useDebounce, useIntersection, useLocalStorage, useCart.",
+          "say": "A good hook has a name describing a concept, not an implementation: useDebounce, useIntersectionObserver, useLocalStorage, useShoppingCart. If the best name you can come up with is useHelpers or useLogic, it is doing several unrelated things and should be split."
+        },
+        {
+          "point": "Return an object for three or more values, a tuple for two, so callers can rename them.",
+          "say": "On the return shape: a tuple works for one or two values because callers can name them freely, like useState. Beyond that, return an object so call sites are self-documenting and so adding a value later does not break every existing consumer's destructuring."
+        },
+        {
+          "point": "The strongest sign of a good hook: the component reads like a description of what it shows.",
+          "say": "The test I use is whether the component reads better afterwards. When the extraction is right, the component becomes a description of what it renders, and the messy details of subscriptions, timers and synchronization live behind a name that says what they accomplish rather than how."
+        }
+      ],
+      "code": {
+        "lang": "tsx",
+        "content": "function useDebouncedValue<T>(value: T, delay = 300): T {\n const [debounced, setDebounced] = useState(value);\n useEffect(() => {\n const t = setTimeout(() => setDebounced(value), delay);\n return () => clearTimeout(t); // cancels on every change, the whole trick\n }, [value, delay]);\n return debounced;\n}\n\nfunction useOnlineStatus() {\n return useSyncExternalStore(\n (cb) => {\n window.addEventListener('online', cb);\n window.addEventListener('offline', cb);\n return () => {\n window.removeEventListener('online', cb);\n window.removeEventListener('offline', cb);\n };\n },\n () => navigator.onLine, // client snapshot\n () => true, // server snapshot: required for SSR\n );\n}",
+        "say": "The first one is a complete debounce in six lines, and the whole mechanism is the cleanup clearing the timer: each new value cancels the pending update. The second is worth knowing because useSyncExternalStore is the correct way to subscribe to anything outside React: it prevents tearing during concurrent rendering, which a plain effect does not. And note the third argument, the server snapshot: omit it and your app crashes during server rendering, which is a very common mistake."
+      },
+      "tradeoff": {
+        "point": "Trade-off: premature extraction hides logic behind indirection. Extract on the second or third use, not the first.",
+        "say": "The trade-off is that extraction adds indirection. A hook used in exactly one place usually makes the code harder to follow, because now you jump between two files to understand one behaviour. I extract on the second or third real use, once the shape has stabilized: extracting speculatively on the first use tends to produce an abstraction that fits nothing well."
+      }
+    },
+    {
+      "n": 8,
+      "id": "react-08",
+      "tag": "Refs",
+      "question": "What are good use cases for refs, and when are you misusing them?",
+      "intuition": {
+        "line": "A ref is a box that survives renders and does not cause them: for things the UI does not display.",
+        "say": "State and refs both persist across renders, and the difference is one thing: changing state re-renders, changing a ref does not. That makes a ref the right tool for values the user never sees. A timer id you need in order to clear it later. A WebSocket instance you must not recreate. A previous value you compare against. And the D O M node itself, when you need to do something genuinely imperative like focusing an input or measuring its height: there is no declarative way to say focus this. So the rule that falls out is simple and worth stating as a rule: if it renders, it is state; if it does not, it can be a ref. And the misuse follows directly. People reach for a ref to avoid re-renders on a value they do display, and get a component that shows a number which never changes. No error, no warning, just a screen that quietly lies."
+      },
+      "headline": "A ref is mutable state that does not trigger re-renders: for DOM access and values the UI does not display.",
+      "points": [
+        {
+          "point": "useRef returns a stable object whose .current you can mutate without causing a render.",
+          "say": "useRef gives you a box that persists across renders. Mutating current does not trigger a re-render and does not participate in reconciliation. It is a deliberate escape hatch out of React's data flow, and that is exactly what it is for."
+        },
+        {
+          "point": "Use 1: imperative DOM access: focus, scroll, select, measure, play/pause media.",
+          "say": "The primary use is imperative D O M access for things with no declarative equivalent: focusing an input, scrolling an element into view, selecting text, measuring size, controlling video playback. Those are genuinely imperative commands, not state, and React does not try to model them declaratively."
+        },
+        {
+          "point": "Use 2: holding mutable values across renders: timer IDs, previous values, subscription handles, instances.",
+          "say": "The second use is holding values across renders that the interface does not display: an interval id you need to clear, a previous value for comparison, a WebSocket instance, or a third-party library object you must not recreate on every render."
+        },
+        {
+          "point": "Use 3: the latest-value ref for long-lived callbacks that must not re-subscribe.",
+          "say": "The third is the latest-value pattern we saw with stale closures: a ref updated on every render so that a long-lived subscription can read current values without tearing itself down and rebuilding on every change."
+        },
+        {
+          "point": "Misuse: storing something you render. If it appears in the UI, it must be state or the screen goes stale.",
+          "say": "The clear misuse is storing something you render. If a value appears on screen it must be state, because mutating a ref will not update anything. You get a component displaying a value that is silently out of date, with no error to point you at the cause, which makes it one of the more frustrating bugs to track down."
+        },
+        {
+          "point": "React 19 passes ref as a normal prop: forwardRef is no longer needed for function components.",
+          "say": "One modern update: in React nineteen, ref is passed as a regular prop to function components, so forwardRef is no longer required. And when you do expose an imperative handle with useImperativeHandle, expose the narrowest possible A P I: focus and clear, rather than handing out the raw D O M node for anyone to do anything with."
+        }
+      ],
+      "code": {
+        "lang": "tsx",
+        "content": "// ✅ DOM: no declarative equivalent for focus\nconst inputRef = useRef<HTMLInputElement>(null);\nuseEffect(() => { inputRef.current?.focus(); }, []);\n\n// ✅ mutable value the UI does not show\nconst timer = useRef<number | null>(null);\nconst start = () => { timer.current = window.setInterval(tick, 1000); };\nconst stop  = () => { if (timer.current) clearInterval(timer.current); };\n\n// ❌ this will NOT update the screen\nconst count = useRef(0);\nreturn <span>{count.current}</span>;   // mutating count.current renders nothing\n\n// React 19: ref is just a prop\nfunction Input({ref, ...props}: {ref?: Ref<HTMLInputElement>}) {\n  return <input ref={ref} {...props} />;\n}",
+        "say": "The third block is the misuse to recognize instantly. It looks entirely reasonable, it type-checks, it runs, and the number on screen simply never changes, because nothing told React to render again. That silent failure is exactly why the rule is worth stating as a rule: if it renders, it is state, no exceptions."
+      },
+      "tradeoff": {
+        "point": "Trade-off: refs bypass React's model. Every ref is a place where the UI and your data can silently diverge.",
+        "say": "The trade-off is that every ref is a deliberate hole in React's declarative model, and a place where the rendered output and your data can drift apart with no warning. That is acceptable and necessary for D O M imperatives and non-rendered values. When I see refs used to avoid re-renders on data that is actually displayed, that is usually a signal the component's state is modelled wrong rather than that a ref was needed."
+      }
+    },
+    {
+      "n": 9,
+      "id": "react-09",
+      "tag": "Context & prop drilling",
+      "question": "What is prop drilling and how do you avoid it? Is Context the right answer?",
+      "intuition": {
+        "line": "Context is dependency injection, not state management: every consumer re-renders on any change.",
+        "say": "Prop drilling is threading a prop through three components that do not use it, just to reach the fourth. Everyone's first instinct is Context, and Context is genuinely good at what it does: making a value available deep in the tree without passing it through every layer. But it has one property people discover too late: there is no selector. Every component consuming a context re-renders whenever the context value changes, even if it only reads one field of a large object. So a context holding frequently-changing state re-renders large parts of your tree constantly, and it is invisible in the code because the re-render is triggered by a provider you cannot see from the consumer. That is why the framing matters: Context is dependency injection, suited to ambient values that rarely change, theme, locale, the current user. For state that changes often you want a store with selectors. And the underused answer to prop drilling is not Context at all: it is composition."
+      },
+      "headline": "Context solves prop drilling, not state management: every consumer re-renders when the value changes.",
+      "points": [
+        {
+          "point": "Prop drilling is passing props through components that do not use them, only to forward them down.",
+          "say": "Prop drilling is threading a prop through several layers of components that do not care about it, purely to reach a deep descendant. It makes refactoring painful and it clutters intermediate components with concerns that are not theirs."
+        },
+        {
+          "point": "Fix 1: composition. Pass elements as children instead of data down through layers.",
+          "say": "The first fix, and the most underused, is composition. Instead of passing data down through three layers, render the element where the data already lives and pass it down as children. The intermediate components then know nothing about it. That solves a large share of prop drilling with no library, no provider, and no re-render cost."
+        },
+        {
+          "point": "Fix 2: Context, for genuinely global, rarely changing values: theme, locale, current user, feature flags.",
+          "say": "Context is the second tool, and it fits genuinely ambient values that many components need and that change rarely: theme, locale, the authenticated user, feature flags. That is precisely what it was designed for and it does it well."
+        },
+        {
+          "point": "The cost: every consumer re-renders on any value change, regardless of which part it reads.",
+          "say": "The critical cost is that every consumer re-renders whenever the context value changes, even if it only reads one field of a large object. There is no selector mechanism. So a context holding frequently-changing state re-renders large parts of the tree constantly, and it is hard to see because the cause is not in the component you are looking at."
+        },
+        {
+          "point": "The classic bug: an inline object as value re-renders every consumer on every parent render.",
+          "say": "The classic bug is passing an inline object as the provider's value. A new object every render means every consumer re-renders every time the provider's parent renders: even if none of the data actually changed. It has to be memoized, or split so the stable parts do not change identity."
+        },
+        {
+          "point": "Split contexts: state and dispatch separately, so components that only dispatch never re-render.",
+          "say": "The standard mitigation is splitting contexts: one for the value, one for the dispatch or actions. Components that only trigger changes subscribe to the stable dispatch context and never re-render when the data changes. For high-frequency state, an external store with selectors like Zustand is simply the better tool."
+        }
+      ],
+      "code": {
+        "lang": "tsx",
+        "content": "// ❌ new object every render -> every consumer re-renders\n<UserContext.Provider value={{user, setUser}}>\n\n// ✅ memoized value\nconst value = useMemo(() => ({user, setUser}), [user]);\n\n// ✅ better: split, so dispatch-only consumers never re-render\nconst StateCtx = createContext<State | null>(null);\nconst DispatchCtx = createContext<Dispatch | null>(null);\n\n// ✅ often no context at all, composition removes the drilling\n// instead of: <Layout user={user}><Page user={user} /></Layout>\n<Layout sidebar={<UserPanel user={user} />}>\n <Page />\n</Layout>",
+        "say": "The composition example at the bottom is the one I would emphasize, because most people jump straight to Context without considering it. Layout needs to render something in its sidebar slot: it does not need to know what, and it certainly does not need the user object. Passing the rendered element from where the data lives means the intermediate component never sees the prop, and there is no provider, no re-render cost, and no ceremony."
+      },
+      "tradeoff": {
+        "point": "Trade-off: Context is a dependency injection mechanism, not a store. For frequently-changing state, use a store with selectors.",
+        "say": "The framing I would leave them with is that Context is dependency injection, not state management. It is excellent at making a value available deep in the tree, and it has no mechanism for subscribing to part of a value. So for anything that changes often, form state, real-time data, a cart being actively edited, I reach for a store with selectors, and keep Context for ambient values that change rarely."
+      }
+    },
+    {
+      "n": 10,
+      "id": "react-10",
+      "tag": "Cleanup & lifecycle",
+      "question": "How do you clean up side effects when a component unmounts, and what goes wrong if you do not?",
+      "intuition": {
+        "line": "Whatever the effect acquired, the cleanup must release, and React runs it between re-runs too, not just on unmount.",
+        "say": "The cleanup function is what you return from an effect, and there are two things about it people get wrong. The first is what happens without it: listeners accumulate, intervals keep firing, sockets stay open. In a single-page app where components mount and unmount all day, that compounds until the tab is sluggish and nobody knows why. The second, and more subtle, is when it runs. Most people think of it as the unmount handler. It also runs before every re-execution of the effect. So when the user id changes, React tears down the old subscription before creating the new one, which is what prevents having two live subscriptions writing to the same state and interleaving unpredictably. Once you see cleanup as the symmetric counterpart of the effect body rather than as a lifecycle hook, writing it correctly becomes mechanical: for every thing acquired, exactly one release, with the same reference."
+      },
+      "headline": "Return a cleanup function from the effect: React calls it on unmount and before every re-run.",
+      "points": [
+        {
+          "point": "The function returned from useEffect is the cleanup. It runs on unmount and before each re-execution.",
+          "say": "The cleanup is simply the function you return from an effect. React runs it when the component unmounts, and also before re-running the effect when dependencies change. That second case is what keeps subscriptions correct as props change, and it is the part people forget exists."
+        },
+        {
+          "point": "Without it: listeners accumulate, intervals keep firing, and sockets stay open, a real memory leak.",
+          "say": "Without cleanup you leak. Event listeners accumulate every time the component mounts, intervals keep firing forever, WebSockets stay open, observers keep observing detached nodes. In an application where components mount and unmount constantly, that compounds until the tab crawls and the user reloads."
+        },
+        {
+          "point": "Async responses arriving after unmount are the subtler leak: abort the request, do not just ignore it.",
+          "say": "The subtler case is an in-flight request resolving after unmount. Setting state then is wasted work at best. And the correct fix is aborting with an AbortController rather than setting an isMounted flag, because aborting actually cancels the network request and frees the connection, whereas the flag just discards a result you already paid for."
+        },
+        {
+          "point": "Cleanup between re-runs prevents races: an old subscription must go before the new one is created.",
+          "say": "Cleaning up between runs is what prevents overlap. When the user id changes, the old subscription must be torn down before the new one starts, or you have two live subscriptions writing to the same state and the results interleave in an order that depends on network timing, which is the definition of an unreproducible bug."
+        },
+        {
+          "point": "StrictMode double-mounts in dev specifically to expose missing cleanup: do not disable it.",
+          "say": "React's StrictMode mounts, unmounts and remounts every component in development precisely to surface missing cleanup. If your component breaks or double-subscribes under that, it has a genuine bug that would also occur in production under different circumstances. Disabling StrictMode to make the symptom disappear is hiding a leak, not fixing one."
+        },
+        {
+          "point": "Cleanup must be symmetric: whatever the effect created, the cleanup destroys, nothing more, nothing less.",
+          "say": "The discipline is symmetry: whatever the effect acquired, the cleanup releases, the same subscription, the same timer, the same listener with the same function reference. And note that removeEventListener requires the identical reference, so passing an inline arrow to both add and remove creates two different functions and silently removes nothing."
+        }
+      ],
+      "code": {
+        "lang": "tsx",
+        "content": "useEffect(() => {\n  const ac = new AbortController();\n  const socket = new WebSocket(url);\n  const onMsg = (e: MessageEvent) => setData(JSON.parse(e.data));\n\n  socket.addEventListener('message', onMsg);\n  const timer = setInterval(() => socket.send('ping'), 30_000);\n  fetch('/api/init', {signal: ac.signal}).then(/* … */);\n\n  return () => {                       // symmetric teardown\n    socket.removeEventListener('message', onMsg);   // same reference\n    clearInterval(timer);\n    socket.close();\n    ac.abort();\n  };\n}, [url]);",
+        "say": "This is the complete shape: every acquisition in the effect body has exactly one matching release in the cleanup, in reverse order. And notice onMsg is a named const rather than an inline arrow: that is deliberate, because removeEventListener matches by reference. Passing an inline arrow to both calls creates two distinct functions, the removal matches nothing, and the listener stays registered forever with no error to tell you."
+      },
+      "tradeoff": {
+        "point": "Trade-off: manual cleanup is error-prone. Libraries like React Query own the lifecycle so you do not have to.",
+        "say": "The trade-off is that hand-managed lifecycles are easy to get subtly wrong, and the failures are invisible until they compound into a slow tab. That is a strong argument for libraries that own the lifecycle: React Query for server state, or a WebSocket library with a React binding. They handle cancellation, deduplication and cleanup correctly, and the best outcome is that you stop writing this code by hand at all."
+      }
+    }
+  ]
+}

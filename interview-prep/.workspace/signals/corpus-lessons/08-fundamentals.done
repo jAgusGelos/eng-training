@@ -1,0 +1,17 @@
+status: ok
+finished_at: 2026-07-31T01:52:33-03:00
+emitted_by: orquestador
+outputs:
+  - lessons/0801-complejidad-de-verdad.html
+  - lessons/0802-arboles-y-grafos.html
+  - lessons/0803-funcional-contra-imperativo.html
+  - lessons/0804-que-la-pagina-cargue-rapido.html
+  - lessons/0805-seguridad-web.html
+  - lessons/0806-la-infraestructura-entre-el-usuario-y-vos.html
+  - reference/fundamentals.html
+  - assets/fundamentals-lab.css
+  - assets/fundamentals-lab.js
+  - research/manifest-fundamentals.json
+  - research/resources-fundamentals.md
+  - learning-records/fundamentals-0001-medir-antes-de-repetir.md
+notes: SENAL EMITIDA POR EL ORQUESTADOR, no por la sesion. La sesion 08-fundamentals termino todo su trabajo a las 01:23 y murio sin ejecutar el done. Los 12 outputs se verificaron a mano, las 7 paginas renderizan, los quizzes tienen opciones parejas y no hay em-dashes. El manifest y el learning record estan completos.

@@ -1,0 +1,381 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0903 · SQS: la cola que hay que saber operar</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0903 · AWS</p>
+    <h1>SQS: la cola que hay que saber operar</h1>
+    <p class="standfirst">Poner una cola es fácil. Lo que se pregunta en una entrevista es lo que
+      pasa cuando algo sale mal: el mensaje que se procesa dos veces, el que rebota para siempre,
+      y el batch de diez que reprocesa nueve mensajes buenos por culpa de uno malo.</p>
+    <div class="meta-row">
+      <span>20 minutos</span>
+      <span>Sin corpus previo: tema nuevo</span>
+      <span>Requiere: <a href="0902-lambda-por-dentro.html">lección 0902</a></span>
+    </div>
+  </header>
+
+  <h2 id="gancho">El bug que aparece siempre a las tres semanas</h2>
+
+  <p>Una cola con visibility timeout en el default de treinta segundos. Un consumidor que
+    normalmente tarda diez, pero cuando la base está cargada se va a cuarenta. A los treinta
+    segundos el mensaje vuelve a hacerse visible, otro consumidor lo agarra, y el mismo pago se
+    procesa dos veces. El primero termina a los cuarenta, borra el mensaje, y en los logs no queda
+    ningún error.</p>
+
+  <p>Ese es el bug de SQS por excelencia: no falla nada, no hay excepción, y el efecto duplicado
+    aparece en los datos. Si arrancás la respuesta contando esto, ya demostraste que la operaste.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer. Uno: ¿para qué sirve una cola FIFO, y qué te sigue faltando
+      aunque la uses? Dos: tenés un batch de diez mensajes y falla el séptimo. ¿Qué pasa con los
+      otros nueve?</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>Las dos respuestas tienen la misma forma: lo que la plataforma te garantiza es menos de lo
+        que el nombre sugiere, y la diferencia la tenés que cubrir vos con código.</p>
+    </div>
+  </div>
+
+  <h2 id="visibility">Visibility timeout, que es el corazón</h2>
+
+  <p>Cuando un consumidor recibe un mensaje, SQS no lo borra: lo esconde durante el visibility
+    timeout. Si el consumidor lo procesa y llama a <code>DeleteMessage</code>, desaparece. Si no
+    llama, el mensaje reaparece y otro consumidor lo toma. Ese diseño es lo que hace que SQS no
+    pierda mensajes cuando un worker se muere a mitad de camino, y también lo que produce
+    duplicados.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Parámetro</th><th>Valor</th><th>Qué mirar</th></tr></thead>
+      <tbody>
+        <tr><td>Visibility timeout</td><td>30 s por defecto, de 0 a <strong>12 horas</strong></td>
+          <td>Tiene que ser mayor al peor caso de procesamiento, no al promedio</td></tr>
+        <tr><td>Retención</td><td>4 días por defecto, de 1 minuto a <strong>14 días</strong></td>
+          <td>Es el techo de cuánto podés estar caído sin perder trabajo</td></tr>
+        <tr><td>Tamaño de mensaje</td><td>1 byte a <strong>1 MiB</strong></td>
+          <td>Cambió: casi toda la web todavía dice 256 KB. Más que eso, S3 con la extended
+            client library, hasta 2 GB</td></tr>
+        <tr><td>Batch</td><td>Hasta <strong>10 mensajes</strong> por request</td>
+          <td>Vale para enviar, recibir y borrar. Es la palanca de costo más directa</td></tr>
+        <tr><td>Delay</td><td>0 s por defecto, hasta <strong>15 minutos</strong></td>
+          <td>Sirve para un retry con espera sin escribir un scheduler</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>La regla práctica para el timeout: tomá el peor tiempo de procesamiento que viste, no el
+    promedio, y dejá margen. Cuando el consumidor es una Lambda por event source mapping, AWS
+    recomienda que el visibility timeout de la cola sea bastante mayor al timeout de la función,
+    porque además del tiempo de ejecución hay tiempo de espera del batch. Y si el proceso puede
+    estirarse de forma impredecible, la salida limpia es
+    <code>ChangeMessageVisibility</code>: extendés el plazo mientras seguís trabajando, como un
+    heartbeat.</p>
+
+  <h2 id="idempotencia">At-least-once no es negociable</h2>
+
+  <p>SQS estándar entrega <strong>al menos una vez</strong>. No es un caso raro ni un bug: es la
+    garantía, y aparece cuando una red se corta entre el procesamiento y el
+    <code>DeleteMessage</code>, cuando el visibility timeout expira antes de tiempo, o simplemente
+    porque el sistema es distribuido. La única defensa real es que el consumidor sea idempotente.</p>
+
+  <pre><code><span class="c">// el patrón, con un condicional atómico como guardia</span>
+<span class="c">// DynamoDB</span>
+await ddb.put({
+  TableName: 'procesados',
+  Item: { pk: evento.idempotencyKey, estado: 'PROCESADO', ttl: ... },
+  ConditionExpression: 'attribute_not_exists(pk)'   <span class="c">// ← el que llega segundo falla acá</span>
+});
+
+<span class="c">// Postgres: la misma idea con una unique constraint</span>
+INSERT INTO procesados (idempotency_key) VALUES ($1)
+ON CONFLICT (idempotency_key) DO NOTHING RETURNING 1;
+<span class="c">// si no devuelve fila, ya estaba: cortás sin repetir el efecto</span></code></pre>
+
+  <p>Tres detalles que separan una respuesta buena de una completa. La clave sale del
+    <strong>negocio</strong>, como el id de la orden, no del <code>messageId</code> de SQS, porque
+    un reintento del productor genera un messageId nuevo para el mismo hecho. La guardia va
+    <strong>antes</strong> del efecto de lado, no después. Y ante un duplicado, con SQS lo correcto
+    es devolver éxito y borrar el mensaje, porque si devolvés error el mensaje rebota y te armás un
+    poison loop con algo que ya estaba bien hecho.</p>
+
+  <h2 id="fifo">Standard contra FIFO</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th></th><th>Standard</th><th>FIFO</th></tr></thead>
+      <tbody>
+        <tr><td>Orden</td><td>Best effort, sin garantía</td>
+          <td>Estricto <strong>dentro de cada <code>MessageGroupId</code></strong></td></tr>
+        <tr><td>Duplicados</td><td>Posibles siempre</td>
+          <td>Deduplica por <code>MessageDeduplicationId</code>, con ventana de
+            <strong>5 minutos</strong></td></tr>
+        <tr><td>Throughput</td><td>Prácticamente sin techo</td>
+          <td>Acotado por API. Sube con batching y con high throughput mode</td></tr>
+        <tr><td>Paralelismo</td><td>Todos los consumidores en paralelo</td>
+          <td>Un mensaje en vuelo por grupo bloquea al resto de ese grupo</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout key">
+    <span class="label">Los dos matices de FIFO que hay que decir</span>
+    <p>Primero: el "exactly-once" de FIFO <strong>caduca a los cinco minutos</strong>. Esa es la
+      ventana de deduplicación, así que un duplicado que llega a los seis minutos entra como
+      mensaje nuevo. FIFO controla los duplicados que introduce la cola, y no te exime de ser
+      idempotente en la aplicación.</p>
+    <p>Segundo: el orden se paga con paralelismo. Mientras un mensaje de un grupo está en vuelo, el
+      siguiente de ese grupo no se entrega. Si usás un solo <code>MessageGroupId</code> para toda
+      la cola, convertiste tu sistema en un consumidor de a uno. El diseño correcto es que el grupo
+      sea la unidad donde el orden importa de verdad, típicamente el id de la entidad: por cuenta,
+      por usuario, por agregado. Así tenés orden por entidad y paralelismo entre entidades.</p>
+  </div>
+
+  <p>Un agregado reciente: <code>MessageGroupId</code> también sirve en colas standard, donde
+    habilita <strong>fair queues</strong> y evita que un tenant ruidoso monopolice el consumo. Ya
+    no es un campo exclusivo de FIFO.</p>
+
+  <h2 id="dlq">DLQ, redrive y el batch parcial</h2>
+
+  <p>La redrive policy de la cola tiene un <code>maxReceiveCount</code>. Cada vez que un mensaje se
+    entrega, ese contador sube; cuando lo supera, SQS lo manda al DLQ en vez de volver a hacerlo
+    visible. Sin eso, un mensaje que siempre falla rebota hasta que vence la retención, quemando
+    invocaciones y llenando los logs del mismo error.</p>
+
+  <p>Dos cosas que se preguntan seguido sobre esto. El DLQ tiene que tener una retención
+    <strong>más larga</strong> que la cola de origen, porque el reloj del mensaje no se reinicia al
+    moverlo: si el DLQ retiene lo mismo que la fuente, los mensajes que caen ahí ya vienen con la
+    mitad del tiempo consumido. Y un DLQ sin alarma no sirve de nada: la métrica que se vigila es
+    la cantidad de mensajes visibles en el DLQ, con un umbral en cualquier valor mayor a cero.</p>
+
+  <h3>El batch de diez y el mensaje malo</h3>
+
+  <pre><code><span class="c">// por defecto: si el handler tira error, TODO el batch vuelve a la cola</span>
+<span class="c">// nueve mensajes que ya se procesaron bien se reprocesan igual</span>
+
+exports.handler = async (evento) =&gt; {
+  const fallados = [];
+  for (const record of evento.Records) {
+    try { await procesar(record); }
+    catch (e) { fallados.push({ itemIdentifier: record.messageId }); }
+  }
+  <span class="c">// solo estos vuelven a la cola. Requiere ReportBatchItemFailures activado</span>
+  return { batchItemFailures: fallados };
+};</code></pre>
+
+  <p>Sin <code>ReportBatchItemFailures</code>, un solo mensaje malo en un batch de diez hace que los
+    otros nueve se entreguen de nuevo. Con consumidores idempotentes eso "solo" es trabajo
+    desperdiciado; sin idempotencia, son nueve efectos duplicados. Y hay un segundo efecto feo: el
+    contador de recepciones sube para los diez, así que mensajes sanos se van acercando al DLQ por
+    culpa de un vecino.</p>
+
+  <h2 id="backpressure">La cola como amortiguador</h2>
+
+  <p>El uso de SQS que más rinde explicar en un diseño no es el desacople, es el
+    <strong>backpressure</strong>. Si el productor es elástico y el consumidor pega contra una base
+    que aguanta cien escrituras por segundo, la cola absorbe el pico y el consumidor toma a su
+    ritmo. Ese ritmo lo fijás con dos perillas: el tamaño del batch y la concurrencia del
+    consumidor, que en Lambda es la <code>reserved concurrency</code> de la
+    <a href="0902-lambda-por-dentro.html">lección 0902</a>.</p>
+
+  <p>Sin la cola en el medio, un pico de tráfico se traduce en un pico de conexiones contra la
+    base, que es exactamente el problema de fan-out sin límite de la
+    <a href="0104-promesas-concurrencia.html">lección 0104</a>, movido de un proceso a una
+    arquitectura. La métrica para saber si el consumidor va perdiendo es la antigüedad del mensaje
+    más viejo de la cola, <code>ApproximateAgeOfOldestMessage</code>: si sube de forma sostenida,
+    el consumidor no da abasto, aunque no falle nada.</p>
+
+  <h2 id="quiz">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Tu consumidor tarda a veces 40 segundos y el visibility timeout está en el default
+      de 30. ¿Qué observás en producción?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="A los 30 segundos el mensaje se hace visible otra vez y otro consumidor lo toma, así que el efecto ocurre dos veces sin que aparezca ningún error.">
+        Mensajes procesados dos veces, sin ningún error</button>
+      <button class="opt"
+        data-explain="El mensaje no se descarta: reaparece en la cola, que es justamente el mecanismo que protege ante un worker caído.">
+        El mensaje se descarta pasados los treinta</button>
+      <button class="opt"
+        data-explain="SQS no interrumpe a tu consumidor: no tiene forma de hacerlo, solo hace visible el mensaje otra vez.">
+        El consumidor recibe una señal de cancelación</button>
+      <button class="opt"
+        data-explain="Al DLQ va recién cuando se supera el maxReceiveCount de la redrive policy, no en la primera reaparición.">
+        Los mensajes van directo al DLQ configurado</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Por eso la clave de idempotencia sale del negocio (el id de la orden), y no del messageId, que cambia en cada reenvío del productor.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Pasaste la cola a FIFO para evitar duplicados. ¿Qué te sigue faltando?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="La ventana de deduplicación de FIFO dura cinco minutos: un duplicado posterior entra como mensaje nuevo, así que la idempotencia sigue siendo tuya.">
+        Idempotencia: la dedup dura solo cinco minutos</button>
+      <button class="opt"
+        data-explain="FIFO no pierde el orden dentro del grupo; lo que sí cuesta es el paralelismo entre mensajes del mismo grupo.">
+        Orden: FIFO no ordena entre grupos distintos</button>
+      <button class="opt"
+        data-explain="El DLQ funciona igual en FIFO y en standard, y sigue haciendo falta en las dos.">
+        DLQ: las colas FIFO no admiten redrive</button>
+      <button class="opt"
+        data-explain="La retención es igual para los dos tipos de cola: cuatro días por defecto y catorce como máximo.">
+        Retención: las colas FIFO retienen bastante menos</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Un batch de diez mensajes llega a tu Lambda y falla solo el séptimo, sin
+      <code>ReportBatchItemFailures</code>. ¿Qué pasa con los otros nueve?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Sin el reporte de fallos parciales el batch entero vuelve a la cola, así que los nueve buenos se entregan de nuevo y su contador de recepciones sube igual.">
+        Vuelven todos a la cola y se reprocesan</button>
+      <button class="opt"
+        data-explain="Lambda no puede borrar selectivamente los que salieron bien: sin el reporte, el resultado del batch es uno solo.">
+        Se borran los nueve y vuelve solo uno</button>
+      <button class="opt"
+        data-explain="Nada va al DLQ en la primera falla: eso ocurre cuando el contador supera el maxReceiveCount.">
+        Se van los diez derecho al DLQ configurado</button>
+      <button class="opt"
+        data-explain="El orden de procesamiento dentro del batch no cambia el resultado: sin el reporte vuelve el batch completo.">
+        Depende del orden en que se hayan procesado</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <h3>"Contame cómo usarías SQS. ¿Cómo evitás procesar dos veces?"</h3>
+
+  <ol class="beat-index">
+    <li>Cómo funciona el consumo</li>
+    <li>El bug clásico del visibility timeout</li>
+    <li>At-least-once y la guardia</li>
+    <li>Standard o FIFO</li>
+    <li>Qué pasa con lo que falla</li>
+    <li>Para qué la pongo, además del desacople</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Cómo funciona el consumo.</b> Cuando recibís un mensaje, SQS no lo borra: lo esconde
+      durante el visibility timeout y espera que llames a <code>DeleteMessage</code>. Si no llamás,
+      reaparece y otro consumidor lo toma. Ese diseño es lo que hace que no se pierda trabajo si un
+      worker se muere a la mitad, y es también el origen de casi todos los problemas que aparecen
+      después.</p>
+
+    <p><b>El bug clásico del visibility timeout.</b> El default son treinta segundos. Si tu
+      consumidor a veces tarda cuarenta, el mensaje se hace visible antes de que termines, otro lo
+      agarra, y el mismo trabajo se ejecuta dos veces sin que aparezca un solo error en los logs.
+      Por eso el timeout se calcula contra el peor caso y no contra el promedio, y si el proceso es
+      impredecible se extiende en caliente con <code>ChangeMessageVisibility</code>, como un
+      heartbeat.</p>
+
+    <p><b>At-least-once y la guardia.</b> La entrega es al menos una vez y eso no se configura, así
+      que la única defensa es que el consumidor sea idempotente. Extraigo una clave del negocio,
+      como el id de la orden, y hago una escritura condicional atómica: en DynamoDB un
+      <code>PutItem</code> con <code>attribute_not_exists</code>, en Postgres una unique constraint
+      con <code>ON CONFLICT DO NOTHING</code>. La guardia va antes del efecto de lado. Y algo que
+      se pasa por alto: si detecto un duplicado devuelvo éxito y borro el mensaje, porque devolver
+      error hace que rebote y se convierta en un poison message por algo que ya estaba bien.</p>
+
+    <p><b>Standard o FIFO.</b> Standard por defecto, porque escala sin techo práctico. FIFO cuando
+      el orden importa de verdad, y ahí el punto fino es el <code>MessageGroupId</code>: el orden
+      se garantiza dentro del grupo, y mientras hay un mensaje de un grupo en vuelo el resto de ese
+      grupo espera. Si ponés un solo grupo para toda la cola te quedaste sin paralelismo, así que
+      el grupo tiene que ser la entidad donde el orden importa, típicamente el id de la cuenta o
+      del usuario. Y aclaro siempre lo mismo: el exactly-once de FIFO tiene una ventana de
+      deduplicación de cinco minutos, o sea que no reemplaza la idempotencia.</p>
+
+    <p><b>Qué pasa con lo que falla.</b> Redrive policy con un <code>maxReceiveCount</code> y un
+      DLQ, con retención más larga que la cola de origen porque el reloj del mensaje no se
+      reinicia al moverlo, y una alarma sobre la cantidad de mensajes en el DLQ. Del lado del
+      consumidor, si proceso batches activo el reporte de fallos parciales y devuelvo solo los
+      identificadores que fallaron; sin eso, un mensaje malo en un batch de diez hace que los otros
+      nueve se reprocesen y acerquen su propio contador al DLQ.</p>
+
+    <p><b>Para qué la pongo, además del desacople.</b> El motivo que más peso tiene en un diseño es
+      el backpressure. Si el productor es elástico y el consumidor pega contra una base con
+      capacidad fija, la cola absorbe el pico y el consumidor toma al ritmo que aguanta, ritmo que
+      fijo con el tamaño del batch y la concurrencia del consumidor. Para saber si está perdiendo
+      terreno miro la antigüedad del mensaje más viejo: si sube de forma sostenida, no da abasto,
+      aunque no esté fallando nada.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"Uso FIFO y me olvido de los duplicados"</td>
+          <td>La dedup dura cinco minutos. La idempotencia sigue siendo responsabilidad de la
+            aplicación.</td>
+        </tr>
+        <tr>
+          <td>"El visibility timeout lo dejo en el default"</td>
+          <td>Se calcula contra el peor tiempo de procesamiento. El default de 30 s duplica trabajo
+            en cuanto una request se estira.</td>
+        </tr>
+        <tr>
+          <td>"El mensaje máximo es de 256 KB"</td>
+          <td>Es <strong>1 MiB</strong>. Arriba de eso, S3 con la extended client library.</td>
+        </tr>
+        <tr>
+          <td>"Uso el <code>messageId</code> como clave de idempotencia"</td>
+          <td>Cambia en cada reenvío del productor. La clave sale del negocio: id de orden, de
+            pago, de request.</td>
+        </tr>
+        <tr>
+          <td>"Si es duplicado devuelvo error"</td>
+          <td>Devolvé éxito y borralo. Un error lo hace rebotar y termina en el DLQ algo que ya
+            estaba procesado.</td>
+        </tr>
+        <tr>
+          <td>"Le puse DLQ, ya está cubierto"</td>
+          <td>Con retención mayor a la de origen y una alarma encima. Un DLQ que nadie mira es un
+            silencio, no una red.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-visibility-timeout.html">AWS
+      · Amazon SQS visibility timeout</a>. La elijo porque el visibility timeout es el mecanismo del
+      que salen el duplicado, el poison message y el DLQ, y es la página que lo explica junto con
+      <code>ChangeMessageVisibility</code>, que casi ningún resumen menciona.</p>
+    <p>Para los números exactos,
+      <a href="https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/quotas-messages.html">Amazon
+      SQS message quotas</a>, que es donde se ve que el máximo hoy es 1 MiB. Para el consumo desde
+      Lambda y el reporte de fallos parciales,
+      <a href="https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html">Using Lambda with Amazon
+      SQS</a>.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Soy tu profesor en esta sesión.</strong> Pedime que te tome esta en inglés con un
+      caso encima, tipo "procesás pagos y el proveedor reenvía webhooks", que es donde la
+      idempotencia se vuelve concreta. O seguimos por lo que quedó afuera: long polling contra
+      short polling, cómo se hace un replay desde el DLQ, o el provisioned mode del event source
+      mapping.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0902-lambda-por-dentro.html">&larr; Lección 0902: Lambda por dentro</a>
+    <a class="primary" href="0904-eventbridge-enrutar.html">Siguiente: EventBridge &rarr;</a>
+    <a href="../reference/aws.html">Referencia: AWS</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>

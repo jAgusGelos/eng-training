@@ -1,0 +1,397 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0603 · useEffect: cuándo sí y cuándo no</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/react-lab.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0603 · React</p>
+    <h1><code>useEffect</code>: cuándo sí y cuándo no</h1>
+    <p class="standfirst">El hook más usado de React y el peor entendido, porque casi todos lo
+      aprendimos como "corré esto después del render". Con ese encuadre, tres de cada cuatro
+      effects que escribís sobran.</p>
+    <div class="meta-row">
+      <span>18 minutos</span>
+      <span>Corpus: <code>react-03</code>, <code>react-10</code></span>
+      <span>Medido con React 19.2.8</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">El encuadre que arruina todo</h2>
+
+  <p>Si venís de clases, <code>useEffect</code> parece el reemplazo de
+    <code>componentDidMount</code> más <code>componentDidUpdate</code>. O sea: un callback de ciclo
+    de vida. Ese encuadre es cómodo, es el que casi todos tenemos, y es de donde salen los dos
+    antipatrones grandes.</p>
+
+  <p>El encuadre que empuja la doc actual es otro: un effect existe para
+    <strong>sincronizar tu componente con un sistema que vive fuera de React</strong>. Una
+    suscripción, un timer, una API del browser, un widget de terceros. Si no hay nada afuera de
+    React involucrado en lo que estás por hacer, el effect casi seguro sobra y hay un lugar más
+    simple para esa lógica.</p>
+
+  <p>Y hay una consecuencia del cambio de encuadre que conviene decir en voz alta: la doc pide
+    pensar cada effect como un ciclo de <em>empezar y parar una sincronización</em>, no como
+    montar y desmontar. Literal: <em>"An Effect can only do two things: to start synchronizing
+    something, and later to stop synchronizing it"</em>.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer. Decí en voz alta: ¿cuándo <em>sí</em> corresponde un effect?
+      Y la segunda: ¿cuándo corre la función de cleanup que devolvés?</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>Sobre la primera: si dijiste "cuando querés que algo pase después del render", ese es el
+        encuadre viejo y es el que produce los antipatrones. La respuesta buena nombra un
+        <strong>sistema externo</strong>.</p>
+      <p>Sobre la segunda, la que se falla más: el cleanup corre al desmontar
+        <strong>y también antes de cada re-ejecución del effect</strong>. Esa segunda parte es la
+        que mantiene correctas las suscripciones cuando cambian las props, y la que se
+        olvida al contestar si no te la repreguntan.</p>
+    </div>
+  </div>
+
+  <h2 id="antipatrones">Los cuatro casos donde sobra</h2>
+
+  <h3>1. Estado derivado</h3>
+
+  <p>El más común de lejos. Si un valor se puede calcular de props y state que ya tenés,
+    calculalo durante el render:</p>
+
+  <pre><code><span class="c">// sobra: un render extra y dos fuentes de verdad</span>
+const [full, setFull] = useState('');
+useEffect(() =&gt; { setFull(`${first} ${last}`); }, [first, last]);
+
+<span class="c">// alcanza</span>
+const full = `${first} ${last}`;</code></pre>
+
+  <p>Lo medí y el costo es concreto: la versión con effect necesita
+    <strong>2 renders</strong> para pintar el valor, contra <strong>1</strong> de la versión
+    calculada. Y en ese primer render lo que se pinta es <code>""</code>, o sea el string vacío.
+    De ahí salen los parpadeos que nadie puede reproducir: existen durante un frame.</p>
+
+  <p>La doc lo explica desde el mecanismo: React llama a tus componentes, hace commit al DOM, y
+    <em>después</em> corre los effects. Si el effect setea estado, arranca todo el proceso otra
+    vez desde cero.</p>
+
+  <h3>2. Reaccionar a un evento del usuario</h3>
+
+  <p>Si algo tiene que pasar porque el usuario hizo click, va en el handler del click. Prender un
+    flag en el state para que un effect lo note parte una intención en dos lugares, y para cuando
+    el effect corre ya perdiste la información de <em>qué</em> hizo el usuario: solo ves que el
+    estado cambió.</p>
+
+  <h3>3. Estado de servidor a mano</h3>
+
+  <p>Se puede escribir el fetch en un effect, y casi siempre va a salir incompleto. Necesitás
+    cancelación, deduplicación, caché, reintentos y revalidación al volver al foco o al
+    reconectar. React Query, SWR o el data loader de tu framework ya lo tienen resuelto y
+    testeado.</p>
+
+  <h3>4. Resetear estado cuando cambia una prop</h3>
+
+  <p>El que menos se menciona de los cuatro. Si querés que el estado interno de un componente
+    vuelva a cero cuando cambia una prop, no lo hagas con un effect: pasale una
+    <code>key</code> distinta y React lo remonta. Lo medimos en la
+    <a href="0601-fiber-reconciliacion.html">lección 0601</a>: sin key, el borrador del usuario 1
+    aparece en el formulario del usuario 2.</p>
+
+  <div class="rlab full" data-rtree="necesito-effect"></div>
+
+  <h2 id="deps">El array de dependencias no es una lista de triggers</h2>
+
+  <p>Este es el malentendido que produce los bugs más difíciles. Mucha gente lee el array de
+    dependencias como "corré cuando cambien estas cosas", y entonces saca una dependencia para
+    controlar cuándo se ejecuta.</p>
+
+  <p>Es una <strong>declaración</strong> de todos los valores reactivos que el effect lee. La doc
+    es tajante: <em>"You can't 'choose' your dependencies. Your dependencies must include every
+    reactive value you read in the Effect. The linter enforces this."</em></p>
+
+  <p>Sacar una dependencia para que el effect corra menos veces no es un truco: es meter un stale
+    closure a mano, que es lo que vimos en la
+    <a href="0602-setstate-batching-closures.html">lección 0602</a>. Si querés que corra menos
+    veces, la salida es hacer que el effect <strong>lea menos cosas</strong>, no mentir sobre lo
+    que lee.</p>
+
+  <aside class="side">El linter de <code>exhaustive-deps</code> tiene razón prácticamente siempre.
+    Las veces que parece equivocarse suelen ser casos donde la dependencia real es una función que
+    se recrea en cada render, y la solución es mover esa función adentro del effect.</aside>
+
+  <h2 id="cleanup">El cleanup, y cuándo corre de verdad</h2>
+
+  <p>El cleanup es la función que devolvés del effect. React la corre al desmontar,
+    <strong>y también antes de cada re-ejecución</strong>. Lo medí cambiando una dependencia dos
+    veces:</p>
+
+  <pre><code>setup 1 → cleanup 1 → setup 2 → cleanup 2 → setup 3 → cleanup 3</code></pre>
+
+  <p>Nunca hay dos setups seguidos sin un cleanup en el medio. Eso es lo que impide que se
+    superpongan dos suscripciones vivas escribiendo sobre el mismo estado, que es la definición de
+    un bug que depende del timing de la red y por lo tanto no se reproduce.</p>
+
+  <p>La disciplina es la simetría: todo lo que el effect adquirió, el cleanup lo suelta. Mismo
+    listener, mismo timer, misma suscripción:</p>
+
+  <pre><code>useEffect(() =&gt; {
+  const ac = new AbortController();
+  const socket = new WebSocket(url);
+  const onMsg = (e) =&gt; setData(JSON.parse(e.data));   <span class="c">// const, no inline</span>
+
+  socket.addEventListener('message', onMsg);
+  const timer = setInterval(() =&gt; socket.send('ping'), 30000);
+  fetch('/api/init', { signal: ac.signal });
+
+  return () =&gt; {
+    socket.removeEventListener('message', onMsg);     <span class="c">// misma referencia</span>
+    clearInterval(timer);
+    socket.close();
+    ac.abort();
+  };
+}, [url]);</code></pre>
+
+  <div class="callout trap">
+    <span class="label">El detalle de <code>removeEventListener</code></span>
+    <p><code>removeEventListener</code> matchea <strong>por referencia de función</strong>. Si le
+      pasás una arrow inline a <code>add</code> y otra a <code>remove</code>, son dos funciones
+      distintas: no removés nada y no hay error.</p>
+    <p>Lo comprobé fuera de React, para aislarlo: con arrows inline en las dos llamadas, el
+      handler <strong>corrió igual</strong> después de removerlo. Con la misma referencia guardada
+      en una <code>const</code>, no corrió.</p>
+  </div>
+
+  <p>Y el caso más sutil: una request que llega después de que el componente se desmontó. La
+    salida correcta es <code>AbortController</code>, no un flag <code>isMounted</code>. Abortar
+    cancela la request de verdad y libera la conexión; el flag solo descarta un resultado que ya
+    pagaste. Además, ese mismo <code>abort</code> te cubre la carrera de respuestas fuera de
+    orden: cuando cambia el <code>id</code>, el cleanup cancela la request vieja antes de que
+    arranque la nueva, así que la respuesta lenta del usuario anterior no puede pisar a la rápida
+    del actual.</p>
+
+  <h2 id="strict">StrictMode no es un capricho</h2>
+
+  <p>En desarrollo, StrictMode monta, desmonta y vuelve a montar cada componente, así que tu
+    effect corre dos veces. Lo medí:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Al montar</th><th>Sin StrictMode</th><th>Con StrictMode</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Veces que corrió el effect</td><td>1</td><td><strong>2</strong></td></tr>
+        <tr><td>Veces que corrió el cleanup</td><td>0</td><td><strong>1</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>El patrón es setup, cleanup, setup. Que es lo que hace falta para detectar un
+    effect que se olvidó de limpiar. Y esto es lo que más me sorprendió al medirlo:</p>
+
+  <div class="callout note">
+    <span class="label">El experimento que me cambió cómo lo explico</span>
+    <p>Armé un bus de eventos y conté los listeners vivos con un effect sin cleanup, bajo
+      StrictMode:</p>
+    <pre><code>sin cleanup:  2 listeners vivos  →  <span class="c">2 quedan vivos DESPUÉS de desmontar</span>
+con cleanup:  1 listener vivo   →  <span class="c">0 quedan después de desmontar</span></code></pre>
+    <p>Yo esperaba ver la duplicación durante el montaje, que es el síntoma del que todo el mundo
+      habla. Lo que no esperaba era que los dos listeners <strong>sobrevivieran al
+      desmontaje</strong>. Ahí se ve que no es una molestia de desarrollo: es una fuga real, y en
+      una SPA donde los componentes montan y desmontan todo el día, eso se acumula hasta que la
+      pestaña se arrastra y nadie sabe por qué.</p>
+    <p>Desactivar StrictMode para que el síntoma desaparezca esconde la evidencia. El bug estaba
+      igual en producción, solo que sin nadie que te lo señalara.</p>
+  </div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz
+    data-note="Medido: la versión con effect necesita 2 renders para pintar el valor y en el primero pinta el string vacío. La calculada, 1.">
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Necesitás el nombre completo a partir de <code>first</code> y <code>last</code>,
+      que son props. ¿Dónde va?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Si sale de props y state que ya tenés, es una cuenta del render: sin state extra y sin effect.">
+        Calcularlo durante el render, sin state ni effect</button>
+      <button class="opt"
+        data-explain="Eso cuesta un render extra y te deja dos fuentes de verdad que pueden discrepar.">
+        Guardarlo en state y sincronizarlo con un effect</button>
+      <button class="opt"
+        data-explain="Un ref leído durante el render rompe la pureza y no avisa a React del cambio.">
+        Guardarlo en un ref y leerlo al renderizar</button>
+      <button class="opt"
+        data-explain="No lo dispara ningún evento del usuario: es una derivación de las props.">
+        Calcularlo en un handler y guardarlo en state</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">¿Cuándo corre la función de cleanup que devolvés de un effect?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Medido: setup 1, cleanup 1, setup 2, cleanup 2, setup 3. Nunca hay dos setups seguidos.">
+        Al desmontar y antes de cada re-ejecución</button>
+      <button class="opt"
+        data-explain="También corre entre re-ejecuciones, y esa es la parte que mantiene correctas las suscripciones.">
+        Solamente al desmontar el componente del árbol</button>
+      <button class="opt"
+        data-explain="Corre antes de re-ejecutar el effect, no después de cada render del componente.">
+        Después de cada render del componente entero</button>
+      <button class="opt"
+        data-explain="Alcanza con que cambie una sola dependencia para que corra el cleanup.">
+        Nada más cuando cambian todas las dependencias</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Con StrictMode tu componente se suscribe dos veces al montar.
+      ¿Qué te está diciendo?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Medido: sin cleanup quedan 2 listeners vivos, y siguen vivos después de desmontar. Es una fuga real.">
+        Falta el cleanup y estás filtrando recursos</button>
+      <button class="opt"
+        data-explain="Es deliberado y está documentado: corre setup, cleanup, setup para exponer fugas.">
+        React tiene un bug con las suscripciones</button>
+      <button class="opt"
+        data-explain="Apagarlo esconde la evidencia: el bug queda igual en producción, sin nadie que lo señale.">
+        Conviene desactivar StrictMode en el entorno local</button>
+      <button class="opt"
+        data-explain="Las dependencias controlan cuándo se re-ejecuta, no la doble invocación del montaje.">
+        El effect necesita una dependencia más declarada</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Para qué existe un effect</li>
+    <li>Los cuatro casos donde sobra</li>
+    <li>El array de dependencias</li>
+    <li>El cleanup</li>
+    <li>Qué pasa si no limpiás</li>
+    <li>Lo que ya no escribo a mano</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Para qué existe un effect.</b> El modelo correcto es sincronización con un sistema
+      externo: una suscripción, un timer, una API del browser, analytics, un widget de terceros,
+      un WebSocket. La doc pide pensarlo como empezar y parar una sincronización, no como montar
+      y desmontar, y ese cambio de encuadre es el que hace desaparecer la mayoría de los effects
+      de una codebase. Si no hay nada afuera de React involucrado en lo que estás haciendo, el
+      effect casi seguro está de más.</p>
+
+    <p><b>Los cuatro casos donde sobra.</b> El primero y más común es transformar datos para
+      renderizar: si un valor se puede calcular de props y state que ya tenés, se calcula durante
+      el render. Lo medí y cuesta un render extra, dos contra uno, y en ese primer render se pinta
+      el valor vacío, que es de donde salen los parpadeos que nadie puede reproducir. El segundo
+      es reaccionar a un evento del usuario: si pasa porque hizo click, va en el handler, porque
+      ahí sabés qué hizo y en el effect eso ya se perdió. El tercero es el estado de servidor,
+      donde escribir el fetch a mano te deja sin cancelación, sin dedupe, sin caché y sin
+      reintentos. Y el cuarto, que se menciona menos, es resetear estado cuando cambia una prop:
+      eso se hace pasando una <code>key</code> distinta, no con un effect que mira el cambio.</p>
+
+    <p><b>El array de dependencias.</b> Acá está el malentendido que produce los peores bugs. No
+      es una lista de disparadores sino una declaración de todos los valores reactivos que el
+      effect lee. La doc dice que no podés elegir tus dependencias, tienen que ser todas las que
+      leés. Sacar una para controlar cuándo corre es meter un stale closure a mano. Si querés que
+      corra menos veces, el camino es que el effect lea menos cosas, típicamente usando el updater
+      funcional para no depender del estado actual.</p>
+
+    <p><b>El cleanup.</b> Es lo que devolvés del effect, y React lo corre al desmontar y también
+      antes de cada re-ejecución. Lo medí cambiando una dependencia dos veces y el orden fue
+      setup, cleanup, setup, cleanup, setup: nunca hay dos setups seguidos. Eso es lo que impide
+      que queden dos suscripciones vivas escribiendo al mismo estado cuando cambian las props. La
+      disciplina es la simetría: todo lo que el effect adquirió, el cleanup lo suelta, con la
+      misma referencia. Y ahí hay una trampa concreta: <code>removeEventListener</code> matchea
+      por referencia, así que si pasás arrows inline a <code>add</code> y a <code>remove</code>
+      son dos funciones distintas y no removés nada, sin ningún error.</p>
+
+    <p><b>Qué pasa si no limpiás.</b> Se acumulan listeners, los intervals siguen disparando, los
+      sockets quedan abiertos y los observers siguen observando nodos que ya no existen. En una
+      SPA donde los componentes montan y desmontan todo el día, eso compone hasta que la pestaña
+      se arrastra y el usuario recarga. Y para eso está StrictMode, que en desarrollo corre setup,
+      cleanup, setup a propósito. Lo medí con un bus de eventos: sin cleanup quedaban dos
+      listeners vivos, y lo que no esperaba es que los dos siguieran vivos después de desmontar el
+      componente. Con cleanup, uno vivo y cero después de desmontar. Apagar StrictMode para que el
+      síntoma desaparezca es esconder la fuga, no arreglarla.</p>
+
+    <p><b>Lo que ya no escribo a mano.</b> El tradeoff que levantaría es que los ciclos de vida
+      manejados a mano son fáciles de equivocar de formas invisibles, y que las fallas no aparecen
+      hasta que se acumulan. Eso es un argumento fuerte para las librerías que se hacen dueñas del
+      ciclo de vida: React Query para estado de servidor, o un cliente de WebSocket con binding de
+      React. El mejor resultado posible es dejar de escribir este código, y reconocer eso me
+      parece más señal de seniority que demostrar que sé escribir el effect completo.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>No digas</th><th>Decí</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>"<code>useEffect</code> corre después del render"</td>
+          <td>"Un effect sincroniza con un sistema externo. Si no hay nada afuera
+            de React, sobra"</td>
+        </tr>
+        <tr>
+          <td>"Las dependencias controlan cuándo se ejecuta"</td>
+          <td>"Las dependencias declaran qué lee el effect. No se eligen:
+            se leen del cuerpo"</td>
+        </tr>
+        <tr>
+          <td>"El cleanup corre al desmontar"</td>
+          <td>"Al desmontar y antes de cada re-ejecución. Eso es lo que evita
+            dos suscripciones superpuestas"</td>
+        </tr>
+        <tr>
+          <td>"StrictMode duplica los effects, es molesto"</td>
+          <td>"StrictMode corre setup, cleanup, setup para exponer cleanups faltantes.
+            Medido, sin cleanup quedan listeners vivos tras desmontar"</td>
+        </tr>
+        <tr>
+          <td>"Para el fetch uso un flag <code>isMounted</code>"</td>
+          <td>"<code>AbortController</code>: cancela la request de verdad y de paso
+            evita las respuestas fuera de orden"</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://react.dev/learn/you-might-not-need-an-effect">react.dev · You Might Not
+      Need an Effect</a>. La elijo por encima de la referencia de <code>useEffect</code> porque el
+      problema con este hook nunca es cómo se escribe sino cuándo corresponde, y esta es la única
+      página que va caso por caso sobre los usos que sobran. Es larga; vale entera.</p>
+    <p>Después,
+      <a href="https://react.dev/learn/lifecycle-of-reactive-effects">Lifecycle of Reactive
+      Effects</a>, que es de donde sale el encuadre de empezar y parar una sincronización y la
+      afirmación de que no podés elegir tus dependencias.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Traeme effects de tu código.</strong> Pegame tres <code>useEffect</code> reales del
+      trabajo y los clasificamos con el árbol de arriba: cuáles sobran, cuáles están bien y cuáles
+      tienen el cleanup incompleto. Es el ejercicio que más rápido baja la cantidad de effects de
+      una codebase.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0602-setstate-batching-closures.html">&larr; Lección 0602</a>
+    <a class="primary" href="0604-memoizacion-listas.html">Siguiente: memoización y listas &rarr;</a>
+    <a href="../reference/react.html">Referencia: React</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/react-lab.js"></script>

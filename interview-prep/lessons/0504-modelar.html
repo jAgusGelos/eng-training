@@ -1,0 +1,560 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 54 · Modelar para que el error sea imposible</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/databases-viz.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 54 · Databases</p>
+    <h1>Modelar para que el error sea imposible</h1>
+    <p class="standfirst">Diseño de esquema, multi-tenancy y el costo real del soft delete. El
+      hilo que une las tres: todo lo que tiene que ser siempre verdad se declara en la base,
+      porque es el único lugar que ningún camino del código puede saltear.</p>
+    <div class="meta-row">
+      <span>20 minutos</span>
+      <span>Corpus: <code>databases-08</code>, <code>databases-10</code>,
+        <code>databases-19</code></span>
+      <span>Constraints y RLS ejecutados en PostgreSQL 16.13</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">Por qué la validación en la app siempre se filtra</h2>
+
+  <p>Escribís la validación en el servicio, la testeás, anda. Seis meses después el dato
+    inválido está igual en la tabla. Entró por una migración, por un job de fondo, por un
+    segundo servicio que se sumó, o por un <code>UPDATE</code> manual que alguien corrió a las
+    3 de la mañana para destrabar un incidente.</p>
+
+  <p>Esos cuatro caminos existen en todos los sistemas y ninguno pasa por tu validación. Un
+    constraint en la base sí los cubre a los cuatro, y cuesta una línea al momento de diseñar.</p>
+
+  <aside class="side">Este es un buen tema para mostrar criterio en vez de conocimiento: casi
+    todo el mundo sabe qué es un <code>CHECK</code>. Lo que se evalúa es si tenés una posición
+    sobre <em>dónde</em> vive cada invariante y por qué.</aside>
+
+  <div class="callout key">
+    <span class="label">Con qué salís de esta lección</span>
+    <p>Podés recorrer un diseño de esquema con un orden propio, comparar los tres modelos de
+      multi-tenancy con sus costos reales, y explicar por qué el soft delete es más caro de lo
+      que parece. Y te llevás tres constraints de Postgres que se ven poco y puntúan mucho.</p>
+  </div>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer: tenés una tabla <code>users</code> con
+      <code>deleted_at</code> y un unique sobre <code>email</code>. Un usuario que se dio de
+      baja quiere volver a registrarse con el mismo mail. Decí en voz alta qué pasa.</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>No puede registrarse. La fila sigue ahí, con su email, y el unique no sabe nada de
+        <code>deleted_at</code>. Tu equipo de soporte se va a enterar antes que vos.</p>
+      <p>El arreglo es un índice único parcial, y lo vemos abajo. Pero el punto de fondo es otro:
+        el soft delete parece gratis y te cobra en cada query y en cada constraint, para
+        siempre.</p>
+    </div>
+  </div>
+
+  <h2 id="orden">El orden con el que arranco un esquema</h2>
+
+  <ol class="beat-index">
+    <li>Modelo el dominio, no la pantalla</li>
+    <li>Cardinalidad y opcionalidad, explícitas</li>
+    <li>Claves y tipos, elegidos a propósito</li>
+    <li>Invariantes declarados en la base</li>
+  </ol>
+
+  <h3>Modelo el dominio, no la pantalla</h3>
+
+  <p>Las interfaces cambian todos los trimestres. Las entidades y sus relaciones, un pedido, un
+    pago, una suscripción, se mantienen estables durante años. Modelar desde la pantalla actual
+    hornea el layout de hoy en tus datos para siempre, y lo vas a sentir en cada rediseño.</p>
+
+  <h3>Cardinalidad y opcionalidad, explícitas</h3>
+
+  <p>Para cada relación, dos preguntas antes de escribir la tabla. ¿Esto es realmente uno a
+    muchos, o va a ser muchos a muchos el trimestre que viene? ¿Esta foreign key es nullable, y
+    si lo es, qué significa <code>NULL</code> en el dominio? Esas dos preguntas deciden la
+    estructura y previenen la mayoría de las migraciones que si no vas a tener que hacer.</p>
+
+  <h3>Claves y tipos</h3>
+
+  <p>Una surrogate key se mantiene estable cuando los valores de negocio cambian, y cambian. Una
+    natural key expresa unicidad real y merece existir como índice único aunque tengas surrogate
+    primary key. Si usás UUID, versión 7 por localidad de índice, con el matiz que medí en la
+    <a href="0503-como-guarda-los-bytes.html">lección 53</a>.</p>
+
+  <p>Y dos elecciones de tipo que causan dolor duradero:</p>
+
+  <ul class="tight">
+    <li><code>timestamptz</code> y nunca <code>timestamp</code> pelado, o vas a pasar un día
+      reconstruyendo en qué zona horaria estaban los datos históricos.</li>
+    <li>Plata en <strong>enteros de centavos</strong> o en <code>numeric</code> exacto, nunca en
+      punto flotante, porque un float binario no representa fracciones decimales y tus totales
+      van a salir con un centavo de diferencia que no le vas a poder explicar a finanzas.</li>
+  </ul>
+
+  <h3>Invariantes en la base</h3>
+
+  <p>Y modelar estado como estado: una columna con valores conocidos y un <code>CHECK</code>, no
+    tres booleanos que permiten combinaciones que tu dominio prohíbe. Es el equivalente
+    relacional de un discriminated union y previene la misma clase de bugs de estado ilegal.</p>
+
+  <p>Corrí este esquema para verificar que las tres piezas hacen lo que prometen:</p>
+
+  <pre><code>CREATE TABLE subscriptions (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  account_id    uuid NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+  status        text NOT NULL
+                CHECK (status IN ('trialing','active','past_due','canceled')),
+  price_cents   integer NOT NULL CHECK (price_cents &gt;= 0),   <span class="c">-- nunca float</span>
+  started_at    timestamptz NOT NULL DEFAULT now(),
+  canceled_at   timestamptz,
+  <span class="c">-- el invariante, sostenido por la base y no por la esperanza:</span>
+  CONSTRAINT canceled_consistency CHECK (
+    (status = 'canceled') = (canceled_at IS NOT NULL)
+  )
+);
+
+<span class="c">-- una sola suscripción activa por cuenta, dejando convivir las históricas</span>
+CREATE UNIQUE INDEX ON subscriptions (account_id) WHERE status = 'active';</code></pre>
+
+  <p>Y esto es lo que devolvió Postgres, sin retoques:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Lo que intenté</th><th>Qué pasó</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>Segunda suscripción <code>active</code> para la misma cuenta</td>
+          <td><code>ERROR: duplicate key value violates unique constraint "one_active"</code></td>
+        </tr>
+        <tr>
+          <td><code>status = 'canceled'</code> con <code>canceled_at</code> en <code>NULL</code></td>
+          <td><code>ERROR: new row violates check constraint "canceled_consistency"</code></td>
+        </tr>
+        <tr>
+          <td>Una <code>canceled</code> histórica bien formada, junto a la activa</td>
+          <td>Entra sin problema. El índice parcial solo cuenta las activas.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>El índice único parcial es la pieza que más rinde nombrar en una entrevista, porque expresa
+    una regla de negocio (una activa por cuenta) que si no vive en el código y termina violada
+    en algún momento. Y el <code>CHECK</code> de dos lados garantiza que status y
+    <code>canceled_at</code> nunca puedan contradecirse, escriba lo que escriba quien escriba.</p>
+
+  <div class="callout trap">
+    <span class="label">El contra que hay que decir solo</span>
+    <p>Los constraints estrictos frenan la iteración temprana: cada cambio del prototipo pasa a
+      ser una migración. Mi posición es que se afloja <strong>a propósito y con un comentario
+      que explique por qué</strong>, nunca por omisión. Porque no poner constraints no es una
+      decisión neutra: es decidir descubrir tus invariantes leyendo datos de producción en vez
+      de declararlos.</p>
+  </div>
+
+  <h2 id="tenancy">Multi-tenancy: el espectro</h2>
+
+  <p>Tres modelos, de barato y riesgoso a aislado y caro:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Modelo</th><th>Qué ganás</th><th>Qué te cuesta</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Schema compartido</strong> con <code>tenant_id</code></td>
+          <td>Lo más barato de operar: un schema, una migración, un pool, recursos compartidos</td>
+          <td>Un <code>WHERE</code> olvidado filtra datos entre clientes. Y noisy neighbours.</td>
+        </tr>
+        <tr>
+          <td><strong>Schema por tenant</strong></td>
+          <td>Separación real, y backup, export y borrado por cliente salen naturales</td>
+          <td>Cada migración corre N veces, y Postgres se degrada con decenas de miles de tablas</td>
+        </tr>
+        <tr>
+          <td><strong>Base por tenant</strong></td>
+          <td>El aislamiento más fuerte, tuning por cuenta y residencia de datos por región</td>
+          <td>Lo más caro de operar, y cada tenant necesita su propio pool de conexiones</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>La falla característica del modelo compartido es el <strong>noisy neighbour</strong>: las
+    queries de un tenant enorme desalojan los datos de todos los demás del buffer cache y se
+    comen la CPU, así que el resto de los clientes se pone lento por razones que no pueden ver.
+    Se mitiga con rate limiting por tenant y <code>statement_timeout</code>, y en algún momento
+    moviendo a los más grandes a infraestructura dedicada.</p>
+
+  <p>Lo que hacen casi todas las SaaS que funcionan es híbrido: pool compartido para el long
+    tail de clientes chicos, bases dedicadas para las cuentas enterprise que exigen aislamiento
+    y lo pagan. La decisión que se agradece haber tomado temprano es <strong>diseñar para que un
+    tenant se pueda mover</strong> entre los dos sin reescribir nada.</p>
+
+  <h3>Row-level security, y las dos formas de que no sirva</h3>
+
+  <p>Con schema compartido, RLS es lo que convierte el aislamiento en una propiedad de la base
+    en lugar de una propiedad de que todos los developers se acuerden. Definís una policy y
+    Postgres le agrega el filtro a cada query.</p>
+
+  <pre><code>ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE orders FORCE ROW LEVEL SECURITY;   <span class="c">-- aplica también al owner</span>
+
+CREATE POLICY tenant_isolation ON orders
+  USING (tenant_id = current_setting('app.tenant_id')::uuid);
+
+<span class="c">-- una vez por transacción, desde una fuente confiable (nunca input del usuario)</span>
+SET LOCAL app.tenant_id = '…';
+
+<span class="c">-- y todo índice tiene que empezar por tenant_id</span>
+CREATE INDEX ON orders (tenant_id, created_at DESC);</code></pre>
+
+  <p>Lo probé con roles reales sobre una tabla de 10 filas, 5 por tenant. Esta es la matriz
+    completa, medida:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Rol que consulta</th><th><code>FORCE</code></th><th>Filas que ve</th><th></th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>app_user</code>, ni owner ni superuser</td><td>no</td><td>5</td><td>La policy aplica</td></tr>
+        <tr><td><code>app_owner</code>, dueño de la tabla</td><td>no</td><td><strong>10</strong></td><td>Bypass total</td></tr>
+        <tr><td><code>app_owner</code></td><td>sí</td><td>5</td><td>Ahora sí aplica</td></tr>
+        <tr><td><code>teach</code>, superuser</td><td>sí</td><td><strong>10</strong></td><td>Bypass igual</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="dbvs full">
+    <div class="lose">
+      <h4>La app conecta como owner, sin FORCE</h4>
+      <span class="big">10 de 10</span>
+      <p>Ve las filas de los dos tenants. El aislamiento está configurado y no aísla nada.</p>
+    </div>
+    <div class="win">
+      <h4>Rol común, o el owner con FORCE</h4>
+      <span class="big">5 de 10</span>
+      <p>Solo las de su tenant. Es lo que esperabas que pasara en los dos casos.</p>
+    </div>
+  </div>
+
+  <div class="callout key">
+    <span class="label">Las dos formas de configurar aislamiento que no aísla</span>
+    <p><strong>Uno.</strong> Sin <code>FORCE</code>, el dueño de la tabla ignora las policies. Y
+      muchísimas aplicaciones se conectan con el usuario que creó las tablas, porque es el
+      default de casi todos los tutoriales. Medido arriba: ve las 10 filas.</p>
+    <p><strong>Dos.</strong> Un superuser ignora RLS <em>incluso con</em> <code>FORCE</code>
+      puesto. Esto el corpus no lo menciona y es el que más veces vi en la práctica, porque en
+      desarrollo local todo el mundo se conecta como superuser y el aislamiento "anda" hasta
+      que llega a producción con otro rol.</p>
+    <p>La regla operativa: la app se conecta con un rol que <strong>no es owner ni
+      superuser</strong>. Si no podés garantizar eso, RLS te está dando una sensación de
+      seguridad y nada más.</p>
+  </div>
+
+  <p>Dos detalles más que salieron al probarlo. Si el GUC no está seteado, la policy no devuelve
+    cero filas: tira <code>ERROR: unrecognized configuration parameter "app.tenant_id"</code>.
+    Falla cerrado y ruidoso, que es lo que querés. Y <code>SET LOCAL</code> fuera de una
+    transacción avisa <code>WARNING: SET LOCAL can only be used in transaction blocks</code> y
+    no hace nada, así que si tu ORM no abre transacción explícita, el <code>SET LOCAL</code> se
+    pierde y quedás con el valor de la request anterior en esa conexión del pool. Ese bug es
+    feo: aislamiento correcto en los tests, cruzado bajo carga.</p>
+
+  <div class="dtree full" data-db-tree="db-tenancy"></div>
+
+  <h2 id="borrado">Soft delete, auditoría e historia</h2>
+
+  <p>Un <code>deleted_at</code> tiene dos costos que casi no se ven al ponerlo.</p>
+
+  <p>El primero es que <strong>todas</strong> las queries tienen que filtrarlo, para siempre,
+    incluidas las que escriba alguien que entre el año que viene. La que se olvida muestra
+    registros borrados o los cuenta en un total, y ese bug es fácil de escribir y difícil de ver
+    en un code review porque el código se ve perfectamente normal.</p>
+
+  <p>El segundo es que rompe los unique constraints, que es la pregunta del recall. Se arregla
+    con un índice único parcial:</p>
+
+  <pre><code>CREATE UNIQUE INDEX ON users (email) WHERE deleted_at IS NULL;</code></pre>
+
+  <p>Funciona, y es otra cosa que todo el mundo tiene que recordar.</p>
+
+  <p>Muchas veces la respuesta honesta es que <strong>nunca fue un borrado</strong>. Si el
+    negocio dice archivado, cancelado o desactivado, eso es estado de dominio y va en una
+    columna de status con significado real y su <code>CHECK</code>. Además deja la intención
+    explícita para quien lea el esquema, en vez de esconder un concepto de negocio atrás de un
+    flag técnico genérico.</p>
+
+  <p>Cuando sí es un borrado pero necesitás retención, mové la fila a una tabla de archivo en la
+    misma transacción. La tabla principal queda chica y toda query sobre ella es correcta sin
+    filtro que olvidar, y restaurar pasa a ser una operación deliberada que alguien eligió.</p>
+
+  <h3>Auditoría: trigger, no código de aplicación</h3>
+
+  <p>El audit trail se escribe desde un trigger de base, no desde la aplicación. Un trigger no
+    lo puede saltear un job de fondo, ni un segundo servicio, ni el arreglo manual durante un
+    incidente, que es precisamente el momento en que más querés el registro y precisamente
+    cuando la auditoría a nivel aplicación no corre.</p>
+
+  <h3>Historia: rangos con exclusión</h3>
+
+  <p>Para historial completo se modela la validez con un rango, y con el constraint que menos se
+    conoce de Postgres y mejor puntúa cuando lo nombrás:</p>
+
+  <pre><code>CREATE EXTENSION btree_gist;   <span class="c">-- imprescindible, ver abajo</span>
+
+CREATE TABLE price_history (
+  product_id  bigint  NOT NULL,
+  price_cents integer NOT NULL,
+  valid       tstzrange NOT NULL,
+  EXCLUDE USING gist (product_id WITH =, valid WITH &amp;&amp;)
+);
+
+<span class="c">-- "¿cuánto valía este producto en esta fecha?"</span>
+SELECT price_cents FROM price_history
+WHERE product_id = $1 AND valid @&gt; $2::timestamptz;</code></pre>
+
+  <p>El <code>EXCLUDE</code> dice: para el mismo <code>product_id</code>, dos rangos de validez
+    no pueden solaparse. Lo verifiqué y rechaza el insert así:</p>
+
+  <pre><code>ERROR:  conflicting key value violates exclusion constraint
+        "price_history_product_id_valid_excl"
+DETAIL: Key (product_id, valid)=(1, ["2026-05-01","2026-12-01")) conflicts
+        with existing key (product_id, valid)=(1, ["2026-01-01","2026-06-01"))</code></pre>
+
+  <p>Eso convierte una clase entera de bugs sutiles de datos históricos, dos precios válidos en
+    el mismo instante y por lo tanto resultados no determinísticos, en un error ruidoso al
+    momento de escribir.</p>
+
+  <div class="callout trap">
+    <span class="label">Un dato del corpus que estaba mal</span>
+    <p>El código del corpus para este constraint no lleva <code>CREATE EXTENSION btree_gist</code>.
+      Lo corrí tal cual y falla:</p>
+    <pre><code>ERROR:  data type bigint has no default operator class for access method "gist"
+HINT:   You must specify an operator class for the index or define a
+        default operator class for the data type.</code></pre>
+    <p>El motivo: GIST sabe indexar rangos de fábrica, pero no sabe indexar un <code>bigint</code>
+      con el operador <code>=</code>. La extensión <code>btree_gist</code> es la que agrega esas
+      clases de operadores para tipos escalares, y sin ella el <code>EXCLUDE</code> mixto no se
+      puede crear. Con la extensión, el mismo <code>CREATE TABLE</code> funciona sin cambiar una
+      letra. Si vas a mencionar este constraint en una entrevista, mencioná también la
+      extensión: es la clase de detalle que muestra que lo escribiste alguna vez.</p>
+  </div>
+
+  <p>Y el costo, que va dicho: el modelado temporal completo hace más difícil cada query, porque
+    siempre tenés que especificar un momento. Así que la primera pregunta es qué necesita
+    contestar el negocio. Muchas veces es solo "quién cambió esto y cuándo", que lo responde una
+    tabla de auditoría barata. El modelado bitemporal es un compromiso grande y debería seguir a
+    un requisito real, casi siempre regulatorio.</p>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz
+    data-note="Se arregla con CREATE UNIQUE INDEX ON users (email) WHERE deleted_at IS NULL. Que funciona, y es otra cosa más que todos tienen que recordar.">
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Tenés <code>deleted_at</code> en <code>users</code> y un unique común sobre
+      <code>email</code>. Un usuario borrado quiere volver a registrarse.</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="La fila sigue existiendo y el unique no sabe nada de deleted_at: ese email está ocupado.">
+        No puede, su email sigue ocupando el unique</button>
+      <button class="opt"
+        data-explain="Un unique común indexa todas las filas. Para ignorar las borradas hace falta un índice parcial.">
+        Puede, porque el unique ignora las filas borradas</button>
+      <button class="opt"
+        data-explain="Un soft delete no borra nada: es un UPDATE de una columna. El valor sigue ahí.">
+        Puede, porque Postgres recicla el valor al borrar</button>
+      <button class="opt"
+        data-explain="Las secuencias generan ids: no tienen ninguna relación con el unique sobre email.">
+        No puede, salvo que reinicies toda la secuencia</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Medido: el owner sin FORCE ve las 10 filas de 10. Con FORCE ve 5. Y un superuser ve 10 aun con FORCE puesto.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Tu app se conecta como dueña de las tablas. Activaste RLS con
+      <code>ENABLE ROW LEVEL SECURITY</code> y una policy por tenant. ¿Qué ve la app?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Sin FORCE ROW LEVEL SECURITY el dueño de la tabla ignora las policies. Es aislamiento que no aísla.">
+        Todas las filas, porque el owner bypassea</button>
+      <button class="opt"
+        data-explain="Eso pasa con un rol que no sea dueño ni superuser, o agregando FORCE a la tabla.">
+        Solo las de su tenant, como esperabas</button>
+      <button class="opt"
+        data-explain="Fallar cerrado pasa si no está seteado el GUC, y ahí tira error, no cero filas.">
+        Ninguna fila, porque la policy falla cerrada</button>
+      <button class="opt"
+        data-explain="La policy está declarada: el problema es a quién se le aplica, no que falte.">
+        Un error, porque falta declarar la policy</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Una tabla tiene <code>is_active</code>, <code>is_archived</code> e
+      <code>is_deleted</code> como tres booleanos. ¿Cuál es el problema de fondo?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Tres booleanos dan ocho combinaciones y tu dominio permite tres o cuatro. Las otras son estados ilegales representables.">
+        Permite combinaciones de estado que son imposibles</button>
+      <button class="opt"
+        data-explain="Tres booleanos ocupan casi nada. El costo es de corrección, no de espacio.">
+        Ocupa más espacio que una columna sola</button>
+      <button class="opt"
+        data-explain="Se pueden indexar perfectamente, juntos o por separado. El problema es otro.">
+        No se pueden indexar tres booleanos juntos</button>
+      <button class="opt"
+        data-explain="Un CHECK sobre una columna de status alcanza: no hace falta ningún trigger.">
+        Obliga a escribir un trigger de validación</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Modelo el dominio, no la pantalla</li>
+    <li>Cardinalidad, claves y tipos</li>
+    <li>Lo que siempre es verdad va en la base</li>
+    <li>Multi-tenancy: el espectro y su costo</li>
+    <li>Soft delete: por qué lo evito</li>
+    <li>Auditoría e historia</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Modelo el dominio, no la pantalla.</b> Arranco por las entidades y sus relaciones, no
+      por las pantallas, porque las interfaces cambian todos los trimestres y un pedido, un pago
+      o una suscripción se mantienen estables durante años. Modelar desde la interfaz actual te
+      deja el layout de hoy horneado en los datos, y eso se paga en cada rediseño.</p>
+
+    <p><b>Cardinalidad, claves y tipos.</b> Para cada relación defino explícitamente cardinalidad
+      y opcionalidad: si es uno a muchos o va a terminar siendo muchos a muchos, y si la foreign
+      key es nullable, qué significa ese null en el dominio. Esas dos preguntas deciden la
+      estructura y evitan la mayoría de las migraciones. En claves uso surrogate para
+      estabilidad, porque los valores de negocio cambian, y agrego la natural key como índice
+      único igual, porque expresa unicidad real. Y hay dos tipos que causan dolor duradero:
+      timestamp con zona horaria siempre, nunca timestamp pelado, y plata en centavos enteros o
+      numeric exacto, nunca en punto flotante, porque un float binario no representa fracciones
+      decimales y los totales terminan con un centavo de diferencia imposible de explicar.</p>
+
+    <p><b>Lo que siempre es verdad va en la base.</b> Cualquier cosa que tenga que ser siempre
+      cierta va como constraint, porque la validación en la aplicación la saltea una migración,
+      un job de fondo, un segundo servicio o un arreglo manual durante un incidente. Esos cuatro
+      caminos existen en todos los sistemas. Los tres que más uso: un check que ate dos columnas
+      entre sí, por ejemplo que canceled_at exista si y solo si el status es cancelado; un
+      índice único parcial, que expresa reglas como una sola suscripción activa por cuenta
+      dejando convivir las históricas; y modelar estado como una columna con valores conocidos y
+      un check, en vez de tres booleanos que permiten combinaciones que el dominio prohíbe. El
+      contra que digo solo: los constraints estrictos frenan la iteración temprana, así que se
+      aflojan a propósito y con un comentario, nunca por omisión.</p>
+
+    <p><b>Multi-tenancy: el espectro y su costo.</b> Hay tres modelos y van de barato y riesgoso
+      a aislado y caro. Schema compartido con una columna tenant_id es lo más barato de operar y
+      el riesgo es que un where olvidado filtre datos entre clientes. Schema por tenant da
+      separación real y hace natural el backup y el borrado por cliente, y el costo aparece a
+      escala porque cada migración corre N veces. Base por tenant es el aislamiento más fuerte,
+      permite residencia de datos por región, y es lo más caro de operar, con el problema
+      adicional de que cada tenant necesita su propio pool. Lo que hacen casi todas las SaaS que
+      funcionan es híbrido: compartido para el long tail, dedicado para las cuentas enterprise
+      que lo pagan, y diseñado para poder mover un tenant entre los dos. En el modelo compartido
+      uso row-level security, porque hace que el aislamiento sea una propiedad de la base y no
+      de que todos se acuerden. Con dos advertencias que verifiqué: sin FORCE row level security
+      el dueño de la tabla bypassea las policies, y un superuser las bypassea igual aun con
+      FORCE. Así que la app tiene que conectarse con un rol que no sea ni owner ni superuser, o
+      RLS te da una sensación de seguridad y nada más.</p>
+
+    <p><b>Soft delete: por qué lo evito.</b> Una columna deleted_at obliga a que todas las
+      queries la filtren para siempre, incluidas las que escriba alguien dentro de dos años, y
+      la que se olvida muestra registros borrados a los usuarios. Además rompe los unique: un
+      usuario borrado sigue ocupando su email, así que no puede volver a registrarse, y hace
+      falta un índice único parcial filtrado por deleted_at is null. Muchas veces la respuesta
+      honesta es que nunca fue un borrado: si el negocio dice archivado o cancelado, eso es
+      estado de dominio y va en una columna de status con su check. Y cuando sí es un borrado
+      pero necesito retención, muevo la fila a una tabla de archivo en la misma transacción, así
+      la tabla principal queda chica y correcta sin filtro que olvidar.</p>
+
+    <p><b>Auditoría e historia.</b> El audit trail lo escribo desde un trigger de base y no desde
+      la aplicación, porque un trigger no lo puede saltear un job, ni otro servicio, ni el
+      arreglo manual durante un incidente, que es cuando más querés el registro. Para historial
+      completo modelo la validez con un rango temporal, y en Postgres uso un constraint de
+      exclusión con GIST para que dos períodos del mismo producto no puedan solaparse: la base
+      rechaza el insert. Eso convierte una clase de bugs muy sutiles, dos precios válidos en el
+      mismo instante y resultados no determinísticos, en un error ruidoso al escribir. Detalle
+      práctico: para mezclar un escalar con un rango en el mismo exclude hace falta la extensión
+      btree_gist, si no el create table falla. Y el costo del modelado temporal completo es que
+      cada query necesita un punto en el tiempo, así que primero pregunto qué necesita contestar
+      el negocio: muy seguido es solo quién cambió esto y cuándo, y eso lo resuelve una tabla de
+      auditoría barata.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"La validación la hace el backend"</td>
+          <td>"Lo que siempre tiene que ser cierto va como constraint; la app no cubre migraciones ni jobs"</td>
+        </tr>
+        <tr>
+          <td>"Uso soft delete para no perder datos"</td>
+          <td>"Si es estado de dominio va en status; si es borrado con retención, va a una tabla de archivo"</td>
+        </tr>
+        <tr>
+          <td>"Activé RLS, así que los tenants están aislados"</td>
+          <td>"Activé RLS con FORCE y la app se conecta con un rol que no es owner ni superuser"</td>
+        </tr>
+        <tr>
+          <td>"Guardo la fecha en un timestamp"</td>
+          <td>"timestamptz siempre; con timestamp pelado perdés en qué zona estaba el dato histórico"</td>
+        </tr>
+        <tr>
+          <td>"El precio es un float"</td>
+          <td>"Centavos enteros o numeric exacto: un float binario no representa fracciones decimales"</td>
+        </tr>
+        <tr>
+          <td>"Multi-tenant se resuelve con tenant_id"</td>
+          <td>"Es un espectro entre aislamiento y costo; lo decide el tier del cliente, no mi preferencia"</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://www.postgresql.org/docs/16/ddl-rowsecurity.html">PostgreSQL · Row
+      Security Policies</a>. La elegí porque es la única fuente que dice con todas las letras las
+      dos excepciones que medí: que las policies no aplican al dueño de la tabla salvo que uses
+      <code>FORCE</code>, y que los superusers y los roles con <code>BYPASSRLS</code> las
+      ignoran siempre. Los tutoriales de multi-tenancy suelen omitir las dos.</p>
+    <p>Para el diseño en sí, <strong>Learning Domain-Driven Design</strong> (Khononov), en
+      <code>reader/coding/books/learning-domain-driven-design/chapters/</code>: los capítulos de
+      value objects y aggregates son la mejor justificación de por qué el invariante vive con el
+      dato y no en el servicio que lo usa.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Traeme un esquema tuyo.</strong> Pegame el <code>CREATE TABLE</code> de una tabla
+      importante del trabajo y le buscamos los invariantes que hoy solo viven en el código.
+      Suele haber dos o tres por tabla, y convertirlos en constraints es de los cambios con
+      mejor relación entre esfuerzo y bugs evitados que existen. Si tenés soft delete, revisamos
+      qué unique se te rompió sin que te enteraras.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0503-como-guarda-los-bytes.html">&larr; Lección 53</a>
+    <a class="primary" href="0505-mas-de-una-base.html">Siguiente: cuando no entra en una sola base &rarr;</a>
+    <a href="../reference/databases.html">Referencia: Databases</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/databases-dtree.js"></script>

@@ -1,0 +1,437 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0203 · type contra interface, y derivar tipos</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/typescript-lab.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0203 · TypeScript</p>
+    <h1><code>type</code> contra <code>interface</code>, y derivar en vez de duplicar</h1>
+    <p class="standfirst">La pregunta más gastada del tema, contestada por las dos diferencias que
+      cambian lo que podés hacer y no por la lista de ocho que circula. Más el mecanismo para
+      tipear <code>req.user</code> sin forkear Express, y por qué <code>Omit</code> te miente.</p>
+    <div class="meta-row">
+      <span>16 minutos</span>
+      <span>Corpus: <code>typescript-03</code>, <code>typescript-10</code>, <code>typescript-11</code></span>
+      <span>tsc 7.0.2 · --strict</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">El problema</h2>
+
+  <p>Te van a preguntar <em>"¿<code>type</code> o <code>interface</code>?"</em> casi seguro, y es
+    una pregunta trampa por cómo se responde mal: recitando ocho diferencias de un post de blog,
+    la mitad de las cuales no cambian nada. Para describir un objeto son intercambiables el
+    noventa por ciento de las veces.</p>
+
+  <p>Lo que se está midiendo es si sabés cuáles son <strong>las dos que sí importan</strong>, y si
+    tenés una posición propia sostenible sobre el default. Y de yapa, casi siempre viene enganchada
+    la segunda pregunta: "¿podés escribir <code>Omit</code> de memoria?".</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer: escribiste dos veces <code>interface Cfg</code> en el mismo
+      archivo, con miembros distintos, por un merge mal resuelto. Decí en voz alta qué pasa. Y
+      después, qué pasaría si en vez de <code>interface</code> fueran dos <code>type</code>.</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>Las dos interfaces <strong>se fusionan en silencio</strong> en un solo tipo con todos los
+        miembros de las dos. No hay error en la declaración: el error aparece después, en cada
+        lugar donde construís un <code>Cfg</code> sin los campos que agregó la otra mitad.</p>
+      <p>Los dos <code>type</code> dan <code>error TS2300: Duplicate identifier</code>, dos veces,
+        una por declaración. Ahí tenés la diferencia que de verdad importa, y también por qué hay
+        gente que usa alias para modelos internos: quiere que el duplicado explote.</p>
+    </div>
+  </div>
+
+  <h2 id="dos">Las dos diferencias reales</h2>
+
+  <p>Todo lo demás (sintaxis, si podés usar <code>extends</code> o <code>&amp;</code>, si un
+    genérico funciona) es cosmético. Estas dos cambian lo que podés hacer:</p>
+
+  <div class="tslab full" data-tslab>
+    <script type="application/json">
+    {
+      "title": "Las diferencias que cambian algo",
+      "version": "tsc 7.0.2 · --strict",
+      "cases": [
+        {
+          "label": "1. la interface se fusiona",
+          "code": "interface Cfg { url: string }\ninterface Cfg { reintentos: number }\n\nconst c: Cfg = { url: 'https://api.example.com' };",
+          "out": "e1-merge.ts(4,7): error TS2741: Property 'reintentos' is missing in type '{ url: string; }' but required in type 'Cfg'.",
+          "status": "error",
+          "note": "Fijate <em>dónde</em> está el error: en la línea 4, no en la 2. Las declaraciones se fusionaron sin decir nada; el problema aparece recién donde construís el objeto. Adentro de tu propio código eso es un footgun."
+        },
+        {
+          "label": "el type duplicado explota",
+          "code": "type Cfg = { url: string };\ntype Cfg = { reintentos: number };",
+          "out": "e2-dup-type.ts(1,6): error TS2300: Duplicate identifier 'Cfg'.\ne2-dup-type.ts(2,6): error TS2300: Duplicate identifier 'Cfg'.",
+          "status": "error",
+          "note": "Dos errores, uno por declaración, en el lugar exacto del problema. Para un modelo interno esto es lo que querés: una redeclaración accidental no debería ensanchar un tipo sin que nadie lo decida."
+        },
+        {
+          "label": "2. expresividad",
+          "code": "type Estado = 'idle' | 'listo' | 'error';\ntype Par<T> = readonly [T, T];\ntype Manejador = (e: Event) => void;\ntype Claves<T> = { [K in keyof T]: string };",
+          "out": "(sin errores)",
+          "status": "ok",
+          "note": "Nada de esto se puede escribir con <code>interface</code>, que solo describe objetos y funciones. Una unión, una tupla, un mapped type o un condicional <strong>tienen</strong> que ser un alias. Ahí no hay decisión que tomar, y por eso la pregunta \"¿cuál usás siempre?\" está mal planteada."
+        },
+        {
+          "label": "extends chequea",
+          "code": "interface Base { x: number }\ninterface Derivada extends Base { x: string }",
+          "out": "e4-extends.ts(2,11): error TS2430: Interface 'Derivada' incorrectly extends interface 'Base'.\n  Types of property 'x' are incompatible.\n    Type 'string' is not assignable to type 'number'.",
+          "status": "error",
+          "note": "<code>extends</code> hace un chequeo de compatibilidad y falla enseguida, en la declaración, señalando la propiedad culpable."
+        },
+        {
+          "label": "& no chequea",
+          "code": "type Malo = { x: number } & { x: string };\n\ndeclare const m: Malo;\nconst comoString: string = m.x;\nconst comoNumero: number = m.x;\nm.x = 'hola';",
+          "out": "e3-interseccion.ts(6,1): error TS2322: Type '\"hola\"' is not assignable to type 'never'.",
+          "status": "error",
+          "note": "La intersección <strong>no da error al declararse</strong>: produce en silencio una propiedad tipada <code>never</code>. Por eso las líneas 4 y 5 pasan (todo es asignable desde <code>never</code>) y el error recién aparece en la 6, cuando intentás escribirle. Un tipo imposible que se descubre lejos de donde se creó."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <div class="callout note">
+    <span class="label">El argumento que descarté</span>
+    <p>Circula que las interfaces compilan más rápido que las cadenas de alias intersectados,
+      porque cachean mejor. Lo quise medir. Con 12 niveles de 40 propiedades y 300 usos, el
+      resultado fue <strong>idéntico</strong>: 6.292 tipos y 1.998 instanciaciones en las dos
+      versiones, y el check time indistinguible del ruido.</p>
+    <p>Recién forzando la cosa a 30 niveles de 100 propiedades (3.000 propiedades en un tipo) con
+      1.000 usos apareció algo: la versión con intersecciones dio 1,10 s de check time contra 0,95 s
+      de la versión con interfaces, en la mediana de tres corridas, con las interfaces bastante
+      más ruidosas. Un 15 por ciento, en un tipo que nadie escribiría.</p>
+    <p>Conclusión honesta: la diferencia existe pero necesita un caso absurdo para aparecer. Yo no
+      la usaría como argumento en una entrevista, porque si te repreguntan "¿cuánto?" no tenés
+      número, y hay dos diferencias reales que sí podés defender. La guía de performance del repo
+      de TypeScript la menciona; lo que no dice es en qué escala empieza a importar.</p>
+  </div>
+
+  <h2 id="merging">Para qué sirve el merging de verdad</h2>
+
+  <p>El merging parece un bug hasta que aparece el caso que justifica su existencia, y todo el que
+    escribió un backend en Node lo tuvo: tu middleware de auth le cuelga un <code>user</code> al
+    request, escribís <code>req.user</code> en el handler, y TypeScript te dice que
+    <code>Request</code> no tiene esa propiedad. Y tiene razón: ese tipo lo declaró Express, y
+    Express no sabe nada de tu middleware.</p>
+
+  <p>Tenés tres opciones. Castear en cada handler, que es ruido y pierde seguridad. Forkear los
+    tipos de la librería, que es absurdo. O reabrir la interface y agregarle la propiedad. Eso es
+    <strong>module augmentation</strong>: el mismo mecanismo de fusión, aplicado a través del
+    borde de un paquete.</p>
+
+  <div class="tslab full" data-tslab>
+    <script type="application/json">
+    {
+      "title": "La trampa del archivo de augmentation",
+      "version": "tsc 7.0.2 · --strict · moduleResolution bundler",
+      "cases": [
+        {
+          "label": "sin import: no anda",
+          "code": "// tipos/libreria.d.ts\ndeclare module 'libreria' {\n  interface Peticion { user?: { id: string } }\n}\n\n// uso.ts\nimport { crear } from 'libreria';\nconst p = crear();\nconsole.log(p.user?.id);",
+          "out": "uso-roto.ts(1,10): error TS2305: Module '\"libreria\"' has no exported member 'crear'.",
+          "status": "error",
+          "note": "Mirá el error, porque es peor de lo que esperabas: no es que la augmentation no haya hecho nada, es que <strong>reemplazó los tipos de la librería por completo</strong>. Sin un <code>import</code> o un <code>export</code>, el archivo es un script global, y entonces tu <code>declare module</code> no aumenta nada: declara un módulo ambiente nuevo con ese nombre, que tapa al real. De ahí que ahora falte hasta <code>crear</code>."
+        },
+        {
+          "label": "con import: anda",
+          "code": "// tipos/libreria.d.ts\nimport 'libreria';   // esto convierte el archivo en un módulo\n\ndeclare module 'libreria' {\n  interface Peticion { user?: { id: string } }\n}\n\n// uso.ts\nimport { crear } from 'libreria';\nconst p = crear();\nconsole.log(p.user?.id);",
+          "out": "(sin errores)",
+          "status": "ok",
+          "note": "El <code>import</code> pelado de la línea 2 no se usa para nada: está solo para que el archivo cuente como módulo. Borralo y toda la augmentation deja de funcionar. Es una hora perdida garantizada si no lo sabés."
+        },
+        {
+          "label": "el env tipado",
+          "code": "// tipos/env.d.ts\nexport {};   // también sirve para hacerlo módulo\n\ndeclare global {\n  namespace NodeJS {\n    interface ProcessEnv {\n      DATABASE_URL: string;\n      NODE_ENV: 'development' | 'test' | 'production';\n    }\n  }\n}",
+          "out": "(sin errores)",
+          "status": "ok",
+          "note": "Barato y de mucho valor: tus variables de entorno pasan a ser claves conocidas con tipos literales, así que un typo en el nombre es un error de compilación en vez de un <code>undefined</code> en producción. Ojo con la honestidad del tipo: declarar <code>DATABASE_URL: string</code> es una afirmación sobre runtime que el compilador no puede verificar. En la 0206 lo cerramos parseando el env al arrancar."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <div class="callout trap">
+    <span class="label">El merging es aditivo, y nada más</span>
+    <p>Podés <strong>agregar</strong> miembros. No podés cambiar el tipo de uno que ya existe ni
+      sacarlo: las declaraciones en conflicto son error. Así que si lo que necesitás es
+      <em>corregir</em> un tipo mal declarado y no extenderlo, la augmentation no te sirve. Ahí
+      vas a un módulo wrapper o a <code>patch-package</code>, y eso lo vemos en la 0206.</p>
+  </div>
+
+  <div class="dtree full" data-ts-dtree="ts-type-interface"></div>
+
+  <h2 id="derivar">Los utility types son código común</h2>
+
+  <p>Parecen features del lenguaje y no lo son. Abrí el archivo de definiciones de la standard
+    library y son tres o cuatro líneas cada uno, escritos en el mismo lenguaje de tipos que tenés
+    disponible vos. Estos cuatro conviene poder escribirlos de memoria, porque los piden:</p>
+
+  <pre><code>type Pick&lt;T, K extends keyof T&gt; = { [P in K]: T[P] };
+type Exclude&lt;T, U&gt;             = T extends U ? never : T;
+type Omit&lt;T, K extends keyof any&gt; = Pick&lt;T, Exclude&lt;keyof T, K&gt;&gt;;
+type ReturnType&lt;T extends (...a: any) =&gt; any&gt; =
+  T extends (...a: any) =&gt; infer R ? R : never;</code></pre>
+
+  <p>Leé la tercera línea con atención, porque explica un bug que se descubre tarde.
+    <code>Omit</code> es <code>Pick</code> sobre las claves de <code>T</code> menos
+    <code>K</code>, y su <code>K</code> está restringido a <code>keyof any</code>, o sea a
+    cualquier string. <strong>Nada obliga a que la clave que estás sacando exista.</strong></p>
+
+  <div class="tslab full" data-tslab>
+    <script type="application/json">
+    {
+      "title": "La asimetría entre Pick y Omit",
+      "version": "tsc 7.0.2 · --strict",
+      "cases": [
+        {
+          "label": "Pick chequea",
+          "code": "type Usuario = { id: string; email: string; creadoEn: Date; nombre: string };\n\ntype Elegidas = Pick<Usuario, 'id' | 'creadoen'>;",
+          "out": "e5-pick.ts(3,31): error TS2344: Type '\"creadoen\" | \"id\"' does not satisfy the constraint 'keyof Usuario'.\n  Type '\"creadoen\"' is not assignable to type 'keyof Usuario'. Did you mean '\"creadoEn\"'?",
+          "status": "error",
+          "note": "Error inmediato, y encima con la sugerencia del nombre correcto. Así se comporta un utility type que hace su trabajo."
+        },
+        {
+          "label": "Omit no chequea",
+          "code": "type Usuario = { id: string; email: string; creadoEn: Date; nombre: string };\n\ntype SinFecha = Omit<Usuario, 'creadoen'>;\n\ndeclare const u: SinFecha;\nconst sigueAhi: Date = u.creadoEn;",
+          "out": "(sin errores)",
+          "status": "ok",
+          "note": "<strong>Silencio total.</strong> El tipo se llama <code>SinFecha</code>, no sacó nada, y <code>creadoEn</code> sigue ahí. Si esto es el tipo de tu respuesta de API, estás filtrando un campo que creías haber removido. Con un rename de campo pasa solo: todos los <code>Pick</code> con el nombre viejo explotan y todos los <code>Omit</code> se quedan callados."
+        },
+        {
+          "label": "el StrictOmit de una línea",
+          "code": "type Usuario = { id: string; email: string; creadoEn: Date; nombre: string };\ntype StrictOmit<T, K extends keyof T> = Omit<T, K>;\n\ntype SinFecha = StrictOmit<Usuario, 'creadoen'>;",
+          "out": "e7-strictomit.ts(4,37): error TS2344: Type '\"creadoen\"' does not satisfy the constraint 'keyof Usuario'.",
+          "status": "error",
+          "note": "Una línea: restringir <code>K</code> a <code>keyof T</code> en vez de a <code>keyof any</code>. Lo agrego a todo codebase donde el tipo de la respuesta de API se deriva con <code>Omit</code>."
+        },
+        {
+          "label": "Record fuerza exhaustividad",
+          "code": "type Pagina = 'home' | 'perfil' | 'admin';\n\nconst rutas: Record<Pagina, string> = {\n  home: '/',\n  perfil: '/perfil',\n};",
+          "out": "e8-record.ts(3,7): error TS2741: Property 'admin' is missing in type '{ home: string; perfil: string; }' but required in type 'Record<Pagina, string>'.",
+          "status": "error",
+          "note": "Con una clave que es unión, <code>Record</code> exige que estén todas. Agregás una página y no compila hasta que le des su ruta. Es exhaustividad gratis, sin <code>switch</code> y sin <code>assertNever</code>."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <div class="callout win">
+    <span class="label">El patrón que vale más que la lista</span>
+    <p>La habilidad que se está midiendo no es recordar que <code>Partial</code> existe: es
+      componer, para que la entidad, el input de creación, el de update y la respuesta de API
+      salgan de <strong>una sola definición</strong> y no puedan divergir.</p>
+    <pre><code>type Usuario     = { id: string; email: string; creadoEn: Date; nombre: string };
+type CrearUsuario   = StrictOmit&lt;Usuario, 'id' | 'creadoEn'&gt;;
+type ActualizarUsuario = Partial&lt;CrearUsuario&gt;;</code></pre>
+    <p>Agregás un campo a <code>Usuario</code> y los tres quedan correctos solos, y el compilador
+      te marca cada lugar que ahora tiene que manejarlo.</p>
+    <p>Y el contra, que también hay que decirlo: eso acopla todo a la entidad. Derivar el tipo de
+      tu API pública de tu entidad de base de datos significa que un cambio de schema
+      <em>reforma tu contrato público</em> en silencio, que es lo que no querés en una API versionada que consumen otros equipos. Mi regla: derivo hacia adentro, donde el
+      acoplamiento es intencional; en un borde público escribo el contrato explícito y mapeo.</p>
+  </div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">De todas las diferencias entre <code>interface</code> y <code>type</code>,
+      ¿cuál cambia de verdad lo que podés hacer?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El declaration merging es lo único que te deja extender un tipo que no escribiste vos.">
+        Las interfaces se pueden reabrir y fusionar</button>
+      <button class="opt"
+        data-explain="Medido: con 12 niveles de 40 propiedades el resultado fue idéntico en tipos e instanciaciones.">
+        Los alias son más rápidos de compilar</button>
+      <button class="opt"
+        data-explain="Es al revés: una unión de literales solo se puede escribir con un type alias.">
+        Solo las interfaces admiten uniones de literales</button>
+      <button class="opt"
+        data-explain="Los alias aceptan parámetros de tipo igual que las interfaces: ahí no hay diferencia.">
+        Los alias no aceptan parámetros de tipo</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Y por eso el error no aparece en la declaración sino en el primer lugar donde intentás escribirle a esa propiedad, que puede ser otro archivo y otro día.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Escribís <code>type Malo = { x: number } &amp; { x: string }</code>.
+      ¿Qué pasa?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="La intersección de number y string no tiene habitantes: x queda never, en silencio.">
+        La propiedad x queda tipada never</button>
+      <button class="opt"
+        data-explain="Eso hace interface extends, que sí chequea compatibilidad. La intersección no.">
+        Error inmediato en la declaración misma</button>
+      <button class="opt"
+        data-explain="unknown acepta cualquier valor. Acá es al revés: no acepta ninguno.">
+        La propiedad x queda tipada unknown</button>
+      <button class="opt"
+        data-explain="No hay orden de precedencia: se intersecan los dos tipos y no queda ninguno posible.">
+        Gana la última: x queda string</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Renombrás <code>creadoen</code> a <code>creadoEn</code> en la entidad, pero
+      queda un <code>Omit&lt;Usuario, 'creadoen'&gt;</code> con el nombre viejo. ¿Qué pasa?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="La K de Omit está restringida a keyof any, así que acepta cualquier string y no saca nada.">
+        No avisa nada: el campo sigue ahí</button>
+      <button class="opt"
+        data-explain="Pick sí falla, y hasta te sugiere el nombre correcto. Omit es la que no chequea.">
+        Error de compilación igual que con Pick</button>
+      <button class="opt"
+        data-explain="Omit devuelve un objeto perfectamente válido: el tipo completo, sin haber quitado nada.">
+        Omit devuelve never y todo falla después</button>
+      <button class="opt"
+        data-explain="No hay advertencia de ningún tipo: por eso conviene definir un StrictOmit propio.">
+        Advertencia del compilador con la sugerencia correcta</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <p>Para <em>"<code>type</code> contra <code>interface</code>: ¿cuáles son las diferencias reales
+    y cuál usás por defecto?"</em>.</p>
+
+  <ol class="beat-index">
+    <li>La respuesta corta</li>
+    <li>Merging, la diferencia que importa</li>
+    <li>Para qué sirve el merging de verdad</li>
+    <li>Expresividad, la otra diferencia</li>
+    <li>Cómo se combinan, que no es lo mismo</li>
+    <li>El argumento que no uso</li>
+    <li>Mi default</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>La respuesta corta.</b> Para describir un objeto son intercambiables el noventa por
+      ciento de las veces, y discutir cuál usar es mayormente bikeshedding. Hay dos diferencias
+      que sí cambian lo que podés hacer, y las dos valen la pena.</p>
+
+    <p><b>Merging, la diferencia que importa.</b> Las interfaces son abiertas: si declarás dos
+      veces la misma interface en el mismo scope, las declaraciones se fusionan en un solo tipo
+      con todos los miembros. Un type alias declarado dos veces es error de identificador
+      duplicado, dos errores en realidad, uno por declaración. Y el detalle que importa del lado
+      de la interface es que la fusión es silenciosa: el error no aparece en la declaración sino
+      después, en cada lugar donde construís el objeto sin los campos que agregó la otra mitad.</p>
+
+    <p><b>Para qué sirve el merging de verdad.</b> Parece un bug hasta que te toca el caso. Tu
+      middleware de auth le cuelga un <code>user</code> al request de Express, y el tipo
+      <code>Request</code> no sabe nada de eso. Como es una interface, la reabrís desde tu propio
+      código y le agregás la propiedad, y a partir de ahí <code>req.user</code> está tipado en
+      todos los handlers. Un archivo chiquito reemplaza un cast en cada ruta. Con un type alias no
+      hay forma. Dos cosas que se aprenden a los golpes: el archivo tiene que ser un módulo, o sea
+      tener al menos un import o un export, porque si no es un script global y tu
+      <code>declare module</code> en vez de aumentar declara un módulo ambiente nuevo que tapa al
+      original. Y la fusión es solo aditiva: podés agregar miembros, no corregir uno existente.</p>
+
+    <p><b>Expresividad, la otra diferencia.</b> Un type alias puede nombrar cualquier cosa: una
+      unión de literales, una tupla, un tipo condicional, un mapped type, un template literal. Una
+      interface solo describe objetos y funciones. Así que todo lo computado a nivel de tipos tiene
+      que ser un alias, y ahí no hay decisión que tomar. Por eso la pregunta "¿cuál usás siempre?"
+      está mal planteada: en la mitad de los casos no hay opción.</p>
+
+    <p><b>Cómo se combinan, que no es lo mismo.</b> <code>interface extends</code> hace un chequeo
+      de compatibilidad y falla en la declaración si un miembro entra en conflicto, señalando cuál.
+      Una intersección con <code>&amp;</code> no falla: produce en silencio una propiedad tipada
+      <code>never</code>, que es imposible de satisfacer. Entonces no tenés error donde está el
+      problema y sí tenés un error incomprensible en el lugar de uso, que puede ser otro archivo y
+      otro día.</p>
+
+    <p><b>El argumento que no uso.</b> Se suele agregar que las interfaces compilan más rápido
+      porque cachean mejor que las cadenas de intersecciones. Lo medí y a escala normal no hay
+      diferencia: mismos tipos, mismas instanciaciones, mismo tiempo. Recién con un tipo absurdo,
+      3.000 propiedades en 30 niveles, aparece un quince por ciento a favor de las interfaces. Es
+      real y es irrelevante para el noventa y nueve por ciento de los codebases, así que prefiero
+      no meterlo: si te repreguntan cuánto, no tenés número.</p>
+
+    <p><b>Mi default.</b> Interfaces para formas de objeto que son contrato público, sobre todo si
+      alguien puede querer extenderlas. Type aliases para uniones, tuplas, tipos de función y todo
+      lo computado, y también para modelos internos, porque ahí quiero que una redeclaración
+      accidental sea un error en vez de un tipo que se ensanchó solo. Y más importante que la regla:
+      elegir una convención y sostenerla, porque un codebase donde aparecen las dos al azar para lo
+      mismo se lee peor que cualquiera de las dos opciones.</p>
+  </div>
+
+  <h2 id="norepetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"Uso <code>interface</code> siempre" / "uso <code>type</code> siempre"</td>
+          <td>"En la mitad de los casos no hay opción: una unión o un mapped type tiene que ser
+            alias. Donde sí hay, interface para contrato público"</td>
+        </tr>
+        <tr>
+          <td>"El declaration merging es un problema del lenguaje"</td>
+          <td>"Es el único mecanismo para extender tipos que no escribiste vos. Es footgun adentro
+            de tu código y feature en el borde de una librería"</td>
+        </tr>
+        <tr>
+          <td>"<code>extends</code> y <code>&amp;</code> son lo mismo"</td>
+          <td>"<code>extends</code> chequea y falla en la declaración. La intersección produce
+            <code>never</code> en silencio y falla en el uso"</td>
+        </tr>
+        <tr>
+          <td>"<code>Omit</code> saca esa propiedad"</td>
+          <td>"<code>Omit</code> saca esa propiedad si existe. Si el nombre está mal no saca nada y
+            no avisa, porque su <code>K</code> acepta cualquier string"</td>
+        </tr>
+        <tr>
+          <td>"Los utility types son parte del compilador"</td>
+          <td>"Son definiciones normales de la standard library. <code>Omit</code> son doce
+            caracteres: <code>Pick</code> con <code>Exclude</code> adentro"</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://www.typescriptlang.org/docs/handbook/declaration-merging.html">TypeScript
+      Handbook · Declaration Merging</a>. Elegí esta y no la página de "Everyday Types" (donde está
+      la comparación de <code>type</code> contra <code>interface</code>) porque la comparación se
+      resume en un párrafo y el merging es lo que de verdad hay que entender para contestar bien:
+      qué se fusiona con qué, en qué orden, y la sección de <em>Module Augmentation</em> con la
+      regla del archivo que tiene que ser módulo.</p>
+    <p>Para los utility types, <a href="https://www.typescriptlang.org/docs/handbook/utility-types.html">la
+      página de Utility Types</a> es la lista completa. Y si querés leer las implementaciones
+      reales, están en <code>lib.es5.d.ts</code> adentro de tu <code>node_modules/typescript/lib</code>:
+      abrilo una vez, son más cortas de lo que esperás.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Tomame las implementaciones.</strong> Pedime que te haga escribir
+      <code>Pick</code>, <code>Omit</code>, <code>Exclude</code> y <code>ReturnType</code> de
+      memoria, sin mirar, y después que te pregunte por qué <code>Omit</code> no valida sus
+      claves. Es una pregunta de pizarrón bastante común y se practica en cinco minutos.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0202-any-unknown-never-narrowing.html">&larr; Lección 0202</a>
+    <a class="primary" href="0204-genericos-condicionales-mapped.html">Siguiente: el sistema de tipos como lenguaje &rarr;</a>
+    <a href="../reference/typescript.html">Referencia: TypeScript</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/typescript-lab.js"></script>
+<script src="../assets/typescript-dtree.js"></script>

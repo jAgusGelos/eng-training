@@ -1,0 +1,651 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Referencia · TypeScript</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Referencia</p>
+    <h1>TypeScript</h1>
+    <p class="standfirst">Hoja de consulta rápida de las lecciones 0201 a 0206. Todo lo que dice
+      un número o una salida de compilador se midió acá, con tsc 7.0.2 (cross-check en 5.9.3),
+      Node v25.1.0, esbuild 0.28.1 y zod 4.4.3.</p>
+    <div class="meta-row">
+      <span>Cubre las 20 preguntas <code>typescript-01</code> a <code>typescript-20</code></span>
+      <span>Pensada para imprimir</span>
+    </div>
+  </header>
+
+  <h2 id="rapido">Lo que resuelve la mitad de las preguntas</h2>
+
+  <ol class="beat-index full">
+    <li>La compatibilidad se decide por <strong>forma</strong>, no por nombre. Excepción: los
+      campos <code>private</code>, que se comparan por dónde se declararon</li>
+    <li>El excess property check aplica <strong>solo a object literals frescos</strong></li>
+    <li>Contenedores y retornos son <strong>covariantes</strong>; los parámetros de función son
+      <strong>contravariantes</strong>, salvo los de método, que son bivariantes a propósito</li>
+    <li><code>never</code> asignado en el <code>default</code> de un switch es una prueba de
+      exhaustividad en tiempo de compilación</li>
+    <li>Los tipos se borran. Un tipo sobre un dato externo es una <strong>afirmación</strong>, no
+      un chequeo</li>
+  </ol>
+
+  <h2 id="errores">Los códigos de error que vas a citar</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Código</th><th>Qué pasó</th><th>Dónde aparece</th></tr></thead>
+      <tbody>
+        <tr><td><code>TS2353</code></td>
+          <td>Object literal con una propiedad que el tipo no declara</td>
+          <td>Excess property check</td></tr>
+        <tr><td><code>TS2322</code></td>
+          <td>Tipo X no asignable a tipo Y</td>
+          <td>El error genérico de asignabilidad</td></tr>
+        <tr><td><code>TS2345</code></td>
+          <td>Argumento no asignable al parámetro</td>
+          <td>Exhaustividad con <code>never</code>, brands, enums</td></tr>
+        <tr><td><code>TS2344</code></td>
+          <td>El tipo no satisface el constraint</td>
+          <td><code>Pick</code> con clave inválida, <code>StrictOmit</code></td></tr>
+        <tr><td><code>TS2741</code></td>
+          <td>Falta una propiedad requerida</td>
+          <td><code>Record&lt;Union, T&gt;</code>, merging, <code>satisfies</code></td></tr>
+        <tr><td><code>TS2430</code></td>
+          <td>Interface extiende otra de forma incompatible</td>
+          <td><code>extends</code> con miembro en conflicto</td></tr>
+        <tr><td><code>TS2300</code></td>
+          <td>Identificador duplicado</td>
+          <td>Dos <code>type</code> con el mismo nombre</td></tr>
+        <tr><td><code>TS18046</code></td>
+          <td>El valor es de tipo <code>unknown</code></td>
+          <td>Usar un <code>unknown</code> sin angostar, <code>catch</code></td></tr>
+        <tr><td><code>TS18047</code> / <code>TS18048</code></td>
+          <td>Posiblemente <code>null</code> / <code>undefined</code></td>
+          <td>Narrowing perdido, <code>noUncheckedIndexedAccess</code></td></tr>
+        <tr><td><code>TS2375</code></td>
+          <td>Propiedad presente con valor <code>undefined</code></td>
+          <td><code>exactOptionalPropertyTypes</code></td></tr>
+        <tr><td><code>TS2578</code></td>
+          <td><code>@ts-expect-error</code> sin uso</td>
+          <td>La supresión que ya no hace falta</td></tr>
+        <tr><td><code>TS2590</code></td>
+          <td>Unión demasiado compleja para representar</td>
+          <td>Cruzar uniones con template literals</td></tr>
+        <tr><td><code>TS7016</code></td>
+          <td>No se encontró declaración para el módulo</td>
+          <td>Librería sin tipos</td></tr>
+        <tr><td><code>TS2305</code></td>
+          <td>El módulo no exporta ese miembro</td>
+          <td>Augmentation en un archivo que no es módulo</td></tr>
+        <tr><td><code>TS1206</code></td>
+          <td>Decorator no válido en esa posición</td>
+          <td>Parameter decorator sin <code>experimentalDecorators</code></td></tr>
+        <tr><td><code>TS2748</code></td>
+          <td>No se puede acceder a un const enum ambiente</td>
+          <td><code>declare const enum</code> con <code>isolatedModules</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="compatibilidad">Compatibilidad y varianza</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Caso</th><th>¿Compila?</th><th>Por qué</th></tr></thead>
+      <tbody>
+        <tr><td>Clase con la misma forma que una interface</td><td><strong>Sí</strong></td>
+          <td>Estructural: no hace falta <code>implements</code></td></tr>
+        <tr><td>Object literal inline con propiedad de más</td><td>No, <code>TS2353</code></td>
+          <td>Excess property check sobre literales frescos</td></tr>
+        <tr><td>El mismo objeto, pasado por una variable</td><td><strong>Sí</strong></td>
+          <td>Ya no es fresco: manda la regla estructural</td></tr>
+        <tr><td>Dos clases con el mismo campo <code>private</code></td><td>No, <code>TS2322</code></td>
+          <td>La identidad del privado incluye dónde se declaró</td></tr>
+        <tr><td>Dos alias del mismo primitivo (<code>UserId</code>, <code>OrderId</code>)</td>
+          <td><strong>Sí</strong></td><td>Son el mismo tipo. Se arregla con un brand</td></tr>
+        <tr><td><code>Dog[]</code> a <code>Animal[]</code>, después <code>push(Cat)</code></td>
+          <td><strong>Sí</strong>, y crashea</td>
+          <td>Covarianza de contenedor mutable: unsoundness documentada</td></tr>
+        <tr><td>Lo mismo con <code>readonly Animal[]</code></td><td>No, <code>TS2339</code></td>
+          <td>Sin escritura, la covarianza es segura</td></tr>
+        <tr><td><code>{ fn: (d: Dog) =&gt; void }</code> donde va <code>(a: Animal)</code></td>
+          <td>No, <code>TS2322</code></td>
+          <td>Propiedad función: <code>strictFunctionTypes</code> chequea contravarianza</td></tr>
+        <tr><td>La misma firma como <code>{ fn(d: Dog): void }</code></td><td><strong>Sí</strong></td>
+          <td>Los métodos son bivariantes, y no hay flag para cambiarlo</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="narrowing">any, unknown, never y los límites del narrowing</h2>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th></th><th>Acepta</th><th>Podés operar</th><th>Para qué</th></tr></thead>
+      <tbody>
+        <tr><td><code>any</code></td><td>Todo</td><td>Todo, y se contagia</td>
+          <td>Puerta de escape. <code>JSON.parse</code> devuelve esto</td></tr>
+        <tr><td><code>unknown</code></td><td>Todo, igual que <code>any</code></td>
+          <td>Nada hasta angostar</td><td>Bordes, <code>catch</code></td></tr>
+        <tr><td><code>never</code></td><td>Nada</td><td>Es asignable a todo</td>
+          <td>Exhaustividad, funciones que tiran, filtrar uniones</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="caption">Los tres se borran en runtime. Ninguno existe después de compilar.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Situación</th><th>¿Se pierde el narrowing?</th><th>Medido</th></tr></thead>
+      <tbody>
+        <tr><td>Después de un <code>await</code></td><td><strong>No</strong></td>
+          <td>Compila sin errores</td></tr>
+        <tr><td>Después de llamar una función que sí lo pone en <code>null</code></td>
+          <td><strong>No</strong></td><td>Compila, y tira <code>TypeError</code> en runtime</td></tr>
+        <tr><td>En un callback, con la variable reasignada en algún lado</td>
+          <td><strong>Sí</strong></td><td><code>TS18047</code></td></tr>
+        <tr><td>En un callback, variable nunca reasignada</td><td><strong>No</strong></td>
+          <td>Es efectivamente const</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="caption">Arreglo único para los cuatro casos: copiar a un <code>const</code> local antes
+    del chequeo.</p>
+
+  <h3>Las cuatro formas de angostar</h3>
+
+  <pre><code><span class="c">// 1. inline: typeof, instanceof, in, truthiness, ===, Array.isArray</span>
+if (typeof v === 'string') v.length;
+
+<span class="c">// 2. type predicate: el compilador NO verifica el cuerpo</span>
+function esUsuario(v: unknown): v is Usuario { … }
+
+<span class="c">// 3. assertion function: angosta para el resto del scope</span>
+function assertDefined&lt;T&gt;(v: T, msg?: string): asserts v is NonNullable&lt;T&gt; {
+  if (v == null) throw new Error(msg ?? 'se esperaba un valor');
+}
+
+<span class="c">// 4. parse de schema: para todo lo que cruza un borde</span>
+const u = Usuario.parse(await res.json());</code></pre>
+
+  <div class="callout trap">
+    <span class="label">Medido, contra lo que se dice</span>
+    <p><code>lista.filter(x =&gt; x !== null)</code> <strong>anda</strong> desde TypeScript 5.5, que
+      infiere el predicado. <code>lista.filter(Boolean)</code> <strong>sigue fallando</strong> con
+      <code>TS2322</code>: <code>Boolean</code> está declarado devolviendo <code>boolean</code> y
+      no hay nada que inferir.</p>
+  </div>
+
+  <h2 id="type-interface">type contra interface</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th></th><th><code>interface</code></th><th><code>type</code></th></tr></thead>
+      <tbody>
+        <tr><td>Declarar dos veces</td><td>Se fusionan, en silencio</td>
+          <td><code>TS2300</code>, un error por declaración</td></tr>
+        <tr><td>Uniones, tuplas, condicionales, mapped</td><td>No puede</td><td>Es la única opción</td></tr>
+        <tr><td>Combinar</td><td><code>extends</code>: chequea, <code>TS2430</code> al declarar</td>
+          <td><code>&amp;</code>: produce <code>never</code> en silencio</td></tr>
+        <tr><td>Extender un tipo de otra librería</td><td><strong>Sí</strong>, module augmentation</td>
+          <td>No hay mecanismo</td></tr>
+        <tr><td>Mensajes de error</td><td>Muestran el nombre</td>
+          <td>Suelen expandir la estructura</td></tr>
+        <tr><td>Performance de compilación</td><td colspan="2">Sin diferencia medible a escala
+          normal. A 3.000 propiedades en 30 niveles: 1,11 s contra 0,95 s. No es argumento</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p><strong>Default:</strong> interface para contratos públicos de objeto, type para lo computado y
+    para modelos internos donde querés que el duplicado explote.</p>
+
+  <h3>Module augmentation, con la trampa</h3>
+
+  <pre><code><span class="c">// tipos/express.d.ts</span>
+import 'express';   <span class="c">// SIN esto el archivo es un script global y</span>
+                    <span class="c">// el declare module TAPA los tipos de la librería</span>
+declare module 'express-serve-static-core' {
+  interface Request { user?: { id: string; roles: string[] } }
+}</code></pre>
+
+  <p class="caption">Sin el import se obtiene <code>TS2305: Module has no exported member</code>,
+    o sea que además de no aumentar nada, reemplaza los tipos originales. La fusión es
+    <strong>aditiva</strong>: podés agregar miembros, no corregir uno existente.</p>
+
+  <h2 id="utility">Utility types, escritos de memoria</h2>
+
+  <pre><code>type Partial&lt;T&gt;  = { [K in keyof T]+?: T[K] };
+type Required&lt;T&gt; = { [K in keyof T]-?: T[K] };
+type Readonly&lt;T&gt; = { readonly [K in keyof T]: T[K] };
+type Mutable&lt;T&gt;  = { -readonly [K in keyof T]: T[K] };
+
+type Pick&lt;T, K extends keyof T&gt;   = { [P in K]: T[P] };
+type Record&lt;K extends keyof any, T&gt; = { [P in K]: T };
+
+type Exclude&lt;T, U&gt;    = T extends U ? never : T;
+type Extract&lt;T, U&gt;    = T extends U ? T : never;
+type NonNullable&lt;T&gt;   = T &amp; {};
+
+type Omit&lt;T, K extends keyof any&gt; = Pick&lt;T, Exclude&lt;keyof T, K&gt;&gt;;
+type StrictOmit&lt;T, K extends keyof T&gt; = Omit&lt;T, K&gt;;   <span class="c">// el que conviene usar</span>
+
+type ReturnType&lt;T extends (...a: any) =&gt; any&gt; =
+  T extends (...a: any) =&gt; infer R ? R : never;</code></pre>
+
+  <div class="callout trap">
+    <span class="label">La asimetría que causa bugs</span>
+    <p><code>Pick</code> exige que las claves existan (<code>TS2344</code>, y hasta te sugiere el
+      nombre correcto). <code>Omit</code> acepta cualquier string: si el nombre está mal
+      <strong>no saca nada y no avisa</strong>. Con un rename de campo, los <code>Pick</code>
+      explotan y los <code>Omit</code> se quedan callados. De ahí el <code>StrictOmit</code>.</p>
+  </div>
+
+  <p><strong>Derivar de una fuente:</strong>
+    <code>Usuario</code> &rarr; <code>StrictOmit&lt;Usuario, 'id' | 'creadoEn'&gt;</code> &rarr;
+    <code>Partial&lt;CrearUsuario&gt;</code>. Adentro del sistema, sí. En un borde público
+    versionado, escribí el contrato explícito y mapeá: un cambio de schema no debería reformar tu
+    API.</p>
+
+  <h2 id="nivel-tipos">El nivel de tipos</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Construcción</th><th>Es el</th><th>Lo que hay que recordar</th></tr></thead>
+      <tbody>
+        <tr><td><code>T extends U ? X : Y</code></td><td><code>if</code></td>
+          <td>Con <code>T</code> pelado y una unión, <strong>distribuye</strong>: mapea en vez de
+            testear</td></tr>
+        <tr><td><code>[T] extends [U] ? X : Y</code></td><td><code>if</code> estricto</td>
+          <td>Apaga la distribución. También arregla el caso de <code>never</code></td></tr>
+        <tr><td><code>infer V</code></td><td>pattern matching</td>
+          <td>Captura una parte de lo que matcheó. Base de <code>ReturnType</code> y
+            <code>Awaited</code></td></tr>
+        <tr><td><code>{ [K in keyof T]: … }</code></td><td><code>for</code></td>
+          <td>Homomórfico: preserva modificadores y mapea tuplas a tuplas</td></tr>
+        <tr><td><code>[K in keyof T as …]</code></td><td><code>for</code> con rename</td>
+          <td>Mapear una clave a <code>never</code> la elimina: sirve de filtro</td></tr>
+        <tr><td><code>`${A}-${B}`</code></td><td>concatenación</td>
+          <td>Con uniones da el producto cruzado. Tope duro cerca de 100.000 miembros</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code><span class="c">// distribución: el ejemplo que se pregunta</span>
+type EsString&lt;T&gt; = T extends string ? true : false;
+type X = EsString&lt;string | number&gt;;    <span class="c">// boolean  (true | false)</span>
+type Y = EsString&lt;never&gt;;              <span class="c">// never    (unión vacía)</span>
+
+type Estricto&lt;T&gt; = [T] extends [string] ? true : false;
+type Z = Estricto&lt;string | number&gt;;    <span class="c">// false</span>
+
+<span class="c">// key remapping: generar una API desde una forma de datos</span>
+type Setters&lt;T&gt; = {
+  [K in keyof T as `set${Capitalize&lt;string &amp; K&gt;}`]: (v: T[K]) =&gt; void;
+};
+
+<span class="c">// filtrar: mapear a never elimina la clave</span>
+type SoloDatos&lt;T&gt; = { [K in keyof T as T[K] extends Function ? never : K]: T[K] };</code></pre>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Medición</th><th>Instanciaciones</th><th>Check time</th></tr></thead>
+      <tbody>
+        <tr><td>200 rutas, tipos a mano</td><td>2.004</td><td>0,012 s</td></tr>
+        <tr><td>200 rutas, router recursivo, 3 params</td><td>12.487</td><td>0,016 s</td></tr>
+        <tr><td>200 rutas, router recursivo, 15 params</td><td>48.487</td><td>0,052 s</td></tr>
+        <tr><td>Unión de 90.000 miembros</td><td colspan="2">Compila</td></tr>
+        <tr><td>Unión de 100.000 miembros</td><td colspan="2"><code>TS2590</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="caption">Las instanciaciones se multiplican por 24, y aun así son 52 ms. El costo real
+    aparece con recursión sobre datos de tamaño arbitrario, no con un router tipado.</p>
+
+  <h2 id="modelado">Modelar el dominio: cuál de las cuatro</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Si el valor…</th><th>Usá</th><th>Porque</th></tr></thead>
+      <tbody>
+        <tr><td>tiene modos excluyentes</td><td>unión discriminada + <code>assertNever</code></td>
+          <td>Tres opcionales permiten ocho estados y querías cuatro</td></tr>
+        <tr><td>es un literal del código que querés preciso</td><td><code>as const</code></td>
+          <td>Frena el ensanchamiento y los arrays pasan a tuplas readonly</td></tr>
+        <tr><td>es un literal que además debe cumplir un contrato</td>
+          <td><code>as const satisfies</code></td>
+          <td>Valida sin ensanchar: exhaustividad de claves y lectura de literales</td></tr>
+        <tr><td>es un primitivo con significado de dominio</td><td>branded type</td>
+          <td>Dos alias del mismo primitivo son el mismo tipo</td></tr>
+        <tr><td>viene de afuera del proceso</td><td>schema (<code>parse</code>)</td>
+          <td>Los tipos no existen en runtime</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code><span class="c">// unión discriminada: el tag TIENE que quedar literal</span>
+type Estado =
+  | { estado: 'idle' }
+  | { estado: 'cargando' }
+  | { estado: 'listo'; datos: T }
+  | { estado: 'error'; error: Error };
+
+<span class="c">// enum replacement: la lista y el tipo son la misma definición</span>
+const ROLES = ['admin', 'editor', 'lector'] as const;
+type Rol = (typeof ROLES)[number];
+
+const Estado = { Activo: 'activo', Baneado: 'baneado' } as const;
+type Estado = (typeof Estado)[keyof typeof Estado];
+
+<span class="c">// brand: unique symbol, y UN solo constructor que valida</span>
+declare const marca: unique symbol;
+type Brand&lt;T, B&gt; = T &amp; { readonly [marca]: B };
+type Email = Brand&lt;string, 'Email'&gt;;
+const aEmail = (s: string): Email =&gt; {
+  if (!s.includes('@')) throw new Error('email inválido');
+  return s as Email;   <span class="c">// el único cast del codebase para este tipo</span>
+};</code></pre>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Forma</th><th>Valida</th><th>Conserva el tipo preciso</th></tr></thead>
+      <tbody>
+        <tr><td><code>const a: Config = {…}</code></td><td>Sí</td><td>No, ensancha a la anotación</td></tr>
+        <tr><td><code>const b = {…} as Config</code></td><td>No</td><td>No</td></tr>
+        <tr><td><code>const c = {…} satisfies Config</code></td><td>Sí</td><td><strong>Sí</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="caption">Límites medidos de los brands: <code>e.toUpperCase()</code> devuelve
+    <code>string</code> pelado (<code>TS2322</code>), y un <code>JSON.parse</code> asignado a un
+    tipo branded <strong>compila sin quejas</strong>, porque <code>any</code> entra en todos lados.</p>
+
+  <h2 id="tsconfig">tsconfig: los flags que importan</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Flag</th><th>¿Adentro de <code>strict</code>?</th><th>Qué te da</th></tr></thead>
+      <tbody>
+        <tr><td><code>strictNullChecks</code></td><td>Sí</td>
+          <td>El que se lleva casi todo el valor: mata la categoría "cannot read property of
+            undefined"</td></tr>
+        <tr><td><code>noImplicitAny</code></td><td>Sí</td><td><code>TS7006</code> en parámetros sin tipo</td></tr>
+        <tr><td><code>strictFunctionTypes</code></td><td>Sí</td>
+          <td>Contravarianza en propiedades función. No en métodos</td></tr>
+        <tr><td><code>useUnknownInCatchVariables</code></td><td>Sí</td>
+          <td>Lo capturado es <code>unknown</code>, que es la verdad</td></tr>
+        <tr><td><code>noUncheckedIndexedAccess</code></td><td><strong>No</strong></td>
+          <td><code>arr[i]</code> devuelve <code>T | undefined</code>. Fricción real en loops</td></tr>
+        <tr><td><code>exactOptionalPropertyTypes</code></td><td><strong>No</strong></td>
+          <td>Distingue ausente de presente-en-undefined. Load-bearing en APIs de PATCH</td></tr>
+        <tr><td><code>isolatedModules</code></td><td>No</td>
+          <td>Compatibilidad con transpiladores por archivo</td></tr>
+        <tr><td><code>skipLibCheck</code></td><td>No</td>
+          <td>No chequea los <code>.d.ts</code> de node_modules. Acelera mucho y no baja la
+            seguridad de tu código</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p><strong>Migrar JavaScript:</strong> <code>allowJs</code> y <code>checkJs</code>,
+    <code>// @ts-check</code> archivo por archivo, renombrar a <code>.ts</code> a medida que cada
+    uno queda limpio, y un ratchet en CI con el conteo de errores que solo puede bajar.
+    <code>@ts-expect-error</code> antes que <code>@ts-ignore</code>: el primero falla con
+    <code>TS2578</code> cuando el problema que tapaba desaparece.</p>
+
+  <div class="callout note">
+    <span class="label">Dos cambios de TypeScript 7 que medí</span>
+    <p><code>strict</code> viene <strong>activado por defecto</strong> en la CLI de tsc 7.0.2 (en
+      5.9.3 seguía apagado), y <code>moduleResolution: node10</code> fue eliminado:
+      <code>error TS5108: Option 'moduleResolution=node10' has been removed</code>.</p>
+  </div>
+
+  <h2 id="enums">Enums: la comparación completa</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th></th><th>Runtime</th><th>Estructural</th><th>Iterable</th><th>Problema</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>enum numérico</td><td>Objeto + mapeo inverso</td><td>No</td><td>Con ruido</td>
+          <td>Una variable <code>number</code> entra sin error</td></tr>
+        <tr><td>enum de strings</td><td>Objeto</td><td><strong>No</strong></td><td>Sí</td>
+          <td>Obliga a cada caller a importar el enum</td></tr>
+        <tr><td><code>const enum</code></td><td>tsc inlinea; esbuild emite el objeto</td><td>No</td>
+          <td>No</td><td>Se degrada en silencio con transpiladores por archivo</td></tr>
+        <tr><td>unión de literales</td><td>Nada</td><td>Sí</td><td>No</td>
+          <td>No hay valor para iterar</td></tr>
+        <tr><td>const object + unión derivada</td><td>Un objeto común</td><td>Sí</td><td>Sí</td>
+          <td>Dos líneas en vez de una</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code><span class="c">// medido en Node v25.1.0, enum Nivel { Bajo, Medio, Alto }</span>
+Object.keys(Nivel)   <span class="c">// ["0","1","2","Bajo","Medio","Alto"]  &lt;- seis, no tres</span>
+Nivel[1]             <span class="c">// "Medio"</span></code></pre>
+
+  <h2 id="decorators">Decorators y la inyección de dependencias</h2>
+
+  <pre><code><span class="c">// lo que emite --experimentalDecorators --emitDecoratorMetadata</span>
+__metadata("design:paramtypes", [Repo, Object, String])
+
+<span class="c">// y lo que se lee en runtime, con reflect-metadata:</span>
+Reflect.getMetadata('design:paramtypes', Servicio)
+<span class="c">// [ 'Repo', 'Object', 'String' ]</span></code></pre>
+
+  <ul>
+    <li>Corren <strong>una vez</strong>, al definirse la clase, no por instancia.</li>
+    <li>Una <code>interface</code> sale como <code>Object</code>: por eso <strong>no se puede
+      inyectar una interface</strong> y hace falta un token con <code>@Inject</code>.</li>
+    <li>Dos sabores incompatibles: los legacy (<code>experimentalDecorators</code>, sobre los que
+      están Angular y Nest) y los estándar de TC39 (TypeScript 5.0, sin flags).</li>
+    <li>Los estándar todavía <strong>no tienen parameter decorators</strong>
+      (<code>TS1206: Decorators are not valid here</code>), que es lo que la inyección necesita.
+      Por eso los frameworks no migran.</li>
+    <li>Costo: mueven errores de compilación a errores de bootstrap, esconden el control flow
+      (guards, interceptors, pipes) y complican el tree shaking.</li>
+  </ul>
+
+  <h2 id="borde">El borde con el runtime</h2>
+
+  <pre><code>import { z } from 'zod';
+
+const Usuario = z.object({
+  id: z.uuid(),
+  email: z.email(),
+  createdAt: z.iso.datetime(),
+});
+type Usuario = z.infer&lt;typeof Usuario&gt;;   <span class="c">// una sola fuente de verdad</span>
+
+<span class="c">// sin parse: sinValidar.createdAt -&gt; undefined, y el compilador contento</span>
+<span class="c">// con parse:</span>
+<span class="c">//   path=["email"]     invalid_format :: Invalid email address</span>
+<span class="c">//   path=["createdAt"] invalid_type   :: expected string, received undefined</span>
+
+const env = z.object({
+  DATABASE_URL: z.url(),
+  NODE_ENV: z.enum(['development', 'test', 'production']),
+}).parse(process.env);   <span class="c">// que reviente en el boot, no a las 3 AM</span></code></pre>
+
+  <p><strong>Los bordes:</strong> respuestas HTTP, bodies de request, mensajes de colas y eventos,
+    variables de entorno, localStorage, argumentos de CLI, archivos.
+    <strong>Parse, don't validate:</strong> un <code>validate</code> devuelve boolean y te deja el
+    valor sin tipar; un <code>parse</code> devuelve el valor tipado, y tenerlo ya es la prueba de
+    que el chequeo corrió. Validá una vez en el borde y confiá hacia adentro.</p>
+
+  <h3>Archivos de declaración</h3>
+
+  <ul class="tight">
+    <li>Orden de resolución: campo <code>types</code> o condición <code>types</code> del
+      <code>exports</code> del paquete, y si no hay, <code>@types/&lt;paquete&gt;</code>.</li>
+    <li>Nada verifica un <code>.d.ts</code> contra el JavaScript real. Puede mentir, y miente en
+      silencio después de un upgrade.</li>
+    <li>Sin tipos: <code>declare module 'x';</code> desbloquea en diez segundos y vuelve
+      <code>any</code> todo lo que toque. Tipar la superficie que usás lleva diez minutos y
+      conviene casi siempre.</li>
+    <li>Tipos mal: si el arreglo es aditivo, augmentation; si un tipo es incorrecto,
+      <code>patch-package</code> o un módulo wrapper con el cast confinado ahí.</li>
+    <li>Para diagnosticar exports duales ESM/CJS: <a href="https://arethetypeswrong.github.io/">arethetypeswrong.github.io</a>.</li>
+  </ul>
+
+  <h2 id="beats">Las 20 preguntas, en beats</h2>
+
+  <p>Para repasar en voz alta. Cada línea es el índice memorizable de una respuesta completa; el
+    desarrollo está en la lección que se indica.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>#</th><th>Pregunta</th><th>Beats</th></tr></thead>
+      <tbody>
+        <tr><td><code>01</code></td><td>Tipado estructural: qué significa y dónde muerde
+          <br><a href="../lessons/0201-tipado-estructural-varianza.html">0201</a></td>
+          <td>Qué compara · Por qué tuvo que ser así · Excess property check · Dónde muerde: los
+            ids · La mordida profunda: varianza · Métodos bivariantes · Qué hago en la práctica</td></tr>
+        <tr><td><code>02</code></td><td><code>any</code>, <code>unknown</code>, <code>never</code>
+          <br><a href="../lessons/0202-any-unknown-never-narrowing.html">0202</a></td>
+          <td>Tres preguntas distintas · <code>any</code> se contagia · <code>unknown</code> con
+            disciplina · Cómo salís de un unknown · Predicados y assertions ·
+            <code>never</code> y exhaustividad · Dónde el compilador te cree de más</td></tr>
+        <tr><td><code>03</code></td><td><code>type</code> contra <code>interface</code>
+          <br><a href="../lessons/0203-type-interface-derivar.html">0203</a></td>
+          <td>La respuesta corta · Merging · Para qué sirve de verdad · Expresividad ·
+            <code>extends</code> contra <code>&amp;</code> · El argumento que no uso · Mi default</td></tr>
+        <tr><td><code>04</code></td><td>Genéricos y constraints, e inferencia
+          <br><a href="../lessons/0204-genericos-condicionales-mapped.html">0204</a></td>
+          <td>Un cable · La regla de las dos apariciones · Constraints · La inferencia sale de los
+            argumentos · Condicionales · Mapped types · Lo que cuesta</td></tr>
+        <tr><td><code>05</code></td><td>Condicionales, <code>infer</code> y distribución
+          <br><a href="../lessons/0204-genericos-condicionales-mapped.html">0204</a></td>
+          <td>Es el <code>if</code> · <code>infer</code> es pattern matching · Distribuye sobre
+            uniones · Los corchetes la apagan · De ahí salen Exclude y compañía · Sobre
+            <code>never</code> da <code>never</code></td></tr>
+        <tr><td><code>06</code></td><td>Mapped types y modificadores
+          <br><a href="../lessons/0204-genericos-condicionales-mapped.html">0204</a></td>
+          <td>Es el <code>for</code> · Modificadores con más y menos · Key remapping con
+            <code>as</code> · Filtrar con <code>never</code> · Homomorfismo · Derivar en vez de
+            duplicar</td></tr>
+        <tr><td><code>07</code></td><td>Uniones discriminadas
+          <br><a href="../lessons/0205-modelar-dominio.html">0205</a></td>
+          <td>El problema de los flags · Qué es · Estados ilegales irrepresentables · El narrowing
+            sale gratis · Exhaustividad · El tag que se ensancha · El costo</td></tr>
+        <tr><td><code>08</code></td><td>Narrowing, predicados y assertion functions
+          <br><a href="../lessons/0202-any-unknown-never-narrowing.html">0202</a></td>
+          <td>Control flow graph · Los chequeos que entiende · El helper rompe el narrowing ·
+            <code>v is T</code> · El predicado no se verifica · <code>asserts v is T</code> ·
+            Los límites reales</td></tr>
+        <tr><td><code>09</code></td><td>Covarianza, contravarianza y unsoundness
+          <br><a href="../lessons/0201-tipado-estructural-varianza.html">0201</a></td>
+          <td>Covarianza: contenedores y retornos · Contravarianza: parámetros ·
+            <code>strictFunctionTypes</code> · Métodos bivariantes a propósito · El agujero del
+            array mutable · <code>readonly</code> lo cierra</td></tr>
+        <tr><td><code>10</code></td><td>Utility types, y escribir Pick y Omit
+          <br><a href="../lessons/0203-type-interface-derivar.html">0203</a></td>
+          <td>Son código común · Los seis de todos los días · Los filtros de unión · La familia de
+            <code>infer</code> · Omit es flojo · Record fuerza exhaustividad · Derivar de una
+            fuente</td></tr>
+        <tr><td><code>11</code></td><td>Declaration merging y augmentation
+          <br><a href="../lessons/0203-type-interface-derivar.html">0203</a></td>
+          <td>Dos interfaces se fusionan · <code>declare module</code> cruza el paquete · El caso
+            <code>req.user</code> · <code>declare global</code> y ProcessEnv · El archivo tiene que
+            ser módulo · Es solo aditiva</td></tr>
+        <tr><td><code>12</code></td><td><code>satisfies</code>
+          <br><a href="../lessons/0205-modelar-dominio.html">0205</a></td>
+          <td>La anotación valida y ensancha · El cast no valida · <code>satisfies</code> hace las
+            dos · El caso de la config · Rutas y mapas de permisos · Compone con
+            <code>as const</code> · Es solo compile-time</td></tr>
+        <tr><td><code>13</code></td><td><code>as const</code> y widening
+          <br><a href="../lessons/0205-modelar-dominio.html">0205</a></td>
+          <td>La inferencia ensancha · <code>const</code> no alcanza adentro de objetos ·
+            <code>as const</code> es recursivo · El patrón de la unión derivada · Esencial para el
+            discriminante · <code>readonly</code> no congela nada</td></tr>
+        <tr><td><code>14</code></td><td>Enums contra uniones y const objects
+          <br><a href="../lessons/0206-borde-runtime.html">0206</a></td>
+          <td>Emiten código · Los numéricos y su agujero · Los de string son nominales ·
+            <code>const enum</code> se degrada · La unión de literales · El const object</td></tr>
+        <tr><td><code>15</code></td><td>Decorators, y por qué Nest los necesita
+          <br><a href="../lessons/0206-borde-runtime.html">0206</a></td>
+          <td>Corren al definir la clase · Dos sabores incompatibles ·
+            <code>emitDecoratorMetadata</code> · Cómo resuelve Nest · Por qué no se inyecta una
+            interface · Routing declarativo · El costo</td></tr>
+        <tr><td><code>16</code></td><td>tsconfig y migrar a strict
+          <br><a href="../lessons/0206-borde-runtime.html">0206</a></td>
+          <td><code>strict</code> es un paquete · <code>strictNullChecks</code> se lleva el valor ·
+            <code>noUncheckedIndexedAccess</code> · <code>exactOptionalPropertyTypes</code> ·
+            Migrar incremental con ratchet · <code>@ts-expect-error</code></td></tr>
+        <tr><td><code>17</code></td><td>Template literal types
+          <br><a href="../lessons/0204-genericos-condicionales-mapped.html">0204</a></td>
+          <td>Construir strings en tipos · Con uniones se multiplican · <code>infer</code> parsea ·
+            Routers, i18n, emitters tipados · Los cuatro intrínsecos · El tope de 100.000</td></tr>
+        <tr><td><code>18</code></td><td>Branded types
+          <br><a href="../lessons/0205-modelar-dominio.html">0205</a></td>
+          <td>Dos alias son el mismo tipo · El brand es un fantasma ·
+            <code>unique symbol</code> · Un solo constructor que valida · Dónde paga · Se pierde
+            cruzando JSON</td></tr>
+        <tr><td><code>19</code></td><td>Archivos de declaración
+          <br><a href="../lessons/0206-borde-runtime.html">0206</a></td>
+          <td>Qué es un <code>.d.ts</code> · Orden de resolución · Los exports duales · Sin tipos:
+            el stopgap y el bueno · Tipos mal: augmentar, patchear o envolver · Contribuir
+            upstream</td></tr>
+        <tr><td><code>20</code></td><td>Validación en runtime
+          <br><a href="../lessons/0206-borde-runtime.html">0206</a></td>
+          <td>TypeScript no existe en runtime · Cuáles son los bordes · Parse, don't validate ·
+            El schema como fuente única · Las variables de entorno · Lo poco que sí emite · El
+            costo</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="norepetir">Errores a no repetir</h2>
+
+  <ul>
+    <li>"Un alias de tipo te protege de confundir dos ids" &rarr; documenta, no protege. Los dos
+      siguen siendo <code>string</code>.</li>
+    <li>"No podés pasar propiedades de más" &rarr; no podés en un <strong>literal fresco</strong>.
+      Por variable sí.</li>
+    <li>"<code>strictFunctionTypes</code> chequea todos los parámetros" &rarr; solo los de
+      propiedades declaradas como tipo función.</li>
+    <li>"<code>never</code> es cuando una función no devuelve nada" &rarr; eso es
+      <code>void</code>. <code>never</code> es cuando no <em>llega</em> a devolver.</li>
+    <li>"El narrowing se pierde después de un <code>await</code>" &rarr; sobrevive. Se pierde en
+      callbacks, y solo con variables reasignadas.</li>
+    <li>"Un type predicate valida" &rarr; afirma. El cuerpo no se verifica: un
+      <code>return true</code> compila.</li>
+    <li>"<code>extends</code> y <code>&amp;</code> son lo mismo" &rarr; uno chequea al declarar, el
+      otro produce <code>never</code> en silencio.</li>
+    <li>"<code>Omit</code> saca esa propiedad" &rarr; si existe. Si el nombre está mal, no saca
+      nada y no avisa.</li>
+    <li>"Un condicional evalúa si el tipo cumple" &rarr; con un parámetro pelado y una unión,
+      distribuye.</li>
+    <li>"<code>as const</code> hace el objeto inmutable" &rarr; en compilación. En runtime hace
+      falta <code>Object.freeze</code>.</li>
+    <li>"<code>satisfies</code> valida el objeto" &rarr; en compilación, sobre un literal del
+      código fuente.</li>
+    <li>"Los enums numéricos ya son seguros" &rarr; una variable <code>number</code> sigue
+      entrando.</li>
+    <li>"Los <code>const enum</code> rompen con esbuild" &rarr; se degradan en silencio, que es
+      peor.</li>
+    <li>"Tipé la respuesta de la API" &rarr; la afirmaste. Chequearla es otra cosa.</li>
+  </ul>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="../lessons/0201-tipado-estructural-varianza.html">0201 Estructural</a>
+    <a href="../lessons/0202-any-unknown-never-narrowing.html">0202 Narrowing</a>
+    <a href="../lessons/0203-type-interface-derivar.html">0203 type/interface</a>
+    <a href="../lessons/0204-genericos-condicionales-mapped.html">0204 Nivel de tipos</a>
+    <a href="../lessons/0205-modelar-dominio.html">0205 Modelado</a>
+    <a href="../lessons/0206-borde-runtime.html">0206 Runtime</a>
+    <a href="https://www.typescriptlang.org/docs/handbook/intro.html">Handbook oficial</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>

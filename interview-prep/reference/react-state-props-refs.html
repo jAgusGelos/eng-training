@@ -1,0 +1,182 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Referencia · State, props, refs y Context</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Referencia</p>
+    <h1>State, props, refs y Context</h1>
+    <p class="standfirst">Dónde vive cada valor en React, y qué cuesta cada decisión.</p>
+    <div class="meta-row">
+      <span>De las lecciones <a href="../lessons/0005-state-props-refs.html">05</a> y
+        <a href="../lessons/0006-context-costo.html">06</a></span>
+      <span>Pensada para imprimir</span>
+    </div>
+  </header>
+
+  <h2 id="tabla">La tabla</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th></th><th>prop</th><th>state</th><th>ref</th></tr></thead>
+      <tbody>
+        <tr><td><strong>De dónde viene</strong></td><td>Del padre</td>
+          <td>Del propio componente</td><td>Del propio componente</td></tr>
+        <tr><td><strong>Se modifica</strong></td><td>No, es de solo lectura</td>
+          <td>Solo con el setter</td><td>Sí, directo</td></tr>
+        <tr><td><strong>Re-renderiza</strong></td><td>Sí</td><td>Sí</td><td><strong>No</strong></td></tr>
+        <tr><td><strong>Qué valor leés</strong></td><td>El de este render</td>
+          <td>El de este render, congelado</td><td>Siempre el último</td></tr>
+        <tr><td><strong>Leerlo en el render</strong></td><td>Sí</td><td>Sí</td>
+          <td><strong>No</strong></td></tr>
+        <tr><td><strong>Sobrevive al re-render</strong></td><td>Sí</td><td>Sí</td><td>Sí</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout key">
+    <span class="label">La regla de decisión</span>
+    <p>1. ¿Viene del padre? &rarr; <strong>prop</strong><br>
+       2. ¿El render lo lee (aunque no se pinte)? &rarr; <strong>state</strong><br>
+       3. Si no &rarr; <strong>ref</strong></p>
+  </div>
+
+  <h2 id="refs">Refs</h2>
+
+  <h3>Los dos usos</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Uso</th><th>Ejemplos</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Handle al DOM</strong></td>
+          <td><code>focus()</code>, <code>scrollIntoView()</code>, <code>play()</code>,
+            <code>getBoundingClientRect()</code>, integrar librerías no-React (mapas, charts)</td></tr>
+        <tr><td><strong>Caja mutable</strong></td>
+          <td>id de <code>setInterval</code>, valor anterior de una prop,
+            <code>AbortController</code>, flag de "ya inicializado", contador de reintentos</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Las reglas</h3>
+  <pre><code><span class="c">// MAL: crea el objeto en cada render</span>
+const ws = useRef(new WebSocket(url));
+
+<span class="c">// BIEN: inicialización perezosa (la única lectura válida en render)</span>
+const ws = useRef(null);
+if (!ws.current) ws.current = new WebSocket(url);
+
+<span class="c">// MAL: leer current durante el render</span>
+return &lt;div&gt;{contadorRef.current}&lt;/div&gt;;
+
+<span class="c">// BIEN: tocarlo en effects y handlers</span>
+useEffect(() =&gt; { contadorRef.current += 1; });</code></pre>
+
+  <ul class="tight">
+    <li>React 19: <code>ref</code> es una prop normal, <code>forwardRef</code> ya no hace falta.</li>
+    <li><code>useImperativeHandle</code> expone una API acotada en vez del nodo crudo.</li>
+    <li>Callback refs para medir nodos o listas dinámicas. En React 19 pueden devolver cleanup.</li>
+  </ul>
+
+  <h2 id="snapshot">El state está congelado</h2>
+
+  <pre><code>setCount(count + 1);   <span class="c">// count vale lo mismo en las tres</span>
+setCount(count + 1);
+setCount(count + 1);   <span class="c">// resultado: +1</span>
+
+setCount(c =&gt; c + 1);  <span class="c">// forma funcional</span>
+setCount(c =&gt; c + 1);
+setCount(c =&gt; c + 1);  <span class="c">// resultado: +3</span></code></pre>
+
+  <p>Cada render tiene su snapshot del state. Un ref no está congelado, y por eso es la salida
+    a los <em>stale closures</em>.</p>
+
+  <h2 id="context">Context</h2>
+
+  <h3>Cuándo sí</h3>
+  <p>Las tres condiciones juntas: <strong>transversal</strong> a un subárbol amplio,
+    <strong>cambia poco</strong>, y el camino por props sería largo. Casos: tema, idioma,
+    usuario autenticado, feature flags, routing, inyección de dependencias, y componentes
+    compuestos (<code>Tabs</code> con sus <code>Tab</code>).</p>
+
+  <h3>Los tres problemas</h3>
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Problema</th><th>Por qué</th><th>Mitigación</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>Re-renders sin granularidad</strong></td>
+          <td>Al cambiar el value re-renderizan todos los consumidores. No hay selectores.
+            <strong><code>memo</code> no salva</strong>: el aviso llega por el hook, no por props</td>
+          <td><code>useMemo</code> en el value; partir en varios contexts (state y dispatch);
+            librería con selectores</td>
+        </tr>
+        <tr>
+          <td><strong>Acopla al árbol</strong></td>
+          <td>No reutilizable fuera del provider, no testeable sin montarlo, dependencia
+            invisible en la firma</td>
+          <td>Composición: pasar JSX por <code>children</code></td>
+        </tr>
+        <tr>
+          <td><strong>No es un state manager</strong></td>
+          <td>Sin normalización, middleware, devtools ni persistencia</td>
+          <td>Zustand, Jotai, Redux Toolkit</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code><span class="c">// MAL: objeto nuevo en cada render del provider</span>
+&lt;Ctx.Provider value={{ user, setUser }}&gt;
+
+<span class="c">// BIEN</span>
+const value = useMemo(() =&gt; ({ user, setUser }), [user]);
+&lt;Ctx.Provider value={value}&gt;
+
+<span class="c">// MEJOR para state + dispatch: dos contexts</span>
+&lt;StateCtx.Provider value={state}&gt;
+  &lt;DispatchCtx.Provider value={dispatch}&gt;   <span class="c">// dispatch es estable</span></code></pre>
+
+  <h3>Qué usar según el caso</h3>
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Tipo de estado</th><th>Herramienta</th></tr></thead>
+      <tbody>
+        <tr><td>Transversal y casi inmutable</td><td><strong>Context</strong></td></tr>
+        <tr><td>Datos de una API (loading, caché, revalidación)</td>
+          <td><strong>React Query / SWR</strong></td></tr>
+        <tr><td>Estado de cliente que cambia seguido</td>
+          <td><strong>Zustand / Jotai / RTK</strong></td></tr>
+        <tr><td>Prop drilling de dos o tres niveles</td><td><strong>Composición</strong></td></tr>
+        <tr><td>API interna de un componente compuesto</td><td><strong>Context local</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="errores">Errores a no repetir</h2>
+
+  <ul>
+    <li>"El ref sirve para el DOM" &rarr; ese es <em>un</em> uso. La definición es "caja mutable
+      que no re-renderiza".</li>
+    <li>"Si no se pinta, va en ref" &rarr; <strong>si el render lo lee</strong>, es state,
+      aunque no se pinte.</li>
+    <li>"<code>memo</code> arregla los re-renders de Context" &rarr; no, el aviso llega por el
+      hook.</li>
+    <li>"Context reemplaza a Redux" &rarr; es transporte, no gestión de estado.</li>
+    <li>Poner datos de API en Context &rarr; eso es React Query.</li>
+    <li>Olvidar el <code>useMemo</code> en el <code>value</code> del provider.</li>
+  </ul>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="../lessons/0005-state-props-refs.html">Lección 05</a>
+    <a href="../lessons/0006-context-costo.html">Lección 06</a>
+    <a href="glosario.html">Glosario</a>
+    <a href="https://react.dev/learn/referencing-values-with-refs">Doc oficial</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>

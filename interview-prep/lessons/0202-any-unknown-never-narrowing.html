@@ -1,0 +1,471 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0202 · any, unknown, never y narrowing</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/typescript-lab.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0202 · TypeScript</p>
+    <h1><code>any</code>, <code>unknown</code>, <code>never</code>, y cómo se recupera un tipo</h1>
+    <p class="standfirst">Los tres bordes del sistema de tipos y el mecanismo que te devuelve un
+      tipo concreto a partir de un valor que no conocés. Incluye una medición que contradice lo
+      que casi todo el mundo dice sobre los límites del narrowing.</p>
+    <div class="meta-row">
+      <span>17 minutos</span>
+      <span>Corpus: <code>typescript-02</code>, <code>typescript-08</code></span>
+      <span>Requiere la <a href="0201-tipado-estructural-varianza.html">0201</a></span>
+      <span>tsc 7.0.2, Node v25.1.0</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">El problema</h2>
+
+  <p><code>JSON.parse</code> está declarado como que devuelve <code>any</code>. O sea que
+    <strong>todos los datos que entran a tu programa desde la red entran sin chequear</strong>, y
+    lo que es peor, sin que nada se queje. Un <code>any</code> en un borde se propaga hacia
+    adentro y va apagando el chequeo por donde pasa, en silencio.</p>
+
+  <p>La pregunta de entrevista es "diferencia entre <code>any</code>, <code>unknown</code> y
+    <code>never</code>", y la respuesta de manual (uno acepta todo, otro también pero te obliga a
+    chequear, el tercero no tiene valores) puntúa cinco. Lo que se está midiendo es si sabés
+    <strong>qué hacés</strong> con cada uno.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer: <code>never</code> es el tipo que no tiene ningún valor
+      posible. Nada se puede asignar a un <code>never</code>. Decí en voz alta para qué sirve un
+      tipo al que no le podés asignar nada.</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>Sirve para expresar imposibilidad, y de ahí salen sus dos usos. Uno: una función que
+        siempre tira devuelve <code>never</code>, porque nunca llega a devolver un valor. Dos, y
+        este es el que paga: si en el <code>default</code> de un switch podés probar que el valor
+        es <code>never</code>, probaste que manejaste todos los casos. El día que alguien agrega
+        una variante a la unión, esa asignación deja de compilar.</p>
+      <p>Y a nivel de tipos, <code>never</code> es el elemento neutro de las uniones: una rama de
+        un condicional distributivo que da <code>never</code> desaparece del resultado. Eso es lo
+        que hace funcionar a <code>Exclude</code>, y lo vemos en la 0204.</p>
+    </div>
+  </div>
+
+  <h2 id="tres">Los tres bordes</h2>
+
+  <p>Cada uno contesta una pregunta distinta:</p>
+
+  <dl>
+    <dt><code>any</code></dt>
+    <dd>"No sé qué es esto y no quiero que me chequeen." Toda operación está permitida. Es una
+      puerta de escape.</dd>
+
+    <dt><code>unknown</code></dt>
+    <dd>"Tampoco sé qué es, pero no lo tocás hasta probar qué es." La misma ignorancia, disciplina
+      opuesta.</dd>
+
+    <dt><code>never</code></dt>
+    <dd>"Esto no puede pasar." El tipo sin valores. Sirve para probar que algo es inalcanzable.</dd>
+  </dl>
+
+  <div class="tslab full" data-tslab>
+    <script type="application/json">
+    {
+      "title": "Los tres, en el compilador",
+      "version": "tsc 7.0.2 · --strict",
+      "cases": [
+        {
+          "label": "any se contagia",
+          "code": "declare function leerConfig(): any;\n\nconst c = leerConfig();\nconst puerto = c.servidor.puerto;\npuerto.toUpperCase();\npuerto.metodoQueNoExiste();",
+          "out": "(sin errores)",
+          "status": "ok",
+          "note": "El peligro no es el valor, es la propagación: <code>puerto</code> también es <code>any</code>, así que llamarle un método de string a un número, o uno inventado, pasa sin una sola queja. Un <code>any</code> en un borde borra la seguridad de un módulo entero."
+        },
+        {
+          "label": "unknown te frena",
+          "code": "declare function leerConfig(): unknown;\n\nconst c = leerConfig();\nconst puerto = c.servidor.puerto;",
+          "out": "c2-unknown.ts(4,16): error TS18046: 'c' is of type 'unknown'.",
+          "status": "error",
+          "note": "Acepta exactamente los mismos valores que <code>any</code>. La diferencia es que no te deja hacer nada hasta que angostes: con <code>typeof</code>, con <code>instanceof</code>, con un predicado, o con un parse de schema."
+        },
+        {
+          "label": "el catch",
+          "code": "try {\n  JSON.parse('{');\n} catch (e) {\n  console.log(e.message);\n}",
+          "out": "c3-catch.ts(4,15): error TS18046: 'e' is of type 'unknown'.",
+          "status": "error",
+          "note": "Desde TypeScript 4.4, con <code>useUnknownInCatchVariables</code> (viene adentro de <code>strict</code>), lo capturado es <code>unknown</code>. Y está bien, porque JavaScript deja tirar cualquier cosa: un string, un número, <code>null</code>. Asumir que tiene <code>.message</code> es la fuente clásica de un segundo error mientras manejás el primero."
+        },
+        {
+          "label": "never prueba exhaustividad",
+          "code": "type Estado =\n  | { tipo: 'idle' }\n  | { tipo: 'listo'; datos: string }\n  | { tipo: 'error'; error: Error };\n\nfunction assertNever(x: never): never {\n  throw new Error(`Caso sin manejar: ${JSON.stringify(x)}`);\n}\n\nfunction render(e: Estado): string {\n  switch (e.tipo) {\n    case 'idle':  return 'nada';\n    case 'listo': return e.datos;\n    default:      return assertNever(e);\n  }\n}",
+          "out": "c4-never.ts(14,38): error TS2345: Argument of type '{ tipo: \"error\"; error: Error; }' is not assignable to parameter of type 'never'.",
+          "status": "error",
+          "note": "Mirá el mensaje: el compilador <strong>te nombra la variante que te falta</strong>. Eso es el patrón entero. Si en vez de faltar un caso hubieras agregado una variante nueva a la unión, el mismo error aparece en <em>todos</em> los switches que consumen ese tipo, y tenés la lista completa de lugares para tocar."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <div class="callout key">
+    <span class="label">El hábito que vale la pena copiar</span>
+    <p>Envolvé <code>JSON.parse</code> en una función que devuelva <code>unknown</code> en vez de
+      <code>any</code>. Es una línea, y fuerza que la validación ocurra en el borde exacto donde
+      el dato llega en vez de a tres capas de distancia, cuando ya se mezcló con datos que sí
+      confiás.</p>
+    <pre><code>const parseJson = (s: string): unknown =&gt; JSON.parse(s);</code></pre>
+  </div>
+
+  <h2 id="narrowing">Cómo se recupera un tipo</h2>
+
+  <p><strong>Narrowing</strong> es lo que hace que TypeScript se sienta inteligente y no
+    burocrático. Tenés un valor que puede ser <code>string</code> o <code>null</code>; adentro de
+    un <code>if</code> que descarta el <code>null</code>, el compilador ya sabe que es
+    <code>string</code>. No hace falta decírselo ni castear: arma un grafo de control flow de la
+    función y va rastreando qué puede ser cada variable en cada punto.</p>
+
+  <p>Los chequeos que entiende de fábrica: <code>typeof</code>, <code>instanceof</code>, el
+    operador <code>in</code>, truthiness, igualdad contra un literal y
+    <code>Array.isArray</code>. Con eso resolvés la mayoría de los casos y no necesitás nada
+    más.</p>
+
+  <p>El problema aparece cuando extraés el chequeo a un helper:</p>
+
+  <div class="tslab full" data-tslab>
+    <script type="application/json">
+    {
+      "title": "Cuando el chequeo sale de la función",
+      "version": "tsc 7.0.2 · --strict",
+      "cases": [
+        {
+          "label": "helper que devuelve boolean",
+          "code": "function tieneTexto(v: string | null): boolean {\n  return v !== null && v.length > 0;\n}\n\nfunction usar(v: string | null): number {\n  if (tieneTexto(v)) return v.length;\n  return 0;\n}",
+          "out": "c5-helper.ts(6,29): error TS18047: 'v' is possibly 'null'.",
+          "status": "error",
+          "note": "El compilador ve una función que devuelve <code>boolean</code>, y un boolean no le dice nada sobre <em>qué es</em> el valor. Se perdió el hilo entero."
+        },
+        {
+          "label": "con type predicate",
+          "code": "function tieneTexto(v: string | null): v is string {\n  return v !== null && v.length > 0;\n}\n\nfunction usar(v: string | null): number {\n  if (tieneTexto(v)) return v.length;\n  return 0;\n}",
+          "out": "(sin errores)",
+          "status": "ok",
+          "note": "<code>v is string</code> le dice al compilador <em>qué prueba</em> un resultado verdadero. Con eso el narrowing funciona en el call site igual que si hubieras escrito el chequeo inline."
+        },
+        {
+          "label": "el predicado que miente",
+          "code": "type Usuario = { id: string; email: string };\n\nfunction esUsuario(v: unknown): v is Usuario {\n  return true;\n}",
+          "out": "(sin errores)",
+          "status": "ok",
+          "note": "<strong>Acá está el filo.</strong> El compilador no verifica que el cuerpo chequee lo que declarás. Un predicado es una aserción, tan peligrosa como un cast, y peor en una cosa: parece validación, así que en un code review nadie la mira dos veces."
+        },
+        {
+          "label": "filter, TS 5.5 y filter(Boolean)",
+          "code": "const lista: (string | null)[] = ['a', null, 'b'];\n\nconst limpia: string[] = lista.filter(x => x !== null);\nconst conBoolean: string[] = lista.filter(Boolean);",
+          "out": "c8-filter.ts(4,7): error TS2322: Type '(string | null)[]' is not assignable to type 'string[]'.\n  Type 'string | null' is not assignable to type 'string'.\n    Type 'null' is not assignable to type 'string'.",
+          "status": "error",
+          "note": "La línea 3 <strong>anda</strong>: desde TypeScript 5.5 el compilador infiere el predicado solo cuando el cuerpo es un chequeo simple sobre el parámetro. La línea 4 <strong>no</strong>: <code>filter(Boolean)</code> sigue fallando, porque <code>Boolean</code> está declarado devolviendo <code>boolean</code> y ahí no hay nada que inferir. El corpus decía que ese caso ya estaba resuelto; medido, no lo está."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <p>La variante que tira en vez de devolver un boolean se llama <strong>assertion
+    function</strong>, y es mi favorita de las dos:</p>
+
+  <pre><code>function assertDefined&lt;T&gt;(v: T, msg?: string): asserts v is NonNullable&lt;T&gt; {
+  if (v == null) throw new Error(msg ?? 'se esperaba un valor');
+}
+
+const encontrado = usuarios.find(u =&gt; u.id === id);
+assertDefined(encontrado, `no existe el usuario ${id}`);
+encontrado.nombre;   <span class="c">// angostado, sin ! y sin cast</span></code></pre>
+
+  <aside class="side">La alternativa es el <code>!</code>, que le dice al compilador "confiá en
+    mí" y produce un <code>Cannot read properties of undefined</code> inservible tres capas más
+    adelante. Misma ergonomía, modo de falla muchísimo mejor: explota en la línea donde la
+    suposición dejó de ser cierta, con el mensaje que escribiste vos.</aside>
+
+  <h2 id="limites">Dónde el compilador te cree de más</h2>
+
+  <p>Acá está la parte que casi todo el material explica mal, incluido el corpus del que salió
+    esta lección. La versión que circula es "el narrowing se pierde adentro de closures y después
+    de un <code>await</code>, porque el compilador no puede probar que el valor no cambió". Lo
+    medí y es falso en la mitad importante.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Situación</th><th>¿Se pierde el narrowing?</th><th>Medido</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>Después de un <code>await</code></td>
+          <td><strong>No.</strong> Sobrevive intacto</td>
+          <td>Compila sin errores</td>
+        </tr>
+        <tr>
+          <td>Después de llamar una función que <em>sí</em> lo pone en <code>null</code></td>
+          <td><strong>No.</strong> El compilador asume que nadie mutó nada</td>
+          <td>Compila, y explota en runtime</td>
+        </tr>
+        <tr>
+          <td>Adentro de un callback, con la variable reasignada en algún lado</td>
+          <td><strong>Sí</strong></td>
+          <td><code>error TS18047</code></td>
+        </tr>
+        <tr>
+          <td>Adentro de un callback, variable nunca reasignada</td>
+          <td><strong>No.</strong> Es efectivamente const</td>
+          <td>Compila sin errores</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>El caso del medio es el que importa, porque es el que rompe. Este código compila con
+    <code>--strict</code> y cero errores:</p>
+
+  <pre><code>let cache: string | null = 'hola';
+
+function limpiar() { cache = null; }
+
+function largo(): number {
+  if (cache !== null) {
+    limpiar();
+    return cache.length;   <span class="c">// el compilador cree que acá es string</span>
+  }
+  return 0;
+}</code></pre>
+
+  <p>Y en runtime, con Node v25.1.0:</p>
+
+  <pre><code><span class="c">TypeError: Cannot read properties of null (reading 'length')</span>
+<span class="c">    at largo (out/d2-llamada.js:7:22)</span></code></pre>
+
+  <div class="callout note">
+    <span class="label">Lo que esperaba encontrar y no encontré</span>
+    <p>Armé el experimento esperando confirmar que un <code>await</code> resetea el narrowing.
+      No lo resetea. Y probando por qué, apareció algo mejor: TypeScript <strong>no invalida el
+      narrowing después de una llamada a función</strong>, ni siquiera cuando esa función
+      literalmente asigna <code>null</code> a la variable en cuestión. Asume que llamar una
+      función no tiene efectos sobre las variables que ya angostó.</p>
+    <p>Es la misma clase de decisión que la covarianza de arrays de la 0201: si invalidara el
+      narrowing en cada llamada, escribir TypeScript sería insoportable, y a cambio se acepta un
+      agujero. Este es el segundo agujero documentado que vale la pena tener en la cabeza, y es
+      bastante más común que el del array, porque cualquier módulo con estado mutable a nivel de
+      módulo lo tiene.</p>
+    <p>El arreglo es de una línea y sirve para los dos casos: copiá el valor a un
+      <code>const</code> local antes del <code>if</code>. Un <code>const</code> el compilador sabe
+      que no puede cambiar, así que el narrowing es verdad y no una suposición.</p>
+  </div>
+
+  <div class="dtree full" data-ts-dtree="ts-unknown"></div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">¿Cuál es la diferencia práctica entre <code>any</code> y <code>unknown</code>?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Aceptan el mismo conjunto de valores; lo que cambia es que unknown no deja operar hasta angostar.">
+        Los dos aceptan todo, unknown obliga a angostar</button>
+      <button class="opt"
+        data-explain="Aceptan el mismo conjunto de valores: cualquier cosa es asignable a los dos.">
+        any acepta más valores que unknown en runtime</button>
+      <button class="opt"
+        data-explain="unknown acepta cualquier valor, incluidos primitivos, null y undefined.">
+        unknown solo acepta objetos, any acepta cualquier cosa</button>
+      <button class="opt"
+        data-explain="Los dos se borran al compilar: TypeScript no deja nada de tipos en runtime.">
+        any se borra al compilar, unknown queda presente</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Por eso conviene ponerlo en el default de todos los switches sobre uniones discriminadas: el compilador te arma la lista de impacto en vez de que la busques a mano con grep.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Tenés varios <code>switch</code> sobre una unión discriminada, todos con
+      <code>assertNever(x)</code> en el <code>default</code>. Alguien agrega una variante nueva a
+      la unión. ¿Qué pasa?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="La variante nueva deja de ser asignable a never, y falla en cada switch que consume el tipo.">
+        Error de compilación en cada switch</button>
+      <button class="opt"
+        data-explain="El throw de assertNever nunca llega a correr: el error aparece antes, al compilar.">
+        Error de ejecución la primera vez</button>
+      <button class="opt"
+        data-explain="Ese es el comportamiento sin assertNever. Con él, el chequeo es estático.">
+        Nada, hasta ejecutar ese caso puntual</button>
+      <button class="opt"
+        data-explain="No hace falta ningún linter: lo detecta el sistema de tipos con never.">
+        Advertencia del linter, no del compilador</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Tenés <code>if (v !== null) return v.length;</code> funcionando. Extraés el
+      chequeo a un helper que devuelve <code>boolean</code> y lo llamás en el <code>if</code>.
+      ¿Qué pasa?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Un boolean no le dice al compilador qué es el valor: hay que declarar el retorno como v is string.">
+        Se pierde el narrowing: TS18047, posiblemente null</button>
+      <button class="opt"
+        data-explain="No sigue funcionando: al cruzar el borde de la función el compilador pierde el rastro.">
+        Sigue funcionando igual que el chequeo inline</button>
+      <button class="opt"
+        data-explain="El helper en sí es válido y compila perfecto: el error aparece en el call site.">
+        Falla al declarar el helper, no después</button>
+      <button class="opt"
+        data-explain="Que la función sea const o declaration no cambia nada del análisis de flujo.">
+        Funciona solo si el helper es const</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <p>Para <em>"explicame la diferencia entre <code>any</code>, <code>unknown</code> y
+    <code>never</code>, y cuándo cada uno es correcto"</em>. Siete beats.</p>
+
+  <ol class="beat-index">
+    <li>Los tres contestan preguntas distintas</li>
+    <li><code>any</code> apaga el chequeo, y se contagia</li>
+    <li><code>unknown</code>: la misma ignorancia, con disciplina</li>
+    <li>Cómo salís de un <code>unknown</code></li>
+    <li>Predicados y assertion functions</li>
+    <li><code>never</code> y la exhaustividad</li>
+    <li>Dónde el compilador te cree de más</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Los tres contestan preguntas distintas.</b> Están en los bordes del sistema de tipos y
+      cada uno responde otra cosa. <code>any</code> dice: no sé qué es esto y no quiero que me
+      chequeen. <code>unknown</code> dice: tampoco sé qué es, pero no lo tocás hasta probar qué
+      es. Misma ignorancia, disciplina opuesta. Y <code>never</code> es distinto: es el tipo que
+      no tiene ningún valor, o sea la forma de expresar imposibilidad.</p>
+
+    <p><b><code>any</code> apaga el chequeo, y se contagia.</b> Con un <code>any</code> toda
+      operación está permitida: cualquier acceso a propiedad, cualquier llamada, cualquier
+      aritmética. Y el peligro no es el valor en sí, es la propagación: todo lo que se deriva de
+      un <code>any</code> también es <code>any</code>, así que uno solo en un borde puede borrar
+      la seguridad de un módulo entero sin un solo error que te avise. El caso más importante es
+      <code>JSON.parse</code>, que está declarado devolviendo <code>any</code>: o sea que todo lo
+      que entra por la red entra sin chequear.</p>
+
+    <p><b><code>unknown</code>: la misma ignorancia, con disciplina.</b> Acepta exactamente los
+      mismos valores que <code>any</code>, cualquier cosa es asignable. La diferencia es que no
+      podés hacer nada con él hasta angostarlo. Donde más se ve esto es en los <code>catch</code>:
+      desde la 4.4, con <code>useUnknownInCatchVariables</code>, lo que capturás es
+      <code>unknown</code> y no <code>any</code>. Y está bien, porque JavaScript te deja tirar
+      cualquier cosa, un string, un número, <code>null</code>. Asumir que lo capturado tiene
+      <code>.message</code> es la causa clásica de un segundo error mientras manejás el primero.</p>
+
+    <p><b>Cómo salís de un <code>unknown</code>.</b> Narrowing. El compilador arma un grafo de
+      control flow y va refinando el tipo por cada rama: <code>typeof</code>,
+      <code>instanceof</code>, el operador <code>in</code>, truthiness, comparar contra un
+      literal, <code>Array.isArray</code>. Adentro del <code>if</code> el tipo genuinamente es más
+      angosto, sin castear nada. Eso cubre la mayoría de los casos y no necesitás nada más.</p>
+
+    <p><b>Predicados y assertion functions.</b> El momento en que se rompe es cuando extraés el
+      chequeo a un helper: el compilador ve una función que devuelve <code>boolean</code>, y un
+      boolean no dice nada sobre qué es el valor. Para eso está el type predicate, declarar el
+      retorno como <code>v is Usuario</code> en vez de <code>boolean</code>. Y la variante que
+      tira en lugar de devolver, <code>asserts v is T</code>, que angosta para todo el scope
+      siguiente y es la alternativa honesta al signo de admiración. Ahora, el detalle crítico: el
+      compilador <strong>no verifica</strong> que el cuerpo del predicado chequee lo que
+      declarás. Un predicado que hace <code>return true</code> compila. O sea que es un cast
+      disfrazado, y encima uno que se pudre solo: agregás un campo al tipo, nadie toca el
+      predicado, y sigue certificando objetos que ya no cumplen. Por eso para datos que cruzan un
+      borde del sistema no escribo predicados a mano, uso un schema.</p>
+
+    <p><b><code>never</code> y la exhaustividad.</b> <code>never</code> es el tipo vacío: ningún
+      valor lo tiene. Es lo que TypeScript infiere para una función que siempre tira, y es a lo
+      que se reduce una unión cuando eliminaste todos sus miembros. Y como nada se le puede
+      asignar, asignar algo a <code>never</code> es una prueba en tiempo de compilación de que
+      ese código es inalcanzable. De ahí sale el patrón que más uso: un helper
+      <code>assertNever</code> en el <code>default</code> del switch. Hoy todos los casos están
+      manejados, así que el valor ahí es <code>never</code> y compila. El día que alguien agrega
+      una variante a la unión, esa línea falla, y falla en todos los switches que consumen ese
+      tipo, así que el compilador te entrega la lista completa de lugares a tocar en vez de que
+      la busques con grep. A nivel de tipos <code>never</code> también es el elemento neutro de
+      las uniones, y eso es lo que hace funcionar a <code>Exclude</code>.</p>
+
+    <p><b>Dónde el compilador te cree de más.</b> Una cosa que verifiqué y contradice lo que se
+      dice habitualmente: el narrowing <strong>no</strong> se pierde después de un
+      <code>await</code>, ni después de llamar una función. Ni siquiera cuando esa función pone
+      la variable en <code>null</code>: eso compila con <code>--strict</code> y tira un
+      <code>TypeError</code> en runtime. Donde sí se pierde es adentro de un callback, y solo si
+      la variable está reasignada en algún lado. El arreglo es el mismo para todo: copiar el
+      valor a un <code>const</code> local antes del chequeo, porque de un <code>const</code> el
+      compilador sí sabe que no puede cambiar.</p>
+  </div>
+
+  <h2 id="norepetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"<code>unknown</code> es como <code>any</code> pero más seguro"</td>
+          <td>"Acepta los mismos valores. La diferencia es que no te deja operar hasta angostar,
+            así que el chequeo pasa de opcional a obligatorio"</td>
+        </tr>
+        <tr>
+          <td>"<code>never</code> es cuando una función no devuelve nada"</td>
+          <td>"Eso es <code>void</code>. <code>never</code> es cuando no <em>llega</em> a
+            devolver: siempre tira o nunca termina"</td>
+        </tr>
+        <tr>
+          <td>"Un type predicate valida el valor"</td>
+          <td>"Un type predicate <em>afirma</em>. El compilador no chequea el cuerpo: un
+            <code>return true</code> compila igual"</td>
+        </tr>
+        <tr>
+          <td>"El narrowing se pierde después de un <code>await</code>"</td>
+          <td>"Sobrevive al <code>await</code> y a las llamadas a función. Se pierde en callbacks,
+            y solo si la variable se reasigna en algún lado"</td>
+        </tr>
+        <tr>
+          <td>"Uso <code>!</code> porque ahí seguro no es null"</td>
+          <td>"Uso una assertion function: misma ergonomía y el error dice qué suposición falló y
+            dónde"</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://www.typescriptlang.org/docs/handbook/2/narrowing.html">TypeScript
+      Handbook · Narrowing</a>. Es el capítulo que cubre el análisis de control flow, los type
+      predicates, las assertion functions y el chequeo de exhaustividad con <code>never</code>,
+      en ese orden, que es el orden en que conviene aprenderlos. La sección
+      <em>Exhaustiveness checking</em> del final es literalmente el patrón que más se usa de
+      todo TypeScript.</p>
+    <p>Para <code>unknown</code> contra <code>any</code>, el
+      <a href="https://www.typescriptlang.org/docs/handbook/release-notes/typescript-3-0.html">release
+      note de TypeScript 3.0</a>, donde se introdujo <code>unknown</code>, explica el diseño
+      mejor que el handbook: qué operaciones quedan permitidas sobre un <code>unknown</code> y
+      por qué.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Pedime el ejercicio del borde.</strong> Te doy una respuesta de API cruda y la
+      llevás desde <code>unknown</code> hasta un tipo concreto, en voz alta, eligiendo en cada
+      paso entre narrowing inline, predicado, assertion function o schema. Es la habilidad que
+      esta lección enseña y la única forma de practicarla es haciéndola.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0201-tipado-estructural-varianza.html">&larr; Lección 0201</a>
+    <a class="primary" href="0203-type-interface-derivar.html">Siguiente: type contra interface &rarr;</a>
+    <a href="../reference/typescript.html">Referencia: TypeScript</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/typescript-lab.js"></script>
+<script src="../assets/typescript-dtree.js"></script>

@@ -1,0 +1,559 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0301 · Índices: la estructura y el costo</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/sql-btree.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0301 · SQL</p>
+    <h1>Índices: la estructura y el costo</h1>
+    <p class="standfirst">Todo el mundo sabe decir que un índice acelera las lecturas. La
+      respuesta que se nota en una entrevista arranca por lo que cuesta, sigue por cuándo el
+      planner lo va a ignorar, y recién ahí habla de velocidad.</p>
+    <div class="meta-row">
+      <span>18 minutos</span>
+      <span>Corpus: <code>sql-01</code>, <code>sql-10</code></span>
+      <span>Todo medido en PostgreSQL 16.13, tabla de 2.000.000 de filas</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">Por qué esta lección</h2>
+
+  <p>La pregunta de índices casi nunca llega sola. Llega después de "¿cómo diagnosticás una
+    query lenta?", como repregunta, y suena inofensiva: <em>¿y cuándo agregarías un índice?</em>
+    La respuesta floja es "cuando la query es lenta". Es cierta y no dice nada, porque cualquiera
+    que haya tocado una base de datos la puede dar.</p>
+
+  <p>Lo que separa una respuesta senior es que empieza por el otro lado: un índice es una
+    <strong>estructura de datos que vos mantenés escritura por escritura, para siempre</strong>.
+    Si podés decir cuánto cuesta esa manutención con un número encima, la conversación cambia de
+    tono. Esta lección te da esos números medidos y la estructura que los explica.</p>
+
+  <p>Asumo que ya leíste la <a href="0003-leer-explain-analyze.html">lección 03</a>, así que
+    cuando aparezca un plan no te lo explico línea por línea.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Contestá estas tres antes de seguir. En voz alta, con un número.</p>
+    <ol class="tight">
+      <li>¿Cuántas páginas de 8 KB lee Postgres para encontrar <strong>una</strong> fila entre
+        dos millones, usando un índice?</li>
+      <li>¿Cuánto más lento es insertar medio millón de filas en una tabla con cuatro índices
+        que en la misma tabla sin ninguno?</li>
+      <li>Tenés un índice sobre <code>status</code> y filtrás por el valor que cubre el 60% de
+        la tabla. ¿Lo usa?</li>
+    </ol>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <ol class="tight">
+        <li><strong>Tres</strong>, más una cuarta para ir a buscar la fila a la tabla. Es la
+          altura real del índice, medida con <code>pageinspect</code> más abajo.</li>
+        <li><strong>3,9 veces</strong> más lento en esta máquina: 991 ms contra 3.900 ms. Y
+          genera 2,7 veces más WAL.</li>
+        <li><strong>No.</strong> Hace un <code>Seq Scan</code>, y hace bien. Con el 5% lo usa,
+          pero termina tocando igual casi todos los bloques de la tabla, que es la parte que
+          nadie cuenta.</li>
+      </ol>
+      <p>Si fallaste las tres, esta lección te sirve entera. Si acertaste dos, andá directo a
+        la sección de composición de columnas.</p>
+    </div>
+  </div>
+
+  <h2 id="estructura">Qué hay adentro de un índice</h2>
+
+  <p>El índice por defecto de Postgres, MySQL y SQL Server es un <strong>B-tree</strong>, más
+    precisamente un B+tree: las claves están ordenadas, los punteros a las filas viven todos en
+    el nivel de las hojas, y <strong>las hojas están enlazadas entre sí</strong>. Ese enlace
+    lateral es lo que hace baratos los rangos.</p>
+
+  <p>Esto no es teoría. Postgres trae una extensión, <code>pageinspect</code>, que te deja
+    abrir las páginas del índice y contarlas. Sobre la tabla <code>orders</code> de 2.000.000 de
+    filas, con un índice sobre <code>created_at</code>:</p>
+
+  <pre><code>CREATE EXTENSION pageinspect;
+
+SELECT btpo_level AS nivel, count(*) AS paginas, round(avg(live_items)) AS claves_por_pagina
+FROM generate_series(1, pg_relation_size('orders_created_at_idx')/8192 - 1) blk,
+     LATERAL bt_page_stats('orders_created_at_idx', blk::int) s
+GROUP BY 1 ORDER BY 1 DESC;
+
+<span class="c"> nivel | paginas | claves_por_pagina</span>
+<span class="c">-------+---------+-------------------</span>
+<span class="c">     2 |       1 |                20   <- la raíz</span>
+<span class="c">     1 |      20 |               274   <- una capa interna</span>
+<span class="c">     0 |    5465 |               367   <- las hojas</span></code></pre>
+
+  <aside class="side">Las hojas suman 2.005.464 entradas para 2.000.000 de filas. Las 5.464 de
+    más son las <em>high keys</em>: una por página, que marca dónde termina el rango que le toca.
+    Detalle interno, no lo vas a necesitar en una entrevista.</aside>
+
+  <p>Tres niveles. Cuarenta y tres megabytes, 5.487 páginas de 8 KB, para indexar una tabla que
+    ocupa 132 MB. Y lo importante: <strong>para encontrar cualquiera de los dos millones de
+    valores se leen tres páginas</strong>, una por nivel. Con 367 claves por hoja y 274 por
+    página interna, un cuarto nivel te llevaría al orden de los quinientos millones de filas.
+    Por eso la altura de un índice es prácticamente una constante en cualquier base con la que
+    vas a trabajar.</p>
+
+  <div class="callout key">
+    <span class="label">La frase para la entrevista</span>
+    <p>"Un B-tree sobre dos millones de filas tiene tres niveles, así que una búsqueda son tres
+      lecturas de página más una a la tabla. Y como está ordenado, la misma estructura resuelve
+      igualdad, rangos, <code>LIKE 'algo%'</code> y <code>ORDER BY</code> sin sort."</p>
+  </div>
+
+  <h2 id="recorrido">Cómo lo recorre según lo que le pidas</h2>
+
+  <p>El mismo índice, cuatro predicados distintos. Fijate cuántas páginas toca cada uno: ahí
+    está toda la diferencia entre una query de un milisegundo y una de medio segundo.</p>
+
+  <div class="sqlbt full" data-sqlbt="orders-created-at"></div>
+
+  <h2 id="costo">Lo que cuesta, medido</h2>
+
+  <p>Esta es la mitad de la respuesta que suele faltar. Cada índice se paga en tres monedas
+    distintas, y las tres se pueden medir.</p>
+
+  <p>El experimento: la misma tabla y las mismas 500.000 filas insertadas dos veces. Una vez con
+    la primary key sola, otra con la primary key más cuatro índices secundarios.</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Moneda</th><th>Solo PK</th><th>PK + 4 índices</th><th>Cuánto peor</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Tiempo del <code>INSERT</code></td><td>991 ms</td><td>3.900 ms</td>
+          <td><strong>3,9x</strong></td></tr>
+        <tr><td>WAL generado</td><td>80,5 MB</td><td>219,5 MB</td><td><strong>2,7x</strong></td></tr>
+        <tr><td>Espacio de índices</td><td>11 MB</td><td>36 MB</td><td><strong>3,3x</strong></td></tr>
+        <tr><td>Tamaño de la tabla en sí</td><td>33 MB</td><td>33 MB</td><td>igual</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Lo capturé con <code>EXPLAIN (ANALYZE, WAL)</code>, que te da la línea
+    <code>WAL: records=3016375 bytes=219528668</code> abajo del nodo de <code>Insert</code>. Es
+    una opción poco usada y que sirve para esta discusión.</p>
+
+  <p>El WAL es la moneda que más se olvida y la que más lejos llega. Ese tráfico se replica a
+    todos los standbys, se guarda en los backups y se manda al archivado. Tres veces más WAL no
+    es solo tres veces más disco local: es el ancho de banda de tu replicación.</p>
+
+  <aside class="side">Los cuatro índices ocupan 25 MB sobre una tabla de 33 MB. Es habitual que
+    en una tabla vieja los índices <strong>pesen más que los datos</strong>. Cuando alguien dice
+    "la base ocupa 400 giga", vale la pena preguntar cuánto de eso son índices.</aside>
+
+  <h2 id="selectividad">Cuándo el planner lo va a ignorar</h2>
+
+  <p>Un índice sobre una columna poco selectiva es plata tirada, porque el planner no lo va a
+    usar. La misma query, la misma tabla, el mismo índice sobre <code>status</code>, cambiando
+    solo el valor que se busca:</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Filtro</th><th>Filas</th><th>Plan elegido</th><th>Bloques</th><th>Tiempo</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>status = 'paid'</code></td><td>1.199.908 (60%)</td>
+          <td><code>Seq Scan</code>, ignora el índice</td><td>16.850</td><td>192 ms</td></tr>
+        <tr><td><code>status = 'refunded'</code></td><td>99.850 (5%)</td>
+          <td><code>Bitmap Heap Scan</code></td><td>16.890</td><td>42 ms</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout note">
+    <span class="label">Lo que esperaba ver y no vi</span>
+    <p>En la <a href="0003-leer-explain-analyze.html#planes">lección 03</a> quedó escrita la
+      regla de siempre: el índice conviene cuando el filtro deja pasar menos del 5% o 10% de la
+      tabla. Yo esperaba que el caso del 5% leyera una fracción chica de la tabla. Leyó
+      <strong>16.802 bloques de los 16.850 que tiene</strong>. O sea: la tabla entera.</p>
+    <p>El motivo es que esas 100.000 filas están desparramadas por todas las páginas, y una
+      página se lee entera aunque te sirva una sola fila. El índice igual ganó, cuatro veces, y
+      no ganó por leer menos disco: ganó por <strong>procesar diez veces menos filas</strong>.
+      La regla del 5% sigue siendo buena guía, pero lo que predice es cuántas filas vas a
+      procesar, no cuánto disco vas a tocar. Si querés que también baje el disco, lo que
+      necesitás es que el orden físico de la tabla se parezca al del índice, y eso es
+      <code>CLUSTER</code> o un índice BRIN, no un B-tree más.</p>
+  </div>
+
+  <h2 id="compuestos">Índices compuestos: el orden de las columnas</h2>
+
+  <p>Un índice sobre <code>(a, b, c)</code> está ordenado por <code>a</code>, después por
+    <code>b</code> dentro de los <code>a</code> iguales, después por <code>c</code>. Es una guía
+    telefónica: apellido, después nombre. Con esa imagen, las dos reglas salen solas.</p>
+
+  <dl>
+    <dt>Regla del prefijo izquierdo</dt>
+    <dd>Sirve para <code>a</code>, para <code>(a, b)</code> y para <code>(a, b, c)</code>. No
+      sirve para buscar solo por <code>b</code>, porque los <code>b</code> están desparramados
+      por todo el índice. Igual que buscar a todos los "Martín" en la guía sin saber el apellido.</dd>
+
+    <dt>Regla del orden</dt>
+    <dd>Primero las columnas de <strong>igualdad</strong>, después la de <strong>rango</strong>,
+      después las que solo usás para <strong>ordenar</strong>. Después del primer rango, las
+      columnas siguientes ya no vienen en un orden único, así que dejan de poder acotar la
+      búsqueda.</dd>
+  </dl>
+
+  <p>Lo medí con esta query, que es el patrón multi-tenant más común que existe:</p>
+
+  <pre><code>SELECT id, total FROM orders
+WHERE customer_id = 1 AND status = 'paid'
+ORDER BY created_at DESC LIMIT 20;</code></pre>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Índice</th><th>Plan</th><th>Bloques</th><th>Tiempo</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>(customer_id, status, created_at DESC)</code></td>
+          <td><code>Index Scan</code>, sin <code>Sort</code></td>
+          <td>23</td><td><strong>0,040 ms</strong></td>
+        </tr>
+        <tr>
+          <td><code>(created_at DESC, customer_id, status)</code></td>
+          <td><code>Index Scan</code>, sin <code>Sort</code></td>
+          <td>490</td><td><strong>1,123 ms</strong></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Veintiocho veces más lento, veintiún veces más bloques, con las mismas tres columnas.
+    Cambió el orden y nada más.</p>
+
+  <div class="callout trap">
+    <span class="label">Y acá hay una trampa de lectura que corrige a la lección 03</span>
+    <p>Los dos planes dicen <code>Index Cond</code>. Ninguno dice <code>Filter</code>. Si te
+      quedaste con "<code>Index Cond</code> bueno, <code>Filter</code> malo", este plan te miente
+      en la cara.</p>
+    <p>Lo que pasa es que <code>customer_id</code> y <code>status</code> <em>están</em> en el
+      segundo índice, así que Postgres los puede evaluar adentro del índice y los muestra como
+      <code>Index Cond</code>. Lo que no puede es <strong>usarlos para acotar por dónde
+      entrar</strong>, porque la primera columna del índice es otra. Termina recorriendo el
+      índice en orden de fecha y descartando. La condición que de verdad acota es solo la del
+      <strong>prefijo</strong>; el resto se chequea. Para distinguirlas hay que mirar los
+      bloques leídos, no la palabra del plan.</p>
+  </div>
+
+  <h2 id="covering">Covering index: la parte que sí es magia</h2>
+
+  <p>Si el índice contiene <strong>todas</strong> las columnas que la query necesita, el motor
+    contesta sin tocar la tabla. En el plan eso aparece como <code>Index Only Scan</code>.
+    Postgres tiene <code>INCLUDE</code> para agregar columnas al índice como carga útil, sin que
+    formen parte de la clave ordenada, así que el árbol no se hace más profundo.</p>
+
+  <pre><code><span class="c">-- 566 pedidos de un cliente, con su fecha y su monto</span>
+SELECT created_at, total FROM orders
+WHERE customer_id = 1 AND status = 'paid'
+ORDER BY created_at DESC;</code></pre>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Índice</th><th>Plan</th><th>Bloques</th><th>Tiempo</th><th>Tamaño</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><code>(customer_id, status, created_at DESC)</code></td>
+          <td><code>Bitmap Heap Scan</code> + <code>Sort</code></td>
+          <td>562</td><td>0,638 ms</td><td>80 MB</td>
+        </tr>
+        <tr>
+          <td>lo mismo + <code>INCLUDE (total)</code></td>
+          <td><code>Index Only Scan</code>, <code>Heap Fetches: 0</code></td>
+          <td><strong>7</strong></td><td><strong>0,094 ms</strong></td><td>97 MB</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>De 562 bloques a 7. Desapareció el <code>Sort</code> también, porque el índice ya entrega
+    las filas en orden. Ese salto es más grande que el de cualquier otra técnica de esta lección,
+    y es la razón concreta por la que <code>SELECT *</code> te cuesta plata: alcanza con pedir
+    una columna que no esté en el índice para perder el <code>Index Only Scan</code> entero.</p>
+
+  <p>El precio está en la última columna: el índice pasó de 80 MB a 97 MB, un 21% más grande, y
+    esos 17 MB se mantienen en cada escritura. Mi opinión, que es discutible:
+    <strong><code>INCLUDE</code> es la feature más subaprovechada de Postgres y a la vez la que
+    más veces vi mal usada</strong>. Bien usada son una o dos columnas chicas sobre un índice que
+    ya existía. Mal usada es alguien metiendo seis columnas ahí adentro para que un dashboard
+    ande, y duplicando el peso del índice sin que nadie lo vuelva a mirar.</p>
+
+  <div class="callout trap">
+    <span class="label">El asterisco del Index Only Scan</span>
+    <p>El <em>only</em> es condicional. Postgres tiene que confirmar que cada fila es visible
+      para tu transacción, y para no ir a la tabla usa el <em>visibility map</em>. Si la tabla
+      recibe muchos updates y el autovacuum viene atrasado, ese mapa queda desactualizado y el
+      plan empieza a mostrar <code>Heap Fetches</code> alto. Ahí el índice cubridor deja de
+      cubrir. En el experimento de arriba salió <code>Heap Fetches: 0</code> porque le corrí un
+      <code>VACUUM</code> antes, y eso es honesto decirlo.</p>
+  </div>
+
+  <h2 id="variantes">Cuando el B-tree no es la respuesta</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Tipo</th><th>Para qué</th><th>Medido acá</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Parcial</strong><br><code>… WHERE status = 'pending'</code></td>
+          <td>Indexar solo las filas que consultás. La cola de pendientes de una tabla que es
+            98% histórico.</td>
+          <td><strong>5,7 MB</strong> contra 43 MB del índice completo, para las 259.947 filas
+            pendientes de 2.000.000.</td>
+        </tr>
+        <tr>
+          <td><strong>De expresión</strong><br><code>… ON users (lower(email))</code></td>
+          <td>Cuando no podés reescribir el predicado y necesitás indexar el valor calculado.</td>
+          <td>Es frágil: la query tiene que usar la expresión <em>idéntica</em> o vuelve al scan
+            sin avisarte.</td>
+        </tr>
+        <tr>
+          <td><strong>BRIN</strong><br><code>USING brin (created_at)</code></td>
+          <td>Tablas enormes cuyo orden físico ya coincide con la columna. Series de tiempo,
+            logs, append-only.</td>
+          <td><strong>24 kB</strong> contra 43 MB. Mil ochocientas veces más chico. Y 2,5 ms
+            contra 0,3 ms en la misma query de rango: ocho veces más lento.</td>
+        </tr>
+        <tr>
+          <td><strong>GIN</strong><br><code>USING gin (doc jsonb_path_ops)</code></td>
+          <td>Un valor, muchas claves adentro: JSONB, arrays, full text, trigramas para
+            <code>LIKE '%algo%'</code>.</td>
+          <td>Caro de escribir. Se mitiga con el buffer de <code>fastupdate</code>, que a cambio
+            hace que algunas escrituras paguen la limpieza de golpe.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>El BRIN es el que mejor muestra que esto son tradeoffs y no rankings: 1.800 veces más chico
+    y 8 veces más lento. Si la tabla son 3 terabytes de eventos y el índice B-tree no entra en
+    memoria, esos 24 kB ganan sin discusión. Si la tabla son 132 MB como acá, no tiene ningún
+    sentido.</p>
+
+  <h2 id="higiene">Dos hábitos de producción</h2>
+
+  <pre><code><span class="c">-- 1. nunca bloquear escrituras para crear un índice</span>
+CREATE INDEX CONCURRENTLY idx_orders_email ON orders (lower(email));
+<span class="c">-- tarda más y hace dos pasadas, pero no toma lock de escritura.</span>
+<span class="c">-- si falla queda un índice INVALID: hay que dropearlo y rehacerlo.</span>
+
+<span class="c">-- 2. encontrar los índices que nadie usa</span>
+SELECT relname, indexrelname, idx_scan,
+       pg_size_pretty(pg_relation_size(indexrelid)) AS peso
+FROM pg_stat_user_indexes
+WHERE idx_scan = 0
+ORDER BY pg_relation_size(indexrelid) DESC;</code></pre>
+
+  <p>El segundo es el que más rinde en una entrevista, porque muestra que pensás en el ciclo de
+    vida. Un índice que se agregó para una feature que se borró sigue cobrando su peaje en cada
+    <code>INSERT</code>, para siempre, y nadie se entera. Dos advertencias antes de dropear:
+    <code>idx_scan</code> se acumula desde el último <code>pg_stat_reset()</code>, así que un
+    contador en cero puede significar "se reinició ayer"; y un índice que respalda una
+    constraint <code>UNIQUE</code> aparece con cero scans y no se toca.</p>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Tenés un índice sobre <code>(tenant_id, status, created_at)</code>. ¿Para cuál
+      de estas queries <strong>no</strong> te sirve?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Sin la primera columna se rompe el prefijo izquierdo: esos valores están desparramados por todo el índice.">
+        Filtrar solamente por la columna status</button>
+      <button class="opt"
+        data-explain="Usa el prefijo izquierdo completo y además evita el sort: es el mejor caso posible.">
+        Filtrar por tenant y ordenar cronológicamente</button>
+      <button class="opt"
+        data-explain="Usa la primera columna del índice, así que sirve aunque sea parcialmente.">
+        Filtrar solamente por la columna tenant</button>
+      <button class="opt"
+        data-explain="Usa las tres columnas en el orden del índice: aprovecha el índice entero.">
+        Filtrar por tenant, status y fecha</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Medido acá: 991 ms contra 3.900 ms para las mismas 500.000 filas, más 2,7 veces de WAL, que además viaja a todas las réplicas.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">En una entrevista te preguntan cuándo agregar un índice <strong>duele</strong>.
+      ¿Cuál es la respuesta más completa?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Las tres monedas: tiempo de escritura, WAL que se replica y se respalda, y espacio que hay que mantener.">
+        Cuesta escrituras, WAL replicado y espacio</button>
+      <button class="opt"
+        data-explain="El espacio es la moneda más barata de las tres y sola no justifica la respuesta.">
+        Ocupa espacio adicional en el disco</button>
+      <button class="opt"
+        data-explain="Las lecturas de otras queries no se degradan por un índice; el costo cae en las escrituras.">
+        Vuelve más lentas las otras consultas</button>
+      <button class="opt"
+        data-explain="El planner tarda algo más, pero es ruido al lado del costo de escritura.">
+        Complica el trabajo del query planner</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Un plan muestra <code>Index Only Scan</code> con <code>Heap Fetches: 84213</code>
+      sobre 90.000 filas. ¿Qué está pasando?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El visibility map quedó viejo, así que tiene que confirmar la visibilidad fila por fila contra la tabla.">
+        La tabla necesita un vacuum urgente</button>
+      <button class="opt"
+        data-explain="Si le faltaran columnas al índice el plan sería Index Scan, no Index Only Scan.">
+        Al índice le faltan columnas incluidas</button>
+      <button class="opt"
+        data-explain="Las estadísticas afectan qué plan elige, no cuántos heap fetches necesita ese plan.">
+        Las estadísticas de la tabla envejecieron</button>
+      <button class="opt"
+        data-explain="El work_mem afecta sorts y hashes, jamás la cantidad de heap fetches.">
+        El valor de work_mem quedó corto</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Qué es por dentro</li>
+    <li>Por qué sirve para tantas cosas</li>
+    <li>Qué cuesta</li>
+    <li>Cuándo el planner lo ignora</li>
+    <li>Compuestos: el orden manda</li>
+    <li>Covering, que es donde está el salto grande</li>
+    <li>Higiene</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Qué es por dentro.</b> El índice por defecto es un B+tree: claves ordenadas, los
+      punteros a las filas en las hojas, y las hojas enlazadas entre sí. Lo interesante es la
+      altura. Sobre una tabla de dos millones de filas medí tres niveles, con unas trescientas
+      sesenta claves por página, así que una búsqueda son tres lecturas de página más una a la
+      tabla. Y la altura casi no crece: un nivel más te lleva al orden de los quinientos
+      millones de filas.</p>
+
+    <p><b>Por qué sirve para tantas cosas.</b> Porque está ordenado, la misma estructura contesta
+      cuatro preguntas distintas: igualdad, rangos, prefijos tipo <code>LIKE 'algo%'</code>, y
+      <code>ORDER BY</code> sin necesidad de un sort. En un resultado grande, ahorrarse el sort
+      suele ser la ganancia más grande de las cuatro. Y el rango es barato porque baja al árbol
+      una sola vez y después camina de costado por las hojas enlazadas.</p>
+
+    <p><b>Qué cuesta.</b> Acá es donde me gusta poner números. Insertar medio millón de filas en
+      una tabla con cuatro índices tardó casi cuatro veces más que en la misma tabla sin
+      ninguno, generó dos coma siete veces más WAL, y los índices terminaron pesando más que los
+      datos. El WAL es el costo que más se olvida, porque ese tráfico se replica a los standbys y
+      se va a los backups. Así que un índice no es "espacio en disco": es throughput de escritura
+      y ancho de banda de replicación, todos los días, para siempre.</p>
+
+    <p><b>Cuándo el planner lo ignora.</b> Si la columna es poco selectiva, el índice no se usa y
+      está bien que no se use. Lo probé sobre una columna de estados: filtrando por el valor que
+      cubre el sesenta por ciento de la tabla eligió un <code>Seq Scan</code>; filtrando por el
+      que cubre el cinco por ciento usó el índice y fue cuatro veces más rápido. Ahora, un
+      detalle que me sorprendió midiéndolo: ese caso del cinco por ciento igual tocó
+      prácticamente todos los bloques de la tabla, porque las filas están desparramadas. Ganó por
+      procesar menos filas, no por leer menos disco. Un índice sobre un booleano casi siempre es
+      puro costo.</p>
+
+    <p><b>Compuestos: el orden manda.</b> Un índice sobre <code>(a, b, c)</code> está ordenado
+      por <code>a</code>, después por <code>b</code>, después por <code>c</code>. Como una guía
+      telefónica. De ahí salen las dos reglas: sirve para cualquier prefijo izquierdo pero nunca
+      para una columna del medio sola, y el orden que conviene es igualdad primero, después el
+      rango, después lo que solo usás para ordenar. Lo medí con la misma query y las mismas tres
+      columnas en dos órdenes distintos: veintiocho veces de diferencia. Y una trampa de lectura:
+      los dos planes decían <code>Index Cond</code>, porque las columnas están en el índice
+      aunque no sirvan para entrar. Para distinguir el caso bueno del malo hay que mirar los
+      bloques leídos.</p>
+
+    <p><b>Covering, que es donde está el salto grande.</b> Si el índice tiene todas las columnas
+      que la query necesita, no se toca la tabla: en el plan sale como <code>Index Only Scan</code>.
+      En Postgres se arma con <code>INCLUDE</code>, que agrega columnas como carga útil sin
+      meterlas en la clave ordenada. Medido, la misma query pasó de quinientos sesenta y dos
+      bloques a siete. El precio es un veintiuno por ciento más de índice, y el asterisco es que
+      depende del visibility map: si la tabla está muy actualizada y el vacuum viene atrasado,
+      aparecen <code>Heap Fetches</code> y el beneficio se evapora.</p>
+
+    <p><b>Higiene.</b> En producción, dos cosas. Los índices se crean con
+      <code>CREATE INDEX CONCURRENTLY</code> para no bloquear escrituras. Y se revisan
+      periódicamente con <code>pg_stat_user_indexes</code> buscando <code>idx_scan = 0</code>,
+      porque los índices se agregan para una feature y no se borran cuando la feature se va. Ahí
+      recuperás escrituras y espacio gratis. Ojo con dos casos al hacer esa limpieza: el contador
+      se acumula desde el último reset de estadísticas, y los índices que respaldan una
+      constraint aparecen sin uso y no se tocan.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"Un índice hace las búsquedas más rápidas."</td>
+          <td>"Un índice cambia una búsqueda lineal por tres lecturas de página, y lo paga en
+            cada escritura y en el WAL que se replica."</td>
+        </tr>
+        <tr>
+          <td>"Le agrego un índice a cada columna del <code>WHERE</code>."</td>
+          <td>"Indexo para las queries que corren de verdad, verificado contra el plan. Un índice
+            compuesto bien ordenado suele reemplazar a tres simples."</td>
+        </tr>
+        <tr>
+          <td>"El índice sobre <code>(a, b)</code> sirve para buscar por <code>b</code>."</td>
+          <td>"Sirve para cualquier prefijo izquierdo. Para buscar solo por <code>b</code> hace
+            falta otro índice."</td>
+        </tr>
+        <tr>
+          <td>"Si el plan dice <code>Index Cond</code>, está bien."</td>
+          <td>"<code>Index Cond</code> también aparece sobre columnas que no acotan la entrada.
+            Lo confirmo con los bloques leídos."</td>
+        </tr>
+        <tr>
+          <td>"Los índices ocupan espacio."</td>
+          <td>"Medí 3,9x en tiempo de escritura y 2,7x en WAL con cuatro índices. El espacio es
+            la moneda barata de las tres."</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://use-the-index-luke.com/sql/anatomy">Use The Index, Luke! · Anatomy of an
+      Index</a>, de Markus Winand. Elijo esta antes que la doc oficial porque la doc de Postgres
+      te dice <em>qué</em> tipos de índice hay y esta te enseña <em>a pensar</em> con la
+      estructura en la cabeza, que es lo que necesitás para contestar sin recitar. Es un libro
+      entero gratis y agnóstico de motor. Leé "Anatomy of an Index" y "The Where Clause".</p>
+    <p>Para el detalle Postgres específico: <a
+      href="https://www.postgresql.org/docs/16/indexes-types.html">PostgreSQL · Index Types</a>
+      y <a href="https://www.postgresql.org/docs/16/pageinspect.html">pageinspect</a>, que es lo
+      que usé para contar los niveles del árbol.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Traeme el <code>\di+</code> de una tabla del trabajo.</strong> Con la lista de
+      índices y sus tamaños, más el <code>idx_scan</code> de
+      <code>pg_stat_user_indexes</code>, te digo cuáles borrarías y cuáles no, y por qué. Es el
+      ejercicio que más rápido te construye el criterio, porque los índices de verdad siempre
+      tienen una historia atrás que los ejemplos de manual no tienen.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0004-orden-logico-sql.html">&larr; Lección 04: el orden lógico</a>
+    <a class="primary" href="0302-algoritmos-de-join.html">Siguiente: los tres algoritmos de join &rarr;</a>
+    <a href="../reference/sql.html">Referencia: SQL</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/sql-btree.js"></script>

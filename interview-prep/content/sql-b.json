@@ -1,0 +1,465 @@
+{
+  "topic": "sql",
+  "questions": [
+    {
+      "n": 11,
+      "id": "sql-11",
+      "tag": "CTEs",
+      "question": "What are CTEs and recursive CTEs? When do they help and when do they hurt performance?",
+      "intuition": {
+        "line": "A named step in a query, and if it can refer to itself, it can walk a hierarchy.",
+        "say": "A common table expression is a way to name a subquery so your query reads as a sequence of steps instead of parentheses nested six deep. That is mostly a readability tool, and for analytical queries it is a big one. But the interesting version is the recursive C T E, which lets the query refer to itself. That sounds exotic and it solves a very concrete problem: walking a hierarchy of unknown depth. Find every employee under this manager, at any level. Find every category beneath this one. Find everyone within four degrees of connection. In plain SQL you cannot express that, because you do not know how many joins you need: it depends on the data. A recursive C T E starts with a seed row, then repeatedly applies a step that joins back to what it has found so far, until nothing new comes back. It is a loop, written declaratively, and it is the only way to do it in standard SQL."
+      },
+      "headline": "A CTE is a named subquery for readability; recursive CTEs walk hierarchies and graphs iteratively.",
+      "points": [
+        {
+          "point": "WITH names a subquery so complex logic reads top-down instead of nesting inward.",
+          "say": "The basic form names a subquery so that a complex query reads as a series of named steps, top to bottom, instead of as nested parentheses you have to read inside out. For anything analytical with several stages, that readability is genuinely the main reason to use them."
+        },
+        {
+          "point": "Before PG 12, CTEs were an optimization fence, always materialized, blocking predicate pushdown.",
+          "say": "The performance history matters because old advice is still circulating. Before Postgres twelve, a C T E was an optimization fence: it was always fully computed before the outer query ran, which meant the planner could not push a filter down into it. So a C T E that returned a million rows would compute all million even if the outer query wanted ten."
+        },
+        {
+          "point": "PG 12+ inlines CTEs used once; you control it with MATERIALIZED / NOT MATERIALIZED.",
+          "say": "Since Postgres twelve, a C T E referenced only once is inlined by default and behaves like a subquery, so the fence is gone. And you can control it explicitly with MATERIALIZED or NOT MATERIALIZED, which is genuinely useful when you have an expensive computation you want evaluated exactly once rather than inlined into three places."
+        },
+        {
+          "point": "Recursive CTEs have two parts unioned: an anchor, and a member that references the CTE itself.",
+          "say": "A recursive C T E has two halves joined by UNION. The anchor produces the starting rows. The recursive member references the C T E itself and produces the next level. The engine keeps applying the recursive member to the newly-produced rows until an iteration returns nothing, and then it stops."
+        },
+        {
+          "point": "Used for org charts, category trees, bill of materials, and graph traversal like friend-of-friend.",
+          "say": "The uses are hierarchies and bounded graph traversal: org charts, category trees, threaded comments, bill of materials, dependency resolution, and finding connections within N hops. Anywhere the depth is data-dependent rather than known when you write the query."
+        },
+        {
+          "point": "Always bound the depth and use UNION (not UNION ALL) on cyclic data: otherwise it runs forever.",
+          "say": "And the safety rule, which is not optional. On data that might contain cycles, either use UNION so that duplicates are eliminated and the recursion terminates, or track the path you have taken in an array and refuse to revisit. And always add a depth limit. A recursive query over cyclic data with UNION ALL will run until it exhausts memory and takes the database with it."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "WITH RECURSIVE subordinates AS (\n  SELECT id, name, manager_id, 1 AS depth,\n         ARRAY[id] AS path\n  FROM employees WHERE id = $1              -- anchor\n  UNION ALL\n  SELECT e.id, e.name, e.manager_id, s.depth + 1,\n         s.path || e.id\n  FROM employees e\n  JOIN subordinates s ON e.manager_id = s.id\n  WHERE s.depth < 10                        -- bound it\n    AND NOT e.id = ANY(s.path)              -- cycle guard\n)\nSELECT * FROM subordinates ORDER BY depth;",
+        "say": "Trace the execution. The anchor selects one employee. Then the recursive member joins employees against what we found, producing everyone who reports to them: that is level two. Then it runs again against those, producing level three. It stops when a level produces no rows. And note the two safety mechanisms: the depth bound, and the path array that records every id we have visited so we refuse to revisit one. Bad data with a management cycle is common enough that I would never ship a recursive query without both."
+      },
+      "tradeoff": {
+        "point": "Trade-off: recursive CTEs are elegant but iterative. For deep, hot hierarchies, a materialized path or closure table wins.",
+        "say": "The trade-off is that recursion is inherently iterative: each level is a separate join, so a ten-level hierarchy costs ten passes. For a deep hierarchy on a hot request path, precomputing wins decisively: a materialized path column storing the full ancestry as a string, or a closure table storing every ancestor-descendant pair explicitly. You trade write complexity and storage for constant-time reads, which is usually the right trade for something read constantly and modified rarely."
+      }
+    },
+    {
+      "n": 12,
+      "id": "sql-12",
+      "tag": "Subqueries",
+      "question": "Compare IN, EXISTS, and JOIN for filtering. Which do you reach for and why?",
+      "intuition": {
+        "line": "EXISTS asks a yes-or-no question. JOIN asks for data. Using JOIN to ask yes-or-no duplicates your rows.",
+        "say": "These three overlap enough that people pick by habit, and there is a clean way to decide. Ask yourself what you actually want. If you only need to filter, customers who have at least one paid order, the question is boolean, and EXISTS says that directly: it stops at the first match, because one is enough. If you need columns from the other table, that is a join, and you should use one. The mistake is using a join for the boolean question: a join returns one row per match, so a customer with five paid orders appears five times, and then you reach for DISTINCT to clean it up, which forces a sort over the entire result set to fix a problem you created. And then there is NOT IN, which has a trap so sharp it deserves its own warning: if the subquery returns even a single null, the whole thing returns zero rows, silently."
+      },
+      "headline": "EXISTS short-circuits on the first match, JOIN can duplicate rows, and IN has a NULL trap that silently returns nothing.",
+      "points": [
+        {
+          "point": "EXISTS stops at the first matching row: ideal for 'does any related row exist'.",
+          "say": "EXISTS is a semi-join: it stops as soon as it finds one matching row, because the answer is boolean and more matches do not change it. For does-any-related-row-exist questions it is both the most efficient and the clearest statement of intent."
+        },
+        {
+          "point": "JOIN returns a row per match, so it multiplies rows: you then need DISTINCT, which is expensive.",
+          "say": "A join returns one row per match, so filtering with a join against a one-to-many relation duplicates the parent rows. People then add DISTINCT, which forces a sort or hash over the whole result to remove duplicates that the query itself created. That is real cost for no benefit."
+        },
+        {
+          "point": "NOT IN with any NULL in the subquery returns zero rows: three-valued logic strikes.",
+          "say": "The trap to memorize is NOT IN. If the subquery returns even one null, the predicate evaluates to unknown for every single row, and unknown is not true, so you get an empty result. No error, no warning: just zero rows, which looks like a data problem and is actually three-valued logic. NOT EXISTS handles nulls correctly and should be your default."
+        },
+        {
+          "point": "Modern planners often rewrite IN and EXISTS into the same semi-join, but NOT IN cannot be rewritten safely.",
+          "say": "In fairness, modern planners frequently rewrite IN and EXISTS into the same semi-join plan, so the performance difference is often zero. But NOT IN cannot be optimized the same way precisely because of the null semantics, the planner has to preserve that behaviour, so it is genuinely slower as well as riskier."
+        },
+        {
+          "point": "A correlated subquery in the SELECT list is an N+1 in SQL form, usually rewrite as a LATERAL join.",
+          "say": "Watch for correlated subqueries in the SELECT list: a subquery that references the outer row and therefore runs once per output row. That is an N plus one happening inside the database. A LATERAL join expresses the same thing while letting the planner treat it as a single operation it can optimize."
+        },
+        {
+          "point": "Rule: EXISTS to filter, JOIN when you need the other table's columns, IN for small literal lists.",
+          "say": "So my rule: EXISTS when I only need to filter. JOIN when I actually need columns from the other table. IN for a small literal list. And NOT EXISTS anywhere I would have reached for NOT IN, without exception."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "-- NOT IN: returns ZERO rows if any customer_id is NULL\nSELECT * FROM customers\nWHERE id NOT IN (SELECT customer_id FROM orders);\n\n-- NOT EXISTS: correct with NULLs, and usually faster\nSELECT * FROM customers c\nWHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id);\n\n-- 'latest order per customer' without a correlated subquery\nSELECT c.id, o.total\nFROM customers c\nLEFT JOIN LATERAL (\n  SELECT total FROM orders o\n  WHERE o.customer_id = c.id ORDER BY created_at DESC LIMIT 1\n) o ON true;",
+        "say": "The first two queries look equivalent and are not: if any order has a null customer id, the first returns nothing at all while the second works correctly. And the LATERAL join at the bottom is a pattern worth adding to your toolkit: it is a subquery that can reference the outer row, so it expresses top-one-per-group naturally, and the planner executes it efficiently rather than as a correlated subquery evaluated per row."
+      },
+      "tradeoff": {
+        "point": "Trade-off: readability counts. If EXISTS and JOIN produce the same plan, write the one that states the intent.",
+        "say": "The honest closing point: when the planner produces the same plan for both, the decision is purely about communication. EXISTS says I am filtering. JOIN says I need this data. Choosing the one that matches your actual intent makes the query self-documenting for the next person, and that outlives any micro-optimization you might have been chasing."
+      }
+    },
+    {
+      "n": 13,
+      "id": "sql-13",
+      "tag": "NULL semantics",
+      "question": "How does NULL behave in SQL, and what bugs does it cause?",
+      "intuition": {
+        "line": "NULL does not mean empty: it means unknown. And you cannot compare two unknowns.",
+        "say": "The whole of NULL's strange behaviour follows from one decision: NULL means the value is unknown, not that it is empty or zero. And once you accept that, the rules become logical rather than arbitrary. Is unknown equal to unknown? You cannot say: maybe, maybe not. So NULL equals NULL is not true; it is unknown. That is why SQL has three truth values instead of two: true, false, and unknown. And here is where it bites, because a WHERE clause keeps only rows that evaluate to true. Unknown rows are discarded exactly like false ones. So writing status not equal to paid silently drops every row where status is NULL, because comparing unknown to paid gives unknown, and unknown gets filtered out. Your report runs, the number looks plausible, and it is quietly wrong. That is the single most common NULL bug and it survives for months."
+      },
+      "headline": "NULL means unknown, so SQL uses three-valued logic, and unknown is not true, which silently filters rows away.",
+      "points": [
+        {
+          "point": "NULL is not a value: it is the absence of one. NULL = NULL is unknown, not true.",
+          "say": "NULL represents an unknown value, not an empty one. So comparing two unknowns cannot yield true: you genuinely do not know whether they are equal. That is why you must write IS NULL rather than equals NULL, and it is the root of every NULL-related surprise."
+        },
+        {
+          "point": "Three-valued logic: TRUE, FALSE, UNKNOWN. WHERE keeps only TRUE, so UNKNOWN rows disappear.",
+          "say": "SQL has three truth values, and the crucial rule is that WHERE keeps only rows evaluating to true. A row whose predicate is unknown is dropped exactly like a false one. So any comparison involving a NULL silently removes that row from your result, which makes NULL-related filtering quietly lossy rather than loudly wrong."
+        },
+        {
+          "point": "The consequence: WHERE status <> 'paid' excludes rows where status IS NULL. Almost never what you meant.",
+          "say": "The practical consequence people get wrong constantly: filtering for status not equal to paid excludes rows where status is NULL, because that comparison is unknown. If you meant everything that is not paid, including unknowns, you have to say so explicitly with IS DISTINCT FROM or an OR IS NULL."
+        },
+        {
+          "point": "Aggregates skip NULLs: AVG ignores them, so AVG over 10 rows with 5 NULLs divides by 5, not 10.",
+          "say": "Aggregate functions skip NULLs entirely. AVG over ten rows where five are NULL divides by five, not ten. That is usually the statistically correct choice, and it surprises people who compare SUM divided by COUNT star against AVG and get different numbers: they are measuring different denominators."
+        },
+        {
+          "point": "UNIQUE constraints allow multiple NULLs in standard SQL: they are all 'unknown' and therefore distinct.",
+          "say": "A unique constraint permits multiple NULLs in standard SQL, because two unknowns are not proven equal. So a unique index on email does not stop you inserting a thousand rows with a NULL email. Postgres fifteen added NULLS NOT DISTINCT to change that behaviour when you need it, which is often."
+        },
+        {
+          "point": "Tools: COALESCE for defaults, NULLIF to create NULLs, IS DISTINCT FROM for NULL-safe comparison.",
+          "say": "The toolkit: COALESCE substitutes a default for NULL. NULLIF turns a sentinel value into NULL, useful for cleaning imported data. And IS DISTINCT FROM is the null-safe comparison: it treats two NULLs as equal and a NULL versus a value as different, which is what change-detection logic almost always actually wants."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "SELECT NULL = NULL;                  -- NULL (not true!)\nSELECT NULL IS NOT DISTINCT FROM NULL;  -- true\n\n-- silently drops rows where status IS NULL\nSELECT * FROM orders WHERE status <> 'paid';\n\n-- what you almost certainly meant\nSELECT * FROM orders WHERE status IS DISTINCT FROM 'paid';\n\n-- multiple NULLs allowed by a UNIQUE constraint\nCREATE UNIQUE INDEX ON users (email);              -- many NULL emails OK\nCREATE UNIQUE INDEX ON users (email) NULLS NOT DISTINCT;  -- PG 15+: only one",
+        "say": "The two lines in the middle differ by one operator and produce different results whenever a NULL exists. I have found this exact bug in production reports more than once: the row count looks plausible, nobody notices anything is missing, and the numbers are quietly wrong for months until someone reconciles them against another source. IS DISTINCT FROM is more verbose and it says what you meant."
+      },
+      "tradeoff": {
+        "point": "Design takeaway: prefer NOT NULL with a sensible default. Every nullable column is a branch you must handle forever.",
+        "say": "The design takeaway is to declare columns NOT NULL with a sensible default unless absence genuinely carries meaning in your domain. Every nullable column is a permanent branch in every query and every piece of application code that touches it, forever. Nullability should be a deliberate modelling decision that means something, this genuinely might not be known, rather than the default you got by not thinking about it."
+      }
+    },
+    {
+      "n": 14,
+      "id": "sql-14",
+      "tag": "Pagination",
+      "question": "How do you paginate a large table? Why is OFFSET a problem at scale?",
+      "intuition": {
+        "line": "OFFSET does not skip rows: it reads them all and throws them away.",
+        "say": "The intuition people have is that OFFSET jumps ahead, like seeking in a file. It does not. The database has no way to know which row is the hundred thousandth without counting, so it reads a hundred thousand and twenty rows and discards a hundred thousand of them. That means page one is instant and page five thousand times out, and the degradation is linear: every page is slower than the last. And there is a correctness problem on top of the performance one. Between the user viewing page one and clicking page two, someone inserts a row. Everything shifts by one position, so the last row of page one becomes the first row of page two and the user sees it twice, or, on a delete, a row is skipped entirely and they never see it. For an audit log or a feed, that is a real defect. Keyset pagination fixes both: instead of counting from the beginning, you remember the last row you saw and ask for what comes after it."
+      },
+      "headline": "OFFSET makes the database count and discard every skipped row: keyset pagination seeks straight to the position.",
+      "points": [
+        {
+          "point": "LIMIT 20 OFFSET 100000 still reads 100,020 rows and throws away 100,000 of them.",
+          "say": "OFFSET does not skip work, it discards results after doing the work. So the cost grows linearly with the page number. Page one is instant, page a thousand is a thousand times more expensive, and eventually a user with a deep link or a scraper walking your pagination brings the endpoint down."
+        },
+        {
+          "point": "It is also incorrect under concurrent writes: an insert shifts everything, so rows repeat or get skipped.",
+          "say": "There is a correctness problem too, and it is less known. If a row is inserted or deleted while the user pages, everything shifts, so they see a duplicate on the next page or miss a row entirely. On a feed that is annoying; on an audit log or a financial export it is a defect."
+        },
+        {
+          "point": "Keyset (cursor) pagination: WHERE (sort_key, id) < (last_key, last_id) ORDER BY … LIMIT n.",
+          "say": "Keyset pagination, also called cursor or seek pagination, remembers the last row you delivered and asks for rows after it. With a matching index, the database seeks directly to that position in the tree, so page five thousand costs exactly the same as page one. Constant time at any depth."
+        },
+        {
+          "point": "Use a row comparison on (sort_key, tiebreaker): a unique tiebreaker is mandatory for a stable order.",
+          "say": "Use a row value comparison over the sort key plus a unique tiebreaker, normally the primary key. The tiebreaker is not optional: without it, rows sharing the same sort value, two events with identical timestamps, can be skipped or repeated at page boundaries. That is a subtle bug that only shows up with duplicate values, which is to say, in production."
+        },
+        {
+          "point": "The cost: you lose 'jump to page 47' and total counts. You get 'next/previous' only.",
+          "say": "The cost is a genuine product constraint, so raise it early. Keyset gives you next and previous, not jump to page forty-seven, because there is no way to know what row starts page forty-seven without counting. And you do not get a total count for free. That is a conversation with the product owner, not just an implementation detail."
+        },
+        {
+          "point": "For exact totals on big tables, use an approximate count (reltuples) or a maintained counter.",
+          "say": "And if you need a total, note that an exact count on a large table is itself a full scan. Use the planner's estimate from pg class for something like about two million results, or maintain a counter, or show more than one thousand. Exact counts on huge tables are a luxury most user interfaces do not actually need, and users rarely notice."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "-- slow and unstable\nSELECT * FROM events ORDER BY created_at DESC, id DESC\nLIMIT 20 OFFSET 100000;\n\n-- keyset: constant time at any depth\nSELECT * FROM events\nWHERE (created_at, id) < ($last_created_at, $last_id)\nORDER BY created_at DESC, id DESC\nLIMIT 20;\n\nCREATE INDEX ON events (created_at DESC, id DESC);\n\n-- approximate total, instantly\nSELECT reltuples::bigint FROM pg_class WHERE relname = 'events';",
+        "say": "The row comparison syntax on line seven is the key detail. Comparing the tuple of created at and id as a single unit maps directly onto the composite index, so the engine does one seek and then reads twenty entries. If you write it as separate conditions with AND and OR, created at less than, or created at equal and id less than, you get a much worse plan, because the planner cannot recognize it as a single index seek."
+      },
+      "tradeoff": {
+        "point": "Trade-off: OFFSET is fine for small, bounded lists. Reach for keyset when the table is large or the feed is live.",
+        "say": "To be balanced: OFFSET is perfectly fine for an admin table with a few thousand rows, and it is simpler and supports jumping to any page. I reach for keyset when the dataset is large, when data changes while users are reading it, or when it is an infinite-scroll feed, which is exactly the case where the O F F S E T problems bite hardest and where users never wanted page numbers anyway."
+      }
+    },
+    {
+      "n": 15,
+      "id": "sql-15",
+      "tag": "Normalization",
+      "question": "Explain normalization and when you would deliberately denormalize.",
+      "intuition": {
+        "line": "Store each fact in exactly one place, so it can never disagree with itself.",
+        "say": "Normalization sounds academic and the underlying goal is very practical: make it impossible for your database to contradict itself. If a customer's address is stored in one place, it is either right or wrong. If it is copied into every order, then updating it means updating a thousand rows, and if one update fails or someone writes a script that misses a table, your database now holds two different addresses for the same customer and there is no way to know which is correct. That is called an update anomaly, and eliminating it is what the normal forms are for. The informal version of third normal form is worth memorizing because it says it all: every non-key attribute must depend on the key, the whole key, and nothing but the key. And then denormalization is deliberately breaking that rule for a measured read benefit, which is fine, as long as every duplicate ships with a plan for keeping it correct."
+      },
+      "headline": "Normalize to remove update anomalies; denormalize deliberately, for a measured read pattern, with a plan to keep it correct.",
+      "points": [
+        {
+          "point": "1NF: atomic values. 2NF: no partial dependency on part of a composite key. 3NF: no transitive dependency.",
+          "say": "First normal form means atomic column values, no comma-separated lists stuffed into a text column. Second normal form removes partial dependencies on part of a composite key. Third normal form removes transitive dependencies, where a non-key column depends on another non-key column rather than on the key itself."
+        },
+        {
+          "point": "The informal version: every non-key attribute depends on the key, the whole key, and nothing but the key.",
+          "say": "The memorable version is: the key, the whole key, and nothing but the key. If you can say that and give one concrete example of each violation, you have communicated third normal form better than reciting the formal definitions, and interviewers notice the difference."
+        },
+        {
+          "point": "The point is not elegance: it is eliminating update anomalies where the same fact is stored twice.",
+          "say": "The purpose is not tidiness, it is eliminating anomalies. If a fact lives in two places, an update can change one and miss the other, and now your data contradicts itself with no way to tell which copy is right. Normalization means each fact has exactly one home."
+        },
+        {
+          "point": "Denormalize for measured read patterns: a counter, a cached total, a duplicated name to avoid a join.",
+          "say": "You denormalize when a measured read pattern justifies it: a comment count on a post so the list view does not aggregate, an order total cached rather than summed from line items, a customer name duplicated to avoid a join on a hot list. Measured is the operative word: this is an optimization and should follow evidence."
+        },
+        {
+          "point": "Immutable snapshots are not denormalization: an invoice must store the price as it was, not join to today's price.",
+          "say": "One distinction that matters and gets confused: copying data for a historical record is not denormalization, it is correct modelling. An invoice line must store the price at the time of sale. Joining to the current product price would silently rewrite history every time someone changes a price, which is a serious bug that looks like good normalization."
+        },
+        {
+          "point": "Every denormalization needs a maintenance strategy: trigger, transactional update, or scheduled reconciliation.",
+          "say": "And the rule I insist on: every denormalized field ships with a maintenance strategy and a reconciliation job. A trigger, or an update in the same transaction, plus something that periodically verifies the cached value against the source of truth. Denormalized data without reconciliation drifts, and you find out from a customer rather than from your monitoring."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "-- normalized: price lives once\nCREATE TABLE products (id bigint PRIMARY KEY, name text, price_cents int);\nCREATE TABLE order_items (\n  order_id bigint, product_id bigint REFERENCES products,\n  qty int,\n  unit_price_cents int NOT NULL   -- snapshot: NOT denormalization, correctness\n);\n\n-- denormalized counter, maintained transactionally\nALTER TABLE posts ADD COLUMN comment_count int NOT NULL DEFAULT 0;\n\n-- reconciliation job proves it is still true\nSELECT p.id, p.comment_count, count(c.id)\nFROM posts p LEFT JOIN comments c ON c.post_id = p.id\nGROUP BY p.id, p.comment_count\nHAVING p.comment_count <> count(c.id);",
+        "say": "The unit price column is the distinction worth making in an interview. It looks like duplication, the price is also on the product, and it is actually a historical snapshot, because the invoice must reflect what the customer was charged, not what the product costs today. Joining to the live price would be an outright bug. And the last query is the reconciliation I would schedule for any counter I cached: it returns exactly the rows where the cache is lying."
+      },
+      "tradeoff": {
+        "point": "Trade-off: normalize by default because you cannot predict queries; denormalize later, against real measurements.",
+        "say": "My default is to normalize first, because at design time you cannot predict your query patterns and normalized schemas adapt to questions you have not thought of yet. Denormalization is an optimization, so it should follow the same discipline as any optimization: measure first, apply narrowly, and add a test or a job that proves it stays correct. Denormalizing preemptively locks in assumptions about queries that may never be run."
+      }
+    },
+    {
+      "n": 16,
+      "id": "sql-16",
+      "tag": "Upserts",
+      "question": "How do you implement an upsert safely under concurrency?",
+      "intuition": {
+        "line": "Check-then-insert has a gap between the check and the insert, and under load, two requests fit inside that gap.",
+        "say": "The obvious way to write an upsert is: select to see if it exists, then insert or update accordingly. And it works perfectly in development, because you are the only user. Under real concurrency it breaks, and the reason is that there are two statements with a gap between them. Two requests arrive at the same moment. Both run the select. Both see nothing. Both insert. Now you either have a duplicate key error, or worse, duplicate data if there is no constraint. That gap is called a race window, and no amount of careful application code closes it, because the problem is that the check and the write are not atomic. The fix is to make them one operation the database performs atomically: INSERT with ON CONFLICT. And the reason that works is the unique index. The index is what serializes the concurrent attempts, which is why the syntax requires you to have one."
+      },
+      "headline": "Use a single atomic statement, INSERT … ON CONFLICT, because check-then-insert always has a race window.",
+      "points": [
+        {
+          "point": "SELECT then INSERT is a race: two requests both see nothing and both insert.",
+          "say": "Select-then-insert has a window between the two statements where another transaction can do the same thing. Under concurrency both see nothing and both insert. This is not a rare edge case: on a busy endpoint it happens constantly, and it is one of the most common sources of duplicate records."
+        },
+        {
+          "point": "INSERT … ON CONFLICT DO UPDATE is atomic: the conflict check and the write happen as one operation.",
+          "say": "Postgres's INSERT ON CONFLICT DO UPDATE performs the conflict detection and the write as a single atomic operation, so there is no window at all. MySQL has ON DUPLICATE KEY UPDATE, and the SQL standard has MERGE, which Postgres added in version fifteen."
+        },
+        {
+          "point": "It requires a unique constraint or index on the conflict target: that constraint is what makes it atomic.",
+          "say": "It only works if there is a unique index or constraint on the conflict target, and that is not an arbitrary requirement: the index is the mechanism. It is what forces the concurrent attempts to serialize at the storage level. No constraint means no atomicity, which is why the syntax will not let you omit it."
+        },
+        {
+          "point": "EXCLUDED refers to the row you tried to insert, so you can merge old and new values.",
+          "say": "Inside the DO UPDATE clause, EXCLUDED is a pseudo-table referring to the row you attempted to insert. That lets you merge rather than overwrite: take the greater of the two values, add the new to the existing, append to an array. That is what turns an upsert into an atomic increment-or-create."
+        },
+        {
+          "point": "DO NOTHING does not return a row: add RETURNING and handle the empty result, or you will think it failed.",
+          "say": "A gotcha: ON CONFLICT DO NOTHING returns no rows when a conflict occurs, so a RETURNING clause gives you nothing back and application code frequently misreads that as a failure. If you need the row either way, use DO UPDATE with a no-op assignment, or follow up with a select."
+        },
+        {
+          "point": "Note it still consumes a sequence value on conflict: serial IDs will show gaps.",
+          "say": "And a practical detail that confuses people: the insert attempt consumes a sequence value even when it conflicts and does nothing. So your serial ids develop gaps. That is harmless, and it is worth knowing so nobody uses id values as a count or assumes they are contiguous."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "-- atomic upsert with merge semantics\nINSERT INTO daily_stats (day, tenant_id, views)\nVALUES ($1, $2, $3)\nON CONFLICT (day, tenant_id)\nDO UPDATE SET views = daily_stats.views + EXCLUDED.views,\n              updated_at = now()\nRETURNING *;\n\n-- conditional: only overwrite with newer data\nON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload\n  WHERE daily_stats.updated_at < EXCLUDED.updated_at;\n\n-- required for either to work\nCREATE UNIQUE INDEX ON daily_stats (day, tenant_id);",
+        "say": "The first statement is an atomic increment-or-create, which is exactly what you need for counters under concurrency: note it adds EXCLUDED dot views to the existing value rather than replacing it. And the WHERE clause in the second one is worth knowing: it makes the upsert safe against out-of-order message delivery, because a stale retry carrying older data will fail the condition and leave the newer value alone. That single line makes an event consumer idempotent."
+      },
+      "tradeoff": {
+        "point": "Trade-off: upserts on a hot key serialize, every writer contends on the same row. Consider sharded counters.",
+        "say": "The trade-off at scale is contention. Every upsert on the same key serializes on that row's lock, so a single hot counter becomes a bottleneck no matter how fast your database is: every writer queues. The standard fix is sharded counters: write to one of N rows chosen at random and sum them on read. You trade a more expensive read for a dramatically cheaper write, which is the right trade when writes vastly outnumber reads."
+      }
+    },
+    {
+      "n": 17,
+      "id": "sql-17",
+      "tag": "Sargability",
+      "question": "What makes a query 'sargable', and what common patterns prevent index usage?",
+      "intuition": {
+        "line": "An index is sorted by the raw column value: wrap that column in a function and the sorting no longer matches your question.",
+        "say": "Here is the mental model. Your index is a phone book sorted by surname. You ask: find everyone whose surname has seven letters. The phone book is sorted by the name itself, not by its length, so that ordering is useless to you and the only way to answer is to read every entry. That is exactly what happens when you wrap a column in a function. An index on created at is sorted by the timestamp. Ask for rows where the year of created at is twenty twenty-six, and the index cannot help, because it is not sorted by year: the database must compute the year for every single row. The word for a query that can use an index is sargable, from search argument able. And the rule is simple: the indexed column must appear alone on one side of the comparison. Once you know that, the four common index killers become obvious, and the fixes follow directly."
+      },
+      "headline": "An index can only be used if the indexed column appears bare on one side: wrap it in a function and the index is dead.",
+      "points": [
+        {
+          "point": "Sargable = Search ARGument ABLE: the predicate can be resolved by seeking the index.",
+          "say": "Sargable means the predicate can be answered by seeking into the index rather than evaluating an expression on every row. The rule of thumb is that the indexed column must appear bare on one side of the comparison, with everything else on the other."
+        },
+        {
+          "point": "Killer 1: a function on the column. WHERE YEAR(created_at) = 2026 cannot use an index on created_at.",
+          "say": "The first killer is a function applied to the column: extracting the year, casting to a date, wrapping in lower. The index is sorted by the raw value, so it cannot answer a question about a computed one, and the engine must compute it per row. The fix is to rewrite it as a range on the bare column."
+        },
+        {
+          "point": "Killer 2: leading wildcard. LIKE '%term' cannot seek: the B-tree is sorted by prefix.",
+          "say": "The second is a leading wildcard in LIKE. A B-tree is sorted by prefix, so it can find everything starting with a string but not everything ending with one: those are scattered everywhere. For substring or fuzzy search you need a trigram index, or a real full text index."
+        },
+        {
+          "point": "Killer 3: implicit type casts. Comparing a varchar column to an integer casts the column, not the literal.",
+          "say": "The third is implicit casting, and this one is invisible in the query text. Comparing a text column to a numeric literal makes the database cast the column to a number, which is a function on the column, so the index dies. You only see it as a cast node buried in the execution plan, which is why it goes unnoticed for so long."
+        },
+        {
+          "point": "Killer 4: OR across different columns often prevents a single index scan, UNION ALL can be faster.",
+          "say": "The fourth is an OR spanning different columns. That frequently prevents a single index scan: the planner either combines two indexes with a bitmap, or gives up and scans. Rewriting as a UNION ALL of two separately indexed queries is often dramatically faster and is a good trick to know."
+        },
+        {
+          "point": "Fix by rewriting to a range, or by creating an expression index that matches the predicate exactly.",
+          "say": "The fixes are either rewriting the predicate as a range on the bare column, or creating an expression index that indexes the computed value. Postgres lets you index lower of email, or an extracted date, and then the original query becomes sargable against that index without changing the query at all."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "-- NOT sargable: function on the column\nWHERE date_trunc('day', created_at) = '2026-07-28'\nWHERE lower(email) = 'a@b.com'\nWHERE total::text LIKE '10%'\n\n-- sargable rewrites\nWHERE created_at >= '2026-07-28' AND created_at < '2026-07-29'\n\n-- or index the expression itself\nCREATE INDEX ON users (lower(email));\nCREATE INDEX ON orders (date_trunc('day', created_at));\n\n-- substring search needs a different index type\nCREATE EXTENSION pg_trgm;\nCREATE INDEX ON products USING gin (name gin_trgm_ops);   -- LIKE '%foo%' works",
+        "say": "The half-open range on line six is the pattern to internalize for dates: greater than or equal to the start, strictly less than the next day. It uses the index directly, and it handles timestamps of any precision correctly: unlike a BETWEEN with the end of day, which either misses the last fraction of a second or includes midnight of the next day depending on how you write it."
+      },
+      "tradeoff": {
+        "point": "Trade-off: expression indexes fix the query but only match that exact expression, and they cost writes like any index.",
+        "say": "The trade-off with expression indexes is that they are brittle: the index only helps if the query's expression matches the indexed one semantically, so a slightly different formulation silently falls back to a scan. And it is still an index, so it costs write throughput and storage. Rewriting the query to be sargable against an index you already have is usually the better first move."
+      }
+    },
+    {
+      "n": 18,
+      "id": "sql-18",
+      "tag": "Materialized views",
+      "question": "What is a materialized view and when would you use one over a regular view?",
+      "intuition": {
+        "line": "A regular view is a saved question. A materialized view is a saved answer.",
+        "say": "A regular view is just a stored query with a name. Every time you select from it, the underlying query runs again from scratch. It is a readability and permissions tool, not a performance one, and people are often surprised by that, expecting a view to be faster than the query it wraps. A materialized view is different: it runs the query once and stores the result as an actual table on disk. Reads become a simple table scan on precomputed data, which for a heavy aggregation can be a thousand times faster. And crucially, you can index it, which a regular view does not allow. The cost is staleness: it reflects the data as of the last refresh, so you are trading freshness for speed. Which means the question to ask before reaching for one is not technical at all: it is how out of date is this number allowed to be? If the answer is not at all, this is the wrong tool."
+      },
+      "headline": "A regular view is a stored query re-run every time; a materialized view stores the result and must be refreshed.",
+      "points": [
+        {
+          "point": "A view is just a named query, no storage, always current, and re-computed on every access.",
+          "say": "A regular view is a named query with no storage of its own. It is always current because it re-executes against live data every time. It is excellent for encapsulating complex logic and for granting access to a subset of columns, and it does nothing for performance."
+        },
+        {
+          "point": "A materialized view stores the computed rows on disk: fast to read, but stale between refreshes.",
+          "say": "A materialized view stores the computed result physically. Reading it is reading a table, so an expensive aggregation over millions of rows becomes an instant lookup. The cost is that it reflects the data as of the last refresh, and nothing updates it automatically."
+        },
+        {
+          "point": "You can index a materialized view: that is often where most of the speedup comes from.",
+          "say": "And you can create indexes on a materialized view, which you cannot do on a regular view. For a dashboard filtered by tenant and date range, an index on the materialized result is often where most of the speedup actually comes from, not just the precomputation, but being able to seek into it."
+        },
+        {
+          "point": "REFRESH MATERIALIZED VIEW takes an exclusive lock; CONCURRENTLY does not but needs a unique index.",
+          "say": "The operational detail that matters: a plain refresh takes an access exclusive lock, so every reader blocks for the entire rebuild. On a large view that can be minutes of downtime for that dashboard. REFRESH CONCURRENTLY avoids the lock but requires a unique index on the view and is slower overall. On a live system you almost always want concurrently."
+        },
+        {
+          "point": "Postgres has no incremental refresh built in: it recomputes everything. Plan for that cost.",
+          "say": "And Postgres has no built-in incremental refresh, so every refresh recomputes the entire view from scratch. If the underlying data is large, that is a heavy periodic job you need to schedule and monitor. Oracle supports incremental maintenance and there are extensions like pg ivm, but do not assume it is there."
+        },
+        {
+          "point": "Use for expensive aggregates read far more often than they change: dashboards, leaderboards, reports.",
+          "say": "The sweet spot is an expensive aggregation read far more often than the underlying data changes: dashboards, leaderboards, monthly reports, denormalized search indexes. If the read-to-write ratio is not strongly favourable, the refresh cost eats the benefit and you have added complexity for nothing."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "CREATE MATERIALIZED VIEW revenue_by_day AS\nSELECT date_trunc('day', created_at) AS day,\n       tenant_id,\n       sum(total) AS revenue,\n       count(*)   AS orders\nFROM orders\nWHERE status = 'paid'\nGROUP BY 1, 2\nWITH NO DATA;\n\n-- required for CONCURRENTLY\nCREATE UNIQUE INDEX ON revenue_by_day (day, tenant_id);\n\nREFRESH MATERIALIZED VIEW CONCURRENTLY revenue_by_day;",
+        "say": "Note WITH NO DATA at the end of the definition. That creates the view empty and instantly, so your migration does not sit there running an expensive aggregation inside a transaction, which would hold locks and could time out your deployment. You create it empty, then populate it with a refresh as a separate step outside the migration, where a failure is recoverable."
+      },
+      "tradeoff": {
+        "point": "Trade-off: staleness is a product decision. If users need real-time numbers, you need a rollup table updated on write.",
+        "say": "The trade-off is staleness, and framing it as a product decision rather than a technical one is what makes the conversation productive. Ask how out of date the number is allowed to be. If the answer is five minutes, a materialized view is perfect. If the answer is that it must be real time, a balance, an inventory count, then this is the wrong tool and you want a rollup table updated transactionally on write."
+      }
+    },
+    {
+      "n": 19,
+      "id": "sql-19",
+      "tag": "Partitioning",
+      "question": "What is table partitioning and when does it actually help?",
+      "intuition": {
+        "line": "One logical table stored as many physical ones, so you can drop a month instead of deleting it.",
+        "say": "Partitioning splits one table into several physical child tables by some key, usually a date. Queries still address one logical table and the database routes them. People assume the point is query speed, and pruning does help: a query filtered to last week touches one partition instead of three years of data. But in my experience the bigger win is maintenance, and it is not subtle. Consider deleting a year of old events. As a DELETE statement, that is hours of work, an enormous amount of write-ahead log traffic, replication lag, and bloat that vacuum then has to clean up. With partitioning, it is DROP TABLE on the partition: a metadata operation that completes instantly and reclaims the disk immediately. That difference alone justifies partitioning for any table with a retention policy, and it is the argument I would lead with."
+      },
+      "headline": "One logical table split into physical partitions: the win is dropping old data instantly and pruning scans, not raw speed.",
+      "points": [
+        {
+          "point": "Declarative partitioning splits a table by range, list or hash into child tables sharing one schema.",
+          "say": "Partitioning splits a table by range, by list, or by hash into child tables that share the schema. Range on a timestamp is by far the most common, one partition per month or per day depending on volume, because it matches how time series data is written and queried."
+        },
+        {
+          "point": "Partition pruning: if the query filters on the partition key, the planner skips every irrelevant partition.",
+          "say": "The read benefit is partition pruning. If the query filters on the partition key, the planner eliminates irrelevant partitions before executing, so a query for last week never touches the other hundred and fifty partitions. Note the condition: the query must filter on the partition key, or you scan everything."
+        },
+        {
+          "point": "The real win is maintenance: DROP an old partition is instant, DELETE of 100M rows is hours plus bloat.",
+          "say": "The bigger win is maintenance. Dropping an old partition is an instant metadata operation. Deleting a hundred million rows takes hours, generates enormous W A L traffic which floods your replicas, and leaves bloat that vacuum must clean up over the following days. For data retention that difference is transformative."
+        },
+        {
+          "point": "Vacuum, ANALYZE, index rebuilds and backups all become per-partition: much more manageable.",
+          "say": "Maintenance operations also become per-partition. Vacuum, ANALYZE, index creation and backups each work on a smaller unit, so they finish: rather than running for a day on a multi-terabyte table and never quite catching up, which is a real failure mode on very large tables."
+        },
+        {
+          "point": "The partition key must be in the primary key and in every unique constraint: a real modelling constraint.",
+          "say": "The significant constraint is that the partition key must be part of the primary key and every unique constraint. That is a genuine modelling limitation: you cannot have a globally unique index on something else, so if your application depends on that, you have to rethink identifiers before you can partition. People discover this late and it is painful."
+        },
+        {
+          "point": "Too many partitions hurts: planning time grows, so keep it in the hundreds, not tens of thousands.",
+          "say": "And more partitions is not better. Planning time grows with partition count, so with tens of thousands of partitions the planner overhead can exceed the execution savings for small queries. Hundreds is comfortable. If daily partitions over ten years gets you to thousands, consider monthly instead."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "CREATE TABLE events (\n  id bigserial,\n  created_at timestamptz NOT NULL,\n  payload jsonb,\n  PRIMARY KEY (id, created_at)        -- partition key must be in the PK\n) PARTITION BY RANGE (created_at);\n\nCREATE TABLE events_2026_07 PARTITION OF events\n  FOR VALUES FROM ('2026-07-01') TO ('2026-08-01');\n\n-- retention: instant, no bloat, no WAL storm\nDROP TABLE events_2026_01;\n\n-- pruning: only touches one partition\nSELECT * FROM events WHERE created_at >= '2026-07-01';",
+        "say": "The composite primary key on line five is the constraint people hit immediately and find annoying: you wanted id alone to be the key, and now it must include created at. And compare the DROP TABLE with what a DELETE of that same month would cost: instant metadata change versus hours of row-by-row deletion, W A L generation and subsequent vacuum. That contrast is the clearest way to explain why partitioning is really a data lifecycle tool."
+      },
+      "tradeoff": {
+        "point": "Trade-off: partitioning is not sharding. It does not spread load across machines: it is one database, one server.",
+        "say": "The clarification I would make explicitly, because the two get conflated: partitioning is not sharding. Everything still lives in one database on one server, so it adds no write capacity and does not spread load across machines. It improves manageability and pruning. If what you need is horizontal write scale, that is sharding or an extension like Citus, and it is a far bigger commitment with real consequences for joins and transactions."
+      }
+    },
+    {
+      "n": 20,
+      "id": "sql-20",
+      "tag": "Zero-downtime migrations",
+      "question": "How do you run schema migrations on a live database with no downtime?",
+      "intuition": {
+        "line": "During a deploy, old and new code run at the same time, so the schema must work for both.",
+        "say": "Everything about safe migrations follows from one fact that people forget: during a rolling deploy, old and new versions of your application are running simultaneously against the same database. For a few minutes, sometimes longer, both are live. So a migration that works for the new code and breaks the old one causes errors for real users during every single deploy. And a rename is the clearest example: the moment you rename a column, every running instance of the old code starts failing, because it is still selecting the old name. That is why the safe pattern is expand and contract. First you add, so both versions work. Then you migrate the data and switch the code over. And only in a later, separate deploy do you remove the old thing: by which point nothing references it. It turns one risky step into several boring ones, and boring is exactly what you want touching production data."
+      },
+      "headline": "Expand, migrate, contract: never change a column in place while old and new code are both running.",
+      "points": [
+        {
+          "point": "During a deploy, old and new code run simultaneously. The schema must be compatible with both.",
+          "say": "That is the core constraint and everything else follows from it. Rolling deploys mean both versions are live at once, so every migration must leave the schema compatible with the code that is being replaced as well as the code replacing it."
+        },
+        {
+          "point": "Expand-contract: add the new thing, backfill, dual-write, switch reads, then remove the old thing later.",
+          "say": "The pattern is expand and contract. Expand: add the new column, nullable, no constraint. Backfill it in batches. Dual-write from the application so both stay current. Switch reads to the new column. And then, in a separate deploy days later, contract by dropping the old one."
+        },
+        {
+          "point": "Renaming a column is never one step: add, dual-write, backfill, switch reads, drop. Five deploys, no downtime.",
+          "say": "So a rename is never one step. It is five separate deploys, each individually safe and reversible. That sounds like a lot, and each one is boring and low risk, which is the entire point. Compare that to a rename that breaks every running instance the moment it applies."
+        },
+        {
+          "point": "Adding a NOT NULL column with a default is safe in PG 11+; adding a constraint still scans unless NOT VALID.",
+          "say": "Know which operations are cheap. Since Postgres eleven, adding a column with a default no longer rewrites the whole table: that used to be a notorious outage cause. But adding a check or foreign key constraint still scans the entire table under a lock, unless you add it NOT VALID first and validate separately."
+        },
+        {
+          "point": "Always CREATE INDEX CONCURRENTLY, always set lock_timeout, and never backfill in one giant UPDATE.",
+          "say": "Three operational rules. Always create indexes concurrently so writes are not blocked for the duration. Always set a short lock timeout so a migration fails fast instead of queueing every query in the system behind it. And never backfill with one giant UPDATE: batch it in chunks with a pause, or you hold locks for minutes and generate a W A L storm that lags your replicas."
+        },
+        {
+          "point": "Every migration needs a tested rollback, and destructive steps go in a separate, later deploy.",
+          "say": "And every migration needs a rollback path you have actually tested, not just written. Destructive operations get their own deploy, days after the code that stopped using the column, so that rolling back the application never means losing data that the old version still needs."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "-- 1. EXPAND: nullable, no default rewrite, no constraint\nALTER TABLE users ADD COLUMN email_normalized text;\n\n-- 2. BACKFILL in batches (never one UPDATE over 50M rows)\nUPDATE users SET email_normalized = lower(email)\nWHERE id IN (SELECT id FROM users\n             WHERE email_normalized IS NULL LIMIT 5000);\n\n-- 3. index without blocking writes\nCREATE INDEX CONCURRENTLY idx_users_email_norm ON users (email_normalized);\n\n-- 4. constraint without a long lock\nALTER TABLE users ADD CONSTRAINT email_norm_nn\n  CHECK (email_normalized IS NOT NULL) NOT VALID;\nALTER TABLE users VALIDATE CONSTRAINT email_norm_nn;   -- weaker lock\n\n-- 5. CONTRACT: a separate deploy, days later\n-- ALTER TABLE users DROP COLUMN email;",
+        "say": "Step four is the trick most people do not know, and it is genuinely valuable. Adding a constraint normally scans the whole table while holding an exclusive lock. Adding it NOT VALID is instant, because it only applies to new and updated rows. Then VALIDATE CONSTRAINT scans the existing rows under a much weaker lock that does not block reads or writes. Two safe operations instead of one table-locking one."
+      },
+      "tradeoff": {
+        "point": "Trade-off: expand-contract means more deploys and a period of duplicated state. That is the price of not taking downtime.",
+        "say": "The honest trade-off is that this is more work: five deploys instead of one, a window where two columns hold the same information, and application code that has to write to both. That complexity is the price of not taking downtime, and for a small internal tool, a two-minute maintenance window on a Sunday is genuinely the better engineering decision. Knowing when to choose which is the senior part of this answer, not knowing the mechanics."
+      }
+    }
+  ]
+}

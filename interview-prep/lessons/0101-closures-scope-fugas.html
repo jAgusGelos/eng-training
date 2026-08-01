@@ -1,0 +1,529 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0101 · Closures, scope y la fuga que no ves</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/javascript-lab.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0101 · JavaScript</p>
+    <h1>Closures, scope y la fuga que no ves</h1>
+    <p class="standfirst">Qué captura un closure y qué deja afuera, por qué eso decide qué puede
+      liberar el garbage collector, y el patrón de fuga que pasa cualquier code review sin que
+      nadie levante la mano.</p>
+    <div class="meta-row">
+      <span>18 minutos</span>
+      <span>Corpus: <code>javascript-02</code>, <code>javascript-05</code>,
+        <code>javascript-13</code></span>
+      <span>Todo medido en Node v25.1.0</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">La pregunta tiene dos pisos y vos contestás el primero</h2>
+
+  <p>"¿Qué es un closure?" se contesta con el contador, el que devuelve <code>inc</code> y
+    <code>leer</code>, y ahí se termina la conversación. Esa respuesta está bien y no alcanza,
+    porque es la respuesta que da todo el mundo desde que existe la pregunta.</p>
+
+  <p>El segundo piso es memoria. Si una función se lleva puesto el scope donde nació, entonces ese
+    scope <strong>no se puede liberar</strong> mientras la función viva. Ahí la pregunta deja de
+    ser de definición y pasa a ser: qué queda vivo, por cuánto tiempo, y cómo te das cuenta. Un
+    entrevistador senior pregunta lo primero esperando que vos llegues solo a lo segundo.</p>
+
+  <aside class="side">Te pasó lo mismo con el event loop el 30 de julio: sabías el modelo del
+    browser y te pidieron el operativo. El patrón se repite. Cuando algo tiene una versión de
+    manual y una versión de producción, preparate la segunda.</aside>
+
+  <div class="callout key">
+    <span class="label">Con qué salís de esta lección</span>
+    <p>Podés explicar qué guarda un closure (el binding, no el valor), mostrar en dos líneas por
+      qué eso genera fugas, y nombrar los cuatro leaks clásicos con su arreglo. Y tenés un número
+      medido para contar: una función que devuelve <code>42</code> reteniendo 76 MB.</p>
+  </div>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer nada. Dos funciones nacen adentro de la misma función: una
+      menciona un array de 80 MB, la otra devuelve un número. Te quedás solo con la segunda y
+      tirás la primera. ¿Se libera el array? Contestá en voz alta, con el porqué.</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>Sea cual sea tu respuesta, tenerla dicha antes de leer es lo que hace que la corrección
+        se te fije. Y si dijiste "sí, se libera", estás en buena compañía: es lo que dice el
+        modelo mental de casi todos, y lo vamos a medir en un rato.</p>
+    </div>
+  </div>
+
+  <h2 id="que-captura">Qué captura: el binding, no el valor</h2>
+
+  <p>Una closure es una función más una referencia viva al scope donde fue creada. La palabra que
+    hace todo el trabajo es <strong>viva</strong>. No se saca una foto de los valores en el
+    momento de la definición: se guarda un puntero al <em>environment record</em>, y ese record
+    sigue siendo el mismo objeto que ve el resto del código.</p>
+
+  <pre><code>let x = 1;
+const verX = () =&gt; x;
+x = 99;
+verX();   <span class="c">// 99, no 1</span></code></pre>
+
+  <p>De ahí sale el ejercicio que te van a tomar, que parece un chiste de 2015 y sigue apareciendo
+    porque discrimina bien:</p>
+
+  <pre><code>const fns = [];
+for (var i = 0; i &lt; 3; i++) fns.push(() =&gt; i);
+fns.map(f =&gt; f());   <span class="c">// [3, 3, 3]</span>
+
+const otras = [];
+for (let j = 0; j &lt; 3; j++) otras.push(() =&gt; j);
+otras.map(f =&gt; f());  <span class="c">// [0, 1, 2]</span></code></pre>
+
+  <p>Con <code>var</code> hay <strong>un solo</strong> binding, de scope de función, y las tres
+    flechas apuntan a ese. Cuando se las llama, el loop ya terminó y lo dejó en 3. Con
+    <code>let</code> la especificación crea <strong>un binding nuevo por iteración</strong> y
+    copia el valor al entrar, así que cada closure se lleva el suyo.</p>
+
+  <aside class="side">Si te preguntan cómo arreglar la versión con <code>var</code> sin cambiar la
+    palabra, la respuesta histórica es envolver el cuerpo en una IIFE que reciba <code>i</code>
+    como parámetro. Los parámetros son bindings nuevos en cada llamada, así que hacen el mismo
+    trabajo que hace <code>let</code> hoy gratis.</aside>
+
+  <h2 id="dos-fases">Hoisting es "dos fases", no "las cosas suben"</h2>
+
+  <p>Explicar hoisting como que las declaraciones "suben" funciona hasta que aparece la TDZ y deja
+    de cerrar. El modelo que sí cierra: entrar a un scope pasa en dos etapas. Primero el motor
+    <strong>crea todos los bindings</strong> del scope, y recién después empieza a
+    <strong>evaluar</strong> el código línea por línea. Lo que cambia entre <code>var</code>,
+    <code>let</code> y <code>const</code> es qué pasa en esa primera etapa.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th></th><th><code>var</code></th><th><code>let</code></th><th><code>const</code></th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Scope</td><td>De función</td><td>De bloque</td><td>De bloque</td></tr>
+        <tr><td>Al crear el binding</td>
+          <td>Se inicializa en <code>undefined</code></td>
+          <td>Queda <strong>sin inicializar</strong></td>
+          <td>Queda <strong>sin inicializar</strong></td></tr>
+        <tr><td>Tocarla antes de la línea</td>
+          <td>Devuelve <code>undefined</code></td>
+          <td><code>ReferenceError</code></td>
+          <td><code>ReferenceError</code></td></tr>
+        <tr><td>Redeclarar en el mismo scope</td><td>Se permite</td><td><code>SyntaxError</code></td>
+          <td><code>SyntaxError</code></td></tr>
+        <tr><td>Reasignar</td><td>Sí</td><td>Sí</td><td><code>TypeError</code></td></tr>
+        <tr><td>Binding por iteración en un <code>for</code></td><td>No, uno solo</td><td>Sí</td>
+          <td>Sí, en <code>for…of</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Ese hueco entre "el binding existe" y "el binding tiene valor" es la
+    <strong>temporal dead zone</strong>. Y tiene un efecto colateral que conviene tener a mano
+    porque suena a trivia y no lo es:</p>
+
+  <pre><code>typeof jamasDeclarada;   <span class="c">// "undefined", tranquilo</span>
+
+{
+  typeof enTDZ;          <span class="c">// ReferenceError: Cannot access 'enTDZ' before initialization</span>
+  let enTDZ = 1;
+}</code></pre>
+
+  <p>Históricamente <code>typeof</code> era el único operador que podías tirarle a cualquier cosa
+    sin que explotara. La TDZ le sacó esa inmunidad. Vale la pena decirlo en una entrevista porque
+    demuestra que entendiste que la TDZ es un estado del binding y no un truco de sintaxis.</p>
+
+  <div class="callout note">
+    <span class="label">Un dato del corpus que estaba mal, y lo corrí para confirmarlo</span>
+    <p>La tarjeta <code>javascript-05</code> dice que <code>var</code> en el top level "se cuelga
+      de <code>globalThis</code>". Eso es cierto en un <code>&lt;script&gt;</code> del browser.
+      En Node no:</p>
+    <pre><code><span class="c">// archivo .js de Node, CommonJS</span>
+var arriba = 'hola';
+typeof globalThis.arriba;   <span class="c">// "undefined"</span>
+this === module.exports;    <span class="c">// true</span></code></pre>
+    <p>Node envuelve cada archivo en una función antes de ejecutarlo, así que lo que vos ves como
+      "top level" ya es scope de módulo. En ESM tampoco se cuelga, por diseño de la spec. Si en la
+      entrevista es para Node, decilo con esa precisión: suma más que la regla general.</p>
+  </div>
+
+  <h3>El otro par que se confunde</h3>
+
+  <p><code>const</code> congela el <strong>binding</strong>, no el valor. Podés mutar el objeto
+    todo lo que quieras; lo que no podés es apuntar la variable a otro lado. Y las declaraciones
+    de función se hoistean enteras, así que se pueden llamar antes de su línea; las expresiones de
+    función asignadas a un <code>var</code> te dan
+    <code>TypeError: expresion is not a function</code>, porque el binding existe con valor
+    <code>undefined</code> y estás intentando llamar a <code>undefined</code>.</p>
+
+  <h2 id="fuga">El scope es uno solo, y es compartido</h2>
+
+  <p>Acá está lo que la definición de manual no te dice. Todas las funciones que nacen en el mismo
+    scope <strong>comparten un único objeto de contexto</strong>. No tiene una copia cada una.
+    Entonces la vida de ese contexto es la de la función <em>más longeva</em> de todas, y lo que
+    contiene es la unión de lo que todas necesitan.</p>
+
+  <pre><code>function fabrica() {
+  const grande = new Array(2e6).fill(0).map((_, i) =&gt; ({ i }));  <span class="c">// ~76 MB</span>
+  const chico = 42;
+  return {
+    usaGrande: () =&gt; grande.length,
+    usaChico:  () =&gt; chico,
+  };
+}
+
+const api = fabrica();
+retener(api.usaChico);   <span class="c">// me quedo SOLO con la que devuelve 42</span></code></pre>
+
+  <p>Corrí las cuatro variantes con <code>node --expose-gc</code>, cada una en su propio proceso,
+    forzando tres GC antes de leer <code>process.memoryUsage().heapUsed</code>:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Qué retengo</th><th>Heap después del GC</th><th>Lectura</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Nada</td><td><strong>3,2 MB</strong></td><td>El piso del proceso</td></tr>
+        <tr><td>Solo <code>usaChico</code>, y <code>usaGrande</code> existe</td>
+          <td><strong>79,5 MB</strong></td>
+          <td>La fuga. Una función que devuelve 42 sostiene 76 MB</td></tr>
+        <tr><td>Las dos funciones</td><td><strong>79,5 MB</strong></td>
+          <td>Idéntico: ya lo pagabas con una sola</td></tr>
+        <tr><td>Solo <code>usaChico</code>, y nadie nombra <code>grande</code></td>
+          <td><strong>3,2 MB</strong></td>
+          <td>Se libera entero</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>La última fila es la que me hizo reescribir esta sección. V8 no mete en el contexto todo lo
+    que había en el frame: mete <strong>solo las variables que alguna función interna nombra</strong>.
+    Si ninguna closure menciona <code>grande</code>, <code>grande</code> se libera aunque las
+    closures sobrevivan.</p>
+
+  <div class="callout trap">
+    <span class="label">Por qué esto importa para lo que vas a decir</span>
+    <p>La frase que se repite en todos lados, "una closure mantiene vivo el scope entero de su
+      padre", es imprecisa en los dos sentidos. Mantiene vivo <strong>menos</strong> de lo que
+      creés, porque lo no nombrado se descarta. Y mantiene vivo <strong>más</strong> de lo que
+      creés, porque también sostiene lo que necesitan sus hermanas, que vos ni estás usando.</p>
+    <p>La formulación correcta, y es la que te conviene decir: <strong>el contexto contiene la
+      unión de lo que capturan todas las closures del scope, y vive tanto como la más longeva de
+      ellas</strong>.</p>
+  </div>
+
+  <h2 id="gc">Por qué esto es una fuga: el GC va por alcanzabilidad</h2>
+
+  <p>V8 no cuenta referencias. Marca desde raíces (el stack, los globales) y barre lo que no llegó
+    a marcar. La consecuencia práctica es doble: los ciclos se recolectan sin problema, y
+    <strong>una fuga en JavaScript es siempre una referencia que no querías tener</strong>. No hay
+    memoria "perdida"; hay memoria que alguien todavía puede alcanzar.</p>
+
+  <p>El heap está partido en generaciones: un espacio joven chico que se barre muy seguido con un
+    scavenger, y los sobrevivientes se promueven al espacio viejo, que se recorre con mark and
+    sweep mayormente concurrente. Para vos, la parte operativa es esta: los objetos que mueren
+    jóvenes son casi gratis, y los que sobreviven a un par de scavenges te van a costar caro.</p>
+
+  <h3>Los cuatro leaks que aparecen siempre</h3>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Patrón</th><th>Qué lo sostiene</th><th>Arreglo</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>Listener o <code>setInterval</code> que nunca se da de baja</td>
+          <td>El emitter es un global y la closure cuelga de él</td>
+          <td><code>removeEventListener</code>, <code>clearInterval</code>,
+            <code>AbortController</code> en el teardown</td>
+        </tr>
+        <tr>
+          <td>Cache a nivel módulo que solo crece</td>
+          <td>El módulo vive todo el proceso, así que el cache también</td>
+          <td>Tamaño máximo con LRU, o TTL. Un <code>Map</code> sin política es un leak con
+            buena prensa</td>
+        </tr>
+        <tr>
+          <td>Nodos del DOM desconectados</td>
+          <td>Sacaste el nodo del documento pero una variable lo sigue apuntando</td>
+          <td>Soltar la referencia. En DevTools se ven filtrando por <em>Detached</em></td>
+        </tr>
+        <tr>
+          <td>Closure que arrastra el contexto de sus hermanas</td>
+          <td>Lo de la tabla de arriba</td>
+          <td>Partir la fábrica en dos, o anular la captura grande cuando terminás con ella</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Los dos primeros los medí también. Un <code>EventEmitter</code> global con un listener que
+    cierra sobre el array grande: 79,5 MB, y después de <code>removeAllListeners</code>, 3,4 MB.
+    Un <code>Map</code> a nivel módulo con una clave que ya murió: 79,5 MB, porque el
+    <code>Map</code> sostiene la clave y la clave sostiene el valor. El mismo código con
+    <code>WeakMap</code>: 3,2 MB.</p>
+
+  <div class="callout note">
+    <span class="label">Y el arreglo de la última fila, medido</span>
+    <pre><code>function fabrica() {
+  let grande = pesado();
+  const total = grande.length;   <span class="c">// me quedo con lo que necesito</span>
+  grande = null;                 <span class="c">// y suelto la referencia</span>
+  return { usaChico: () =&gt; total };
+}
+<span class="c">// heapUsed: 3,2 MB</span></code></pre>
+    <p>Poner una variable en <code>null</code> tiene fama de superstición de los 2000. En este
+      caso concreto hace lo que dice, porque el binding es lo que vive en el contexto y lo estás
+      vaciando. Ahora bien, si te encontrás escribiendo esto seguido, el problema real es que la
+      fábrica hace dos cosas y hay que partirla en dos.</p>
+  </div>
+
+  <h3><code>WeakMap</code> resuelve una cosa y no la que muchos creen</h3>
+
+  <p>Un <code>WeakMap</code> sostiene sus claves débilmente: si nadie más apunta a la clave, la
+    entrada desaparece. Es la herramienta exacta para colgarle metadata a un objeto que no
+    controlás, y para caches indexados por objeto.</p>
+
+  <p>Lo que <strong>no</strong> es: una política de memoria. No lo podés enumerar, no te dice
+    cuántas entradas tiene, y no decidís vos cuándo se vacía. Resuelve acoplamiento de tiempos de
+    vida, no cantidad de memoria. Si lo que necesitás es un techo, lo que querés es un LRU con
+    tamaño máximo, y eso es un <code>Map</code> común con disciplina encima.</p>
+
+  <h2 id="drill">Comprometete con una respuesta</h2>
+
+  <p>Ocho snippets. Elegí antes de ver la explicación, incluso si dudás. El valor está en el
+    compromiso, no en el acierto.</p>
+
+  <div class="jslab full" data-jslab="scope">
+    <div class="jslab-fallback">Este bloque necesita JavaScript activado. Las respuestas están
+      en el cuerpo de la lección.</div>
+  </div>
+
+  <h2 id="diagnostico">Cómo lo diagnosticás de verdad</h2>
+
+  <p>Lo que hice acá, <code>--expose-gc</code> más <code>process.memoryUsage()</code>, sirve para
+    enseñar y es un martillo. Te dice que el heap creció; no te dice quién lo retiene. Para eso el
+    método es otro y conviene tenerlo dicho porque es lo que te van a preguntar después:</p>
+
+  <ol>
+    <li>Ejecutar la acción sospechosa una vez, para que se cargue todo lo que se carga la primera
+      vez.</li>
+    <li>Tomar un heap snapshot.</li>
+    <li>Repetir la acción unas veinte veces.</li>
+    <li>Tomar otro snapshot y compararlos con la vista <em>Comparison</em>.</li>
+    <li>Ordenar por <strong>retained size</strong>, nunca por shallow size, y abrir el camino de
+      retención del objeto que más creció.</li>
+  </ol>
+
+  <p>La distinción entre <em>shallow</em> y <em>retained</em> vale un punto entero en la
+    respuesta: shallow es lo que ocupa el objeto en sí, retained es todo lo que se liberaría si
+    ese objeto desapareciera. Una closure tiene un shallow size ridículo y puede tener un retained
+    size de decenas de megabytes. Es literalmente el caso de esta lección.</p>
+
+  <aside class="side">En Node el equivalente es <code>node --inspect</code> y la pestaña Memory
+    de DevTools, o <code>v8.writeHeapSnapshot()</code> desde adentro del proceso cuando ya está
+    en producción y no lo podés reiniciar.</aside>
+
+  <h2 id="quiz">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Dos closures nacen en la misma función. Una menciona un array de 76 MB, la otra
+      devuelve un número. Retenés solo la segunda. ¿Qué queda vivo?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Medido: 79,5 MB. Las dos comparten un solo objeto de contexto, y ese contexto contiene grande porque su hermana lo nombra.">
+        Los 76 MB, por el contexto compartido</button>
+      <button class="opt"
+        data-explain="Sería así si el contexto fuera por closure, pero es uno solo para todo el scope.">
+        Solo el número, el resto se libera</button>
+      <button class="opt"
+        data-explain="Que la función haya retornado no libera nada mientras algo siga alcanzable.">
+        Nada, porque la función padre ya retornó</button>
+      <button class="opt"
+        data-explain="La diferencia entre var y let cambia cuántos bindings hay, no quién los retiene.">
+        Depende de si usás var o let</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Este es el ejemplo corto para demostrar que entendiste la TDZ como estado del binding y no como una regla de sintaxis.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">¿Qué devuelve <code>typeof x</code> si <code>x</code> está declarada con
+      <code>let</code> unas líneas más abajo, en el mismo bloque?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Medido: ReferenceError, Cannot access 'x' before initialization. La TDZ le sacó a typeof su vieja inmunidad.">
+        Tira ReferenceError, sin excepción alguna</button>
+      <button class="opt"
+        data-explain="Eso pasa solo con una variable que no fue declarada en ningún lado.">
+        Devuelve el string "undefined" siempre</button>
+      <button class="opt"
+        data-explain="Ese sería el caso de una declaración de función hoisteada, que es otra cosa.">
+        Devuelve el string "function" siempre</button>
+      <button class="opt"
+        data-explain="La TDZ funciona igual en strict y en sloppy: no depende del modo.">
+        Depende del modo estricto activo</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Tenés un cache a nivel módulo con un <code>Map</code> cuyas claves son objetos de
+      request. El request termina y nadie más lo apunta. ¿Qué pasa con la entrada?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Medido: 79,5 MB retenidos. El Map sostiene la clave, la clave sostiene el valor, y el módulo sostiene el Map durante todo el proceso.">
+        Queda viva para siempre y sostiene todo</button>
+      <button class="opt"
+        data-explain="El GC libera lo inalcanzable, y desde el Map la entrada sigue perfectamente alcanzable.">
+        El recolector la libera en el toque</button>
+      <button class="opt"
+        data-explain="Con WeakMap sí desaparece sola, y medido baja de 79,5 MB a 3,2 MB.">
+        Se libera igual que con un WeakMap</button>
+      <button class="opt"
+        data-explain="El tamaño no cambia la alcanzabilidad: un valor chico también queda retenido.">
+        Depende del tamaño del valor guardado ahí</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <p>Seis beats. Teniendo los títulos en orden, el contenido de cada uno ya lo sabés decir.</p>
+
+  <ol class="beat-index">
+    <li>Qué es, en una oración</li>
+    <li>Cómo está implementado</li>
+    <li>Para qué se usa</li>
+    <li>Por qué se convierte en una fuga</li>
+    <li>Cómo lo diagnostico</li>
+    <li>El tradeoff</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Qué es, en una oración.</b> Un closure es una función junto con una referencia viva al
+      scope donde fue creada. Lo importante de esa definición es la palabra viva: no captura los
+      valores en el momento de la definición, captura los bindings, así que ve los cambios
+      posteriores. El ejemplo corto que lo prueba es el <code>for</code> con <code>var</code>, que
+      te da tres veces el mismo número porque hay un solo binding compartido, contra el
+      <code>for</code> con <code>let</code>, que te da cero, uno y dos porque la spec crea un
+      binding por iteración.</p>
+
+    <p><b>Cómo está implementado.</b> Cuando el motor ve que una función interna referencia
+      variables de afuera, aloca esas variables en un objeto de contexto en el heap en vez del
+      stack, y la función guarda un puntero a ese contexto. Por eso el frame no se muere cuando la
+      función externa retorna. Y hay dos detalles que valen: el contexto tiene solo las variables
+      que alguna función interna nombra, no todo el frame, y todas las closures del mismo scope
+      comparten un único contexto.</p>
+
+    <p><b>Para qué se usa.</b> Los cuatro casos de siempre: privacidad, o sea estado que solo es
+      accesible a través de las funciones que devolvés; aplicación parcial, dejar fija una
+      configuración y devolver una función que ya la tiene; memoización, el cache vive en el
+      closure; e inicialización única, el típico flag de "ya me conecté" que vive afuera de la
+      función que lo consulta.</p>
+
+    <p><b>Por qué se convierte en una fuga.</b> El garbage collector de V8 funciona por
+      alcanzabilidad, marca desde raíces y barre lo que no llegó, así que una fuga en JavaScript
+      es siempre una referencia que no querías tener. Como el closure sostiene el contexto, y el
+      contexto tiene la unión de lo que capturan todas las closures del scope, te puede pasar
+      esto: dos funciones nacen juntas, una menciona un array grande, te quedás solo con la otra,
+      y el array queda vivo igual. Lo medí en Node: reteniendo solo la función que devuelve
+      cuarenta y dos, el heap queda en setenta y nueve megas contra tres si nadie menciona el
+      array. Los otros tres leaks clásicos son el listener o el interval que nunca se dan de baja,
+      el cache a nivel módulo que solo crece, y los nodos del DOM desconectados.</p>
+
+    <p><b>Cómo lo diagnostico.</b> Heap snapshots comparados: corro la acción una vez para
+      calentar, tomo un snapshot, la repito veinte veces, tomo otro y comparo. Ordeno por retained
+      size, no por shallow size, porque una closure ocupa nada en sí misma y puede estar
+      reteniendo decenas de megas, y abro el camino de retención del objeto que más creció. Para
+      arreglar, según el caso: dar de baja en el teardown, ponerle tamaño máximo al cache, usar
+      <code>WeakMap</code> cuando la clave es un objeto que no controlo, o partir la fábrica que
+      captura de más.</p>
+
+    <p><b>El tradeoff.</b> Dos, y son honestos. Uno, cada closure es una alocación: si creás
+      miles de instancias y cada una lleva sus propias funciones, eso es memoria que un método
+      compartido en el prototipo no gasta. En una app web rara vez es tu cuello de botella, pero
+      si estás en un path caliente conviene saberlo. Dos, y este me parece el más importante:
+      <code>WeakMap</code> está sobreindicado. Resuelve acoplamiento de tiempos de vida, no
+      cantidad de memoria. No lo podés enumerar ni medir, así que si lo que necesitás es un techo,
+      lo que querés es un LRU con tamaño máximo.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"Un closure guarda los valores de las variables"</td>
+          <td>Guarda los <strong>bindings</strong>. Por eso ve las reasignaciones posteriores.</td>
+        </tr>
+        <tr>
+          <td>"Un closure mantiene vivo el scope entero del padre"</td>
+          <td>Mantiene vivo lo que <strong>alguna</strong> closure del scope nombra. Ni más ni
+            menos, y las dos direcciones sorprenden.</td>
+        </tr>
+        <tr>
+          <td>"Hoisting es que las declaraciones suben"</td>
+          <td>Son <strong>dos fases</strong>: se crean los bindings al entrar al scope y después
+            se evalúa. La TDZ solo se explica así.</td>
+        </tr>
+        <tr>
+          <td>"<code>let</code> no se hoistea"</td>
+          <td>Se hoistea igual: el binding existe desde que entrás al bloque. Lo que no pasa es
+            que se inicialice.</td>
+        </tr>
+        <tr>
+          <td>"<code>const</code> hace el objeto inmutable"</td>
+          <td>Congela el <strong>binding</strong>. El objeto se muta sin problema. Para el valor
+            está <code>Object.freeze</code>, y también es de un solo nivel.</td>
+        </tr>
+        <tr>
+          <td>"<code>var</code> top level se cuelga de <code>globalThis</code>"</td>
+          <td>En el browser sí. En Node, no: cada archivo está envuelto y el top level ya es
+            scope de módulo.</td>
+        </tr>
+        <tr>
+          <td>"Uso <code>WeakMap</code> para que no crezca la memoria"</td>
+          <td><code>WeakMap</code> ata tiempos de vida. Para acotar memoria hace falta un
+            <strong>LRU con tamaño máximo</strong>.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Closures">MDN ·
+      Closures</a>. La elijo sobre cualquier post de blog por una razón concreta: es la única
+      explicación corta que trata el caso de los <em>closures hermanas compartiendo scope</em>,
+      que es la mitad de esta lección y lo que casi ninguna otra fuente menciona. Leé hasta la
+      sección de performance.</p>
+    <p>Para la parte de memoria, la referencia operativa es
+      <a href="https://developer.chrome.com/docs/devtools/memory-problems/">Chrome DevTools ·
+      Fix memory problems</a>, que es de donde sale el método de los dos snapshots y la distinción
+      entre shallow y retained size. Y si querés el porqué de abajo,
+      <a href="https://v8.dev/blog/fast-properties">v8.dev · Fast properties in V8</a>.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Soy tu profesor en esta sesión.</strong> Si querés, te tomo esta pregunta como si
+      fuera la entrevista, en inglés, y te evalúo con la rúbrica del curso. También podemos ir por
+      lo que quedó abierto: por qué el espacio joven se barre con un algoritmo distinto, cómo se
+      arma un LRU en veinte líneas, o traeme un heap snapshot de tu laburo y lo leemos juntos
+      buscando el camino de retención.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0002-await-en-for-microtasks.html">&larr; Lección 02: await en un for</a>
+    <a class="primary" href="0102-prototypes-this.html">Siguiente: prototypes y this &rarr;</a>
+    <a href="../reference/javascript.html">Referencia: JavaScript</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/javascript-lab.js"></script>

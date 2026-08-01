@@ -1,0 +1,527 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0802 · Árboles y grafos</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/fundamentals-lab.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0802 · Fundamentals</p>
+    <h1>Árboles y grafos</h1>
+    <p class="standfirst">El mismo código recorre en profundidad o en amplitud según qué
+      contenedor uses. Lo que cambia de verdad es la memoria, y eso lo medimos. Después, la única
+      línea que separa un grafo de un bucle infinito.</p>
+    <div class="meta-row">
+      <span>17 minutos</span>
+      <span>Corpus: <code>fundamentals-04</code>, <code>fundamentals-05</code></span>
+      <span>Medido en Node v25.1.0</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">Por qué esta lección existe</h2>
+
+  <p>«¿Cuándo usás BFS y cuándo DFS?» es una pregunta de screening y la mayoría contesta bien la
+    mitad: BFS da el camino más corto. Después viene la repregunta de verdad, que es
+    <strong>cuál de los dos entra en memoria</strong>, y ahí se cae casi todo el mundo.</p>
+
+  <p>El otro lugar donde se cae la respuesta es en la diferencia entre árbol y grafo. Suena a
+    trivia de facultad. No lo es: es una línea de código, la del <code>visited</code>, y sin ella
+    tu programa no termina nunca.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer. Tenés un árbol binario completo de profundidad 18, o sea unos
+      500.000 nodos. Lo recorrés entero, una vez con DFS y otra con BFS. ¿Cuántos nodos llega a
+      tener guardados al mismo tiempo cada uno en su peor momento? Tirá los dos números en voz alta.</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>Medido sobre 524.287 nodos: el stack de DFS llega a <strong>19</strong> nodos. La cola de
+        BFS llega a <strong>262.144</strong>. Casi catorce mil veces más.</p>
+      <p>El 19 es la altura más uno. El 262.144 es el último nivel completo, que en un árbol
+        binario tiene la mitad de todos los nodos. Ahí está toda la diferencia: DFS guarda un
+        <em>camino</em>, BFS guarda un <em>nivel</em>.</p>
+    </div>
+  </div>
+
+  <h2 id="recorridos">Los cuatro recorridos, y cuándo cada uno</h2>
+
+  <p>Tres de los cuatro son en profundidad y se distinguen solo por <strong>cuándo procesás el
+    nodo</strong> respecto de sus hijos:</p>
+
+  <dl>
+    <dt><strong>Pre-order</strong> (nodo, izquierda, derecha)</dt>
+    <dd>Procesás el nodo <em>antes</em> de bajar. Sirve para copiar un árbol o serializarlo: al
+      reconstruir necesitás el padre antes que los hijos.</dd>
+
+    <dt><strong>In-order</strong> (izquierda, nodo, derecha)</dt>
+    <dd>Sobre un árbol binario de búsqueda te devuelve los elementos <strong>ordenados</strong>.
+      Es la propiedad que hace que un BST sea un BST y aparece en la mitad de los ejercicios.</dd>
+
+    <dt><strong>Post-order</strong> (izquierda, derecha, nodo)</dt>
+    <dd>Procesás los hijos primero. Sirve para borrar (no podés liberar el padre antes que los
+      hijos) y para evaluar un árbol de expresión: para sumar necesitás los dos operandos ya
+      calculados.</dd>
+
+    <dt><strong>BFS</strong>, o por niveles</dt>
+    <dd>Con una cola en vez de una pila. Sobre un grafo sin pesos, el primer camino que encuentra
+      al destino <strong>es el más corto</strong>.</dd>
+  </dl>
+
+  <div class="fseq full" data-fseq>
+    <script type="application/json">{
+      "titulo": "El mismo árbol, cuatro recorridos",
+      "pasos": [
+        {
+          "lineas": [
+            "        <b>8</b>",
+            "      /   \\",
+            "    <b>3</b>       <b>10</b>",
+            "   / \\        \\",
+            "  <b>1</b>   <b>6</b>       <b>14</b>",
+            "     / \\      /",
+            "    <b>4</b>   <b>7</b>   <b>13</b>",
+            "",
+            "<em>un árbol binario de búsqueda</em>"
+          ],
+          "nota": "El árbol de trabajo. Es un BST: todo lo que está a la izquierda de un nodo es menor, todo lo de la derecha es mayor. Fijate en el 6: sus hijos son 4 y 7, y los dos están entre 3 y 8."
+        },
+        {
+          "lineas": [
+            "<b>PRE-ORDER</b>  (nodo, izq, der)",
+            "",
+            "  <span class=\"mid\">8</span> → <span class=\"mid\">3</span> → <span class=\"mid\">1</span> → <span class=\"mid\">6</span> → <span class=\"mid\">4</span> → <span class=\"mid\">7</span> → <span class=\"mid\">10</span> → <span class=\"mid\">14</span> → <span class=\"mid\">13</span>",
+            "",
+            "<em>la raíz sale primera</em>"
+          ],
+          "nota": "Procesás el nodo y recién después bajás. El primero de la lista es la raíz. Por eso sirve para <b>serializar</b>: cuando reconstruís, ya tenés el padre creado cuando llegan los hijos."
+        },
+        {
+          "lineas": [
+            "<b>IN-ORDER</b>  (izq, nodo, der)",
+            "",
+            "  <span class=\"ok\">1</span> → <span class=\"ok\">3</span> → <span class=\"ok\">4</span> → <span class=\"ok\">6</span> → <span class=\"ok\">7</span> → <span class=\"ok\">8</span> → <span class=\"ok\">10</span> → <span class=\"ok\">13</span> → <span class=\"ok\">14</span>",
+            "",
+            "<em>ordenado, sin ordenar nada</em>"
+          ],
+          "nota": "Salió ordenado. No hubo ningún sort: la propiedad del BST más el orden izquierda-nodo-derecha ya lo garantizan. Es el recorrido que hay que saber de memoria, porque un montón de ejercicios se resuelven en una línea con esto."
+        },
+        {
+          "lineas": [
+            "<b>POST-ORDER</b>  (izq, der, nodo)",
+            "",
+            "  <span class=\"mid\">1</span> → <span class=\"mid\">4</span> → <span class=\"mid\">7</span> → <span class=\"mid\">6</span> → <span class=\"mid\">3</span> → <span class=\"mid\">13</span> → <span class=\"mid\">14</span> → <span class=\"mid\">10</span> → <span class=\"mid\">8</span>",
+            "",
+            "<em>la raíz sale última</em>"
+          ],
+          "nota": "Los hijos siempre antes que el padre. Por eso es el recorrido del <b>borrado</b> (no podés liberar un nodo del que todavía cuelgan hijos) y el de evaluar una expresión: para resolver una suma necesitás los dos operandos ya resueltos."
+        },
+        {
+          "lineas": [
+            "<b>BFS</b>  (por niveles, con cola)",
+            "",
+            "  nivel 0:  <span class=\"ok\">8</span>",
+            "  nivel 1:  <span class=\"ok\">3</span>  <span class=\"ok\">10</span>",
+            "  nivel 2:  <span class=\"ok\">1</span>  <span class=\"ok\">6</span>  <span class=\"ok\">14</span>",
+            "  nivel 3:  <span class=\"ok\">4</span>  <span class=\"ok\">7</span>  <span class=\"ok\">13</span>",
+            "",
+            "<em>todo lo de distancia 1 antes que lo de distancia 2</em>"
+          ],
+          "nota": "Como agota cada nivel antes de pasar al siguiente, el <b>primer</b> camino que encuentra al destino es el más corto en cantidad de saltos. Ese es todo el argumento de por qué BFS da el camino mínimo en un grafo sin pesos."
+        },
+        {
+          "lineas": [
+            "<b>DFS y BFS son el mismo código</b>",
+            "",
+            "  const pendientes = [raiz];",
+            "  while (pendientes.length) {",
+            "    const nodo = pendientes.<span class=\"no\">pop</span>();     <em>// DFS</em>",
+            "    const nodo = pendientes.<span class=\"ok\">shift</span>();   <em>// BFS</em>",
+            "    visitar(nodo);",
+            "    pendientes.push(...nodo.hijos);",
+            "  }"
+          ],
+          "nota": "Una sola línea de diferencia: <code>pop</code> saca del final (pila, profundidad), <code>shift</code> saca del principio (cola, amplitud). Ojo con el detalle de la lección anterior: <code>shift</code> es <code>O(n)</code>. En una cola grande conviene un índice que avanza, o una deque de verdad."
+        }
+      ]
+    }</script>
+  </div>
+
+  <h2 id="memoria">La pregunta que decide: cuál entra en memoria</h2>
+
+  <p>DFS guarda un camino de la raíz hacia abajo: <code>O(h)</code>, la altura. BFS guarda una
+    frontera completa: <code>O(w)</code>, el ancho del nivel más gordo. En un árbol binario
+    completo esos dos números no se parecen en nada.</p>
+
+  <div class="flab full" data-flab>
+    <script type="application/json">{
+      "titulo": "Pico de memoria en el peor momento",
+      "sub": "Árbol binario completo de profundidad 18: 524.287 nodos. Medí el tamaño máximo de la estructura pendiente durante el recorrido. Node v25.1.0.",
+      "unidad": "nodos",
+      "nota": "Ese <b>19</b> es la altura más uno. El <b>262.144</b> es el último nivel, que en un árbol binario completo tiene la mitad de todos los nodos. Regla corta: si el árbol es <b>profundo</b> te preocupa DFS (stack overflow), si es <b>ancho</b> te preocupa BFS (memoria).",
+      "vistas": [{
+        "grupos": [{
+          "label": "estructura pendiente, máximo simultáneo",
+          "barras": [
+            { "n": "pila de DFS", "v": 19, "tono": "fast", "texto": "19" },
+            { "n": "cola de BFS", "v": 262144, "tono": "slow", "texto": "262.144" }
+          ]
+        }]
+      }]
+    }</script>
+  </div>
+
+  <h3>Y el otro límite: el stack tiene fondo</h3>
+
+  <p>La versión recursiva de DFS es más linda de leer y tiene un techo duro. Lo medí llamando a
+    una función hasta que reventó:</p>
+
+  <pre><code><span class="c">// función sin argumentos</span>
+RangeError: Maximum call stack size exceeded
+profundidad alcanzada: 12.520 frames
+
+<span class="c">// la misma función con 3 argumentos</span>
+profundidad alcanzada:  7.825 frames</code></pre>
+
+  <p>Dos números distintos para el mismo motor. El límite no está en la cantidad de llamadas sino
+    en los <strong>bytes</strong>: cuanto más gordo el frame, menos frames entran. Por eso no
+    existe «el número mágico de recursión de Node», y por eso conviene desconfiar de cualquiera
+    que te lo diga.</p>
+
+  <div class="callout trap">
+    <span class="label">Lo que pasa con datos reales</span>
+    <p>Armé un árbol de 200.000 nodos donde cada uno tiene un solo hijo. Es una lista disfrazada
+      de árbol, que es la forma que toma un árbol de comentarios donde todo el mundo respondió al
+      último mensaje.</p>
+    <pre><code>DFS recursivo:  RangeError: Maximum call stack size exceeded
+DFS iterativo:  visitó 200.000 nodos en 4,82 ms</code></pre>
+    <p>El recursivo no es «más lento»: directamente no corre. Y este es el caso que te encuentra
+      producción y no tu test, porque en el test el árbol está balanceado.</p>
+  </div>
+
+  <div class="callout note">
+    <span class="label">Opinión discutible</span>
+    <p>En una entrevista para JavaScript, si el ejercicio es un recorrido de árbol, yo escribo la
+      versión <strong>recursiva</strong> primero y digo en voz alta «esto revienta con un árbol
+      degenerado de más de unos diez mil niveles, la versión iterativa con pila explícita es la
+      misma idea sin ese techo». Eso muestra las dos cosas y no te cuesta tiempo.</p>
+    <p>Lo que <em>no</em> haría es arrancar por la iterativa para lucirme: es más larga, más fácil
+      de escribir mal bajo presión, y el entrevistador la lee más despacio. Optimizar la impresión
+      por sobre la claridad sale caro. Hay gente que opina lo contrario y tiene argumentos.</p>
+  </div>
+
+  <h2 id="grafos">Qué cambia en un grafo</h2>
+
+  <p>Un árbol tiene <strong>un solo camino</strong> a cada nodo. Un grafo puede tener muchos, y
+    puede volver sobre sí mismo. Esa diferencia son dos líneas de código, y la primera es
+    obligatoria.</p>
+
+  <pre><code><span class="c">// Grafo con ciclo: A → B → C → A</span>
+<span class="c">// Sin visited, corté a mano en 1.000.000 de pasos. No termina nunca.</span>
+<span class="c">// Con visited: 3 pasos, visitó A, B, C, y terminó.</span></code></pre>
+
+  <p>El detalle que se pregunta cuando quieren separar a los que lo usaron de los que lo leyeron
+    es <strong>dónde</strong> marcás el nodo como visitado.</p>
+
+  <div class="callout key">
+    <span class="label">Marcá al encolar, no al desencolar</span>
+    <p>Sobre un grafo diamante (A va a B y a C, los dos van a D), medido:</p>
+    <pre><code>marcando al ENCOLAR:    4 entradas en la cola, 4 visitas
+marcando al DESENCOLAR: 5 entradas en la cola, 4 visitas</code></pre>
+    <p>Las dos versiones terminan y visitan lo mismo. La diferencia es que la segunda mete
+      <strong>D dos veces</strong> en la cola y descarta la repetida al sacarla. Con cuatro nodos
+      da lo mismo. En un grafo denso, donde cada nodo tiene cientos de vecinos, la cola se llena
+      de duplicados y el pico de memoria se multiplica.</p>
+  </div>
+
+  <h3>El costo escondido del BFS que devuelve caminos</h3>
+
+  <p>La implementación que sale primero guarda el camino completo en cada entrada de la cola.
+    Funciona, se lee bien, y es una bomba de memoria. Lo medí sobre una cadena de 20.000 nodos:</p>
+
+  <div class="flab full" data-flab>
+    <script type="application/json">{
+      "titulo": "Guardar el path entero contra guardar el padre",
+      "sub": "BFS sobre una cadena de 20.000 nodos, buscando del primero al último. Las dos versiones devuelven el mismo camino de 20.000 nodos. Node v25.1.0.",
+      "nota": "La versión con <b>mapa de padres</b> guarda, por cada nodo, quién lo descubrió, y reconstruye el camino una sola vez al final caminando hacia atrás. Mismo resultado, diez mil veces menos memoria. Es la versión que conviene mencionar en la entrevista aunque escribas la otra.",
+      "vistas": [
+        {
+          "nombre": "memoria",
+          "unidad": "celdas",
+          "grupos": [{
+            "label": "celdas guardadas en total",
+            "barras": [
+              { "n": "path por entrada", "v": 200010000, "tono": "slow", "texto": "200.010.000" },
+              { "n": "mapa de padres", "v": 20000, "tono": "fast", "texto": "20.000" }
+            ]
+          }]
+        },
+        {
+          "nombre": "tiempo",
+          "unidad": "ms",
+          "grupos": [{
+            "label": "tiempo total del recorrido",
+            "barras": [
+              { "n": "path por entrada", "v": 1832.24, "tono": "slow" },
+              { "n": "mapa de padres", "v": 25.24, "tono": "fast" }
+            ]
+          }]
+        }
+      ]
+    }</script>
+  </div>
+
+  <h3>Ciclos: detectar no es lo mismo que evitar</h3>
+
+  <p>El <code>visited</code> evita el bucle infinito. <strong>Detectar</strong> que hay un ciclo
+    es otra pregunta, y en un grafo dirigido no alcanza con <code>visited</code>: necesitás saber
+    si el nodo está en el <em>camino actual</em>, no si lo viste alguna vez.</p>
+
+  <pre><code><span class="c">// Grafo NO dirigido: hay ciclo si llego a un visitado que no es mi padre</span>
+<span class="c">// Grafo DIRIGIDO: tres estados por nodo</span>
+const BLANCO = 0;   <span class="c">// sin visitar</span>
+const GRIS   = 1;   <span class="c">// en el camino actual  <- la clave</span>
+const NEGRO  = 2;   <span class="c">// terminado</span>
+
+function hayCiclo(nodo, color, g) {
+  color[nodo] = GRIS;
+  for (const v of g[nodo]) {
+    if (color[v] === GRIS) return true;              <span class="c">// back edge</span>
+    if (color[v] === BLANCO &amp;&amp; hayCiclo(v, color, g)) return true;
+  }
+  color[nodo] = NEGRO;                                <span class="c">// salgo del camino</span>
+  return false;
+}</code></pre>
+
+  <p>El diamante A→B, A→C, B→D, C→D toca D dos veces y <strong>no</strong> tiene ciclo. Si usaras
+    solo <code>visited</code> dirías que sí. Por eso hacen falta los tres estados.</p>
+
+  <p>De ahí sale gratis el <strong>orden topológico</strong>: si no hay ciclos, el orden inverso
+    de finalización (o sea el orden en que los nodos se pintan de negro, al revés) es un orden
+    válido de dependencias. Es lo que usa un build system para decidir qué compilar primero, y lo
+    que usa un gestor de paquetes para instalar. Si el grafo tiene ciclo, no hay orden: eso es la
+    dependencia circular.</p>
+
+  <h3>Cómo lo representás</h3>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th></th><th>Lista de adyacencia</th><th>Matriz de adyacencia</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Espacio</strong></td><td><code>O(V + E)</code></td><td><code>O(V²)</code></td></tr>
+        <tr><td><strong>¿Existe la arista u-v?</strong></td><td><code>O(grado de u)</code></td><td><code>O(1)</code></td></tr>
+        <tr><td><strong>Recorrer los vecinos de u</strong></td><td><code>O(grado de u)</code></td><td><code>O(V)</code>, mirando todos</td></tr>
+        <tr><td><strong>Cuándo conviene</strong></td><td>Grafo ralo (lo normal)</td><td>Grafo denso, o consultas de arista muy frecuentes</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>En la práctica, casi siempre lista de adyacencia, porque los grafos reales son ralos: una red
+    social con mil millones de usuarios no tiene mil millones de amigos por persona.</p>
+
+  <h3>Cuando las aristas pesan</h3>
+
+  <p>BFS da el camino más corto <strong>en cantidad de saltos</strong>. Si las aristas tienen
+    peso (kilómetros, latencia, plata), tres saltos baratos pueden ser mejores que uno caro y BFS
+    te da la respuesta equivocada. Ahí entra Dijkstra, que es el mismo BFS pero con una cola de
+    prioridad en vez de una cola común, siempre que no haya pesos negativos. Con negativos,
+    Bellman-Ford. Y si además tenés una estimación de cuánto falta, A*.</p>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Tenés un árbol muy ancho y poco profundo: pocos niveles, millones de hijos por
+      nodo. ¿Qué recorrido te preocupa por memoria?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="BFS guarda un nivel entero: con un árbol ancho eso es casi todo el árbol. Medido: la cola llegó a 262.144 nodos donde la pila de DFS llegó a 19.">
+        BFS, porque guarda el nivel entero</button>
+      <button class="opt"
+        data-explain="DFS guarda solo el camino actual, que en un árbol poco profundo es cortísimo.">
+        DFS, porque guarda cada rama entera</button>
+      <button class="opt"
+        data-explain="Los dos recorren el mismo total, pero no guardan lo mismo al mismo tiempo.">
+        Los dos, porque visitan todo igual</button>
+      <button class="opt"
+        data-explain="Sí depende del recorrido: uno guarda un camino y el otro guarda un nivel.">
+        Ninguno, porque depende del hardware usado</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Con solo visited dirías que el diamante A→B, A→C, B→D, C→D tiene ciclo, y no lo tiene. Los tres estados distinguen «ya lo terminé» de «lo estoy recorriendo ahora».">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">En un grafo <strong>dirigido</strong>, ¿por qué no alcanza un
+      <code>Set</code> de visitados para detectar un ciclo?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Un ciclo es volver a un nodo del camino actual. Llegar a uno ya terminado por otra rama es normal y no es ciclo.">
+        Porque no distingue terminado de estar recorriendo</button>
+      <button class="opt"
+        data-explain="El Set sí evita el bucle infinito: lo que no hace es distinguir por qué llegaste.">
+        Porque el Set no evita el bucle</button>
+      <button class="opt"
+        data-explain="Un Set guarda cualquier tipo de clave sin problema, incluidos ids de nodo.">
+        Porque el Set no guarda ids repetidos</button>
+      <button class="opt"
+        data-explain="El costo del Set es constante en promedio: el problema es de semántica, no de velocidad.">
+        Porque buscar en el Set sale caro</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Tu BFS guarda el camino completo en cada entrada de la cola y con grafos grandes
+      se queda sin memoria. ¿Cuál es el arreglo?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Guardás quién descubrió a cada nodo y reconstruís el camino al final. Medido: 20.000 celdas contra 200.010.000, y 25 ms contra 1.832 ms.">
+        Guardar el padre y reconstruir después</button>
+      <button class="opt"
+        data-explain="Pasar a DFS cambia el resultado: perdés la garantía de camino mínimo.">
+        Cambiar a DFS y cortar antes</button>
+      <button class="opt"
+        data-explain="Una cola de prioridad sirve para pesos, no para el problema de memoria del path.">
+        Usar una cola de prioridad ordenada</button>
+      <button class="opt"
+        data-explain="Marcar al encolar ayuda con los duplicados, pero el path sigue copiándose entero.">
+        Marcar a los visitados al desencolar</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Los cuatro recorridos</li>
+    <li>Es el mismo código</li>
+    <li>Cuál elijo, y por qué</li>
+    <li>Qué cambia en un grafo</li>
+    <li>Detectar ciclos y ordenar</li>
+    <li>Lo que agrego si hay tiempo</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Los cuatro recorridos.</b> Tres son en profundidad y se distinguen por cuándo procesás
+      el nodo respecto de los hijos. Pre-order procesa el nodo antes de bajar, y sirve para copiar
+      o serializar, porque al reconstruir necesitás el padre primero. In-order procesa izquierda,
+      nodo, derecha, y sobre un árbol binario de búsqueda te devuelve los elementos ordenados sin
+      ordenar nada. Post-order procesa los hijos primero y es el de borrar y el de evaluar
+      expresiones, porque necesitás los operandos resueltos antes de aplicar el operador. El
+      cuarto es en amplitud, por niveles, con una cola.</p>
+
+    <p><b>Es el mismo código.</b> Metés los pendientes en una estructura y vas sacando. Si sacás
+      del final tenés una pila y hacés profundidad; si sacás del principio tenés una cola y hacés
+      amplitud. Una línea de diferencia. Y como BFS agota cada nivel antes de pasar al siguiente,
+      el primer camino que encuentra al destino es el más corto en cantidad de saltos: ese es todo
+      el argumento del camino mínimo en un grafo sin pesos.</p>
+
+    <p><b>Cuál elijo, y por qué.</b> Acá está el criterio que importa, que es de memoria. DFS
+      guarda un camino de la raíz hacia abajo, o sea la altura. BFS guarda una frontera entera, o
+      sea el nivel más ancho. Lo medí sobre un árbol binario completo de medio millón de nodos: la
+      pila de DFS llegó a diecinueve nodos y la cola de BFS a doscientos sesenta y dos mil. Casi
+      catorce mil veces. Entonces, si el árbol es ancho me preocupa BFS, y si es profundo me
+      preocupa DFS, pero por otra razón: el stack. Medí que la recursión revienta cerca de los
+      doce mil frames con una función sin argumentos y cerca de los siete mil ochocientos con tres
+      argumentos, o sea que el límite es en bytes, no en llamadas. Sobre una lista de doscientos
+      mil nodos disfrazada de árbol, el recursivo directamente no corre y el iterativo termina en
+      cinco milisegundos.</p>
+
+    <p><b>Qué cambia en un grafo.</b> Un árbol tiene un solo camino a cada nodo. Un grafo puede
+      tener muchos y puede tener ciclos, así que necesitás un conjunto de visitados o no termina
+      nunca. Lo probé con un ciclo de tres nodos: sin visitados corté a mano en un millón de
+      pasos, con visitados terminó en tres. Y el detalle que agrego siempre es que hay que marcar
+      al <em>encolar</em>, no al desencolar: si marcás al desencolar el mismo nodo entra varias
+      veces en la cola y en un grafo denso eso te multiplica el pico de memoria. El otro detalle
+      de implementación es no guardar el camino completo en cada entrada de la cola: guardás quién
+      descubrió a cada nodo y reconstruís al final. Medido sobre veinte mil nodos, eso son veinte
+      mil celdas contra doscientos millones.</p>
+
+    <p><b>Detectar ciclos y ordenar.</b> El conjunto de visitados evita el bucle infinito, pero
+      para <em>detectar</em> un ciclo en un grafo dirigido no alcanza: necesitás saber si el nodo
+      está en el camino actual, no si lo viste alguna vez. Por eso se usan tres estados, blanco,
+      gris y negro, y un ciclo es llegar a un nodo gris. Si usaras solo visitados, un diamante te
+      daría falso positivo. Y de ahí sale gratis el orden topológico: el inverso del orden de
+      finalización es un orden válido de dependencias, que es lo que usa un build system o un
+      gestor de paquetes. Si hay ciclo, no hay orden, y eso es la dependencia circular.</p>
+
+    <p><b>Lo que agrego si hay tiempo.</b> La representación: lista de adyacencia es
+      <code>O(V+E)</code> de espacio y matriz es <code>O(V²)</code> pero te da la consulta de
+      arista en constante; casi siempre lista, porque los grafos reales son ralos. Y que BFS da el
+      camino mínimo en saltos, no en costo: si las aristas pesan, tres saltos baratos le ganan a
+      uno caro, y ahí va Dijkstra, que es el mismo BFS con una cola de prioridad, siempre que no
+      haya pesos negativos.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>«BFS usa más memoria»</td>
+          <td>«BFS guarda un nivel y DFS guarda un camino: en un árbol binario completo eso es
+            262.144 contra 19»</td>
+        </tr>
+        <tr>
+          <td>«la recursión revienta como en los diez mil»</td>
+          <td>«el límite es en bytes de stack, no en llamadas: medí 12.520 frames sin argumentos y
+            7.825 con tres»</td>
+        </tr>
+        <tr>
+          <td>«en un grafo hay que marcar los visitados»</td>
+          <td>«hay que marcarlos <em>al encolar</em>: al desencolar funciona igual pero llena la
+            cola de duplicados»</td>
+        </tr>
+        <tr>
+          <td>«con un <code>Set</code> de visitados detectás ciclos»</td>
+          <td>«evitás el bucle infinito; para detectar el ciclo en un dirigido necesitás saber si
+            está en el camino actual»</td>
+        </tr>
+        <tr>
+          <td>«BFS da el camino más corto»</td>
+          <td>«el más corto en cantidad de saltos. Si las aristas pesan, va Dijkstra»</td>
+        </tr>
+        <tr>
+          <td>«un árbol es un grafo sin ciclos»</td>
+          <td>«un árbol conexo es un grafo sin ciclos <em>y</em> con un solo camino a cada nodo:
+            por eso no necesita <code>visited</code>»</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://algs4.cs.princeton.edu/40graphs/">Sedgewick y Wayne · Algorithms, capítulo
+      4: Graphs</a> (Princeton, libre y online). La elegí porque las páginas de recorridos traen
+      la traza paso a paso de cada algoritmo sobre un grafo concreto, que es lo que hace que la
+      diferencia entre pila y cola deje de ser una frase. Leé al menos
+      <em>Undirected Graphs</em> y <em>Directed Graphs</em>.</p>
+    <p>Para el límite del stack en Node, la referencia real es
+      <a href="https://nodejs.org/api/cli.html#--stack-size-size">el flag
+      <code>--stack-size</code></a>, que confirma que es un tamaño en kilobytes y no una cantidad
+      de llamadas.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Pedime que te tome el ejercicio en vivo.</strong> Te tiro un grafo chico y te pido
+      el orden de visita con DFS y con BFS, a mano, y después la traza del orden topológico. Es
+      distinto de leerlo: la parte que se traba bajo presión es acordarse de marcar al encolar y
+      de que in-order sale ordenado. También podés pedirme que te dé un caso ambiguo (un diamante)
+      para practicar la detección de ciclos con los tres estados.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0801-complejidad-de-verdad.html">&larr; Lección 0801</a>
+    <a class="primary" href="0803-funcional-contra-imperativo.html">Siguiente: funcional contra imperativo &rarr;</a>
+    <a href="../reference/fundamentals.html">Referencia: Fundamentals</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/fundamentals-lab.js"></script>

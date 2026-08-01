@@ -1,0 +1,370 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 02 · Una promesa dentro de un for, y quién frena el loop</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/event-loop-sim.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 02 · Event loop</p>
+    <h1>Una promesa dentro de un <code>for</code>, y quién frena el loop</h1>
+    <p class="standfirst">La segunda mitad de lo que te preguntaron. Un <code>await</code> no
+      cede el control por ser un <code>await</code>: cede o no según qué haya abajo. Y la
+      diferencia se mide en cientos de milisegundos de servidor sordo.</p>
+    <div class="meta-row">
+      <span>15 minutos</span>
+      <span>Requiere: <a href="0001-fases-event-loop-node.html">Lección 01</a></span>
+      <span>Corpus: <code>javascript-01</code>, <code>javascript-08</code></span>
+    </div>
+  </header>
+
+  <h2 id="el-experimento">Empecemos por el resultado, que es incómodo</h2>
+
+  <p>Este código tiene un timer de 0 ms y un <code>for</code> con <code>await</code> adentro.
+    La pregunta es simple: ¿cuánto tarda en correr el timer?</p>
+
+  <pre><code>const t0 = Date.now();
+setTimeout(() =&gt; console.log('TIMER corrió a los', Date.now() - t0, 'ms'), 0);
+
+async function trabajo(i) { return i * 2; }   <span class="c">// sin I/O</span>
+
+(async () =&gt; {
+  let total = 0;
+  for (let i = 0; i &lt; 3_000_000; i++) total += await trabajo(i);
+  console.log('for terminó a los', Date.now() - t0, 'ms');
+})();</code></pre>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de mirar: ¿el timer corre al principio, en el medio o al final?
+      Decidilo y decilo en voz alta.</p>
+    <button class="reveal-btn">Ya decidí</button>
+    <div class="hidden-body">
+      <pre><code><span class="ok">for terminó a los 334 ms</span>
+<span class="ok">TIMER corrió a los 341 ms</span></code></pre>
+      <p>El timer de <strong>cero milisegundos</strong> corrió a los 341. Durante un tercio de
+        segundo el proceso no atendió un solo request, no corrió un solo timer y no aceptó una
+        sola conexión. Y no hay nada bloqueante a la vista: no hay un <code>while</code>
+        infinito, no hay un <code>readFileSync</code>. Solo un <code>for</code> con
+        <code>await</code>.</p>
+      <p class="caption">Medido en Node v25.1.0 en esta máquina. Los números tuyos van a
+        variar, el comportamiento no.</p>
+    </div>
+  </div>
+
+  <h2 id="por-que">Por qué pasa</h2>
+
+  <p>La intuición que falla es esta: <em>"<code>await</code> pausa la función, así que le cede
+    el control al loop"</em>. La primera mitad es cierta, la segunda no.</p>
+
+  <p>Lo que hace <code>await</code> es <strong>suspender la función y agendar la continuación
+    como una microtask</strong>. Y las microtasks, como viste en la lección anterior, no son
+    una fase del loop: son un checkpoint que se drena <strong>hasta vaciarse</strong>, con
+    prioridad sobre todas las fases.</p>
+
+  <p>Entonces mirá la secuencia. La vuelta 0 del <code>for</code> encola una microtask. Cuando
+    el stack queda vacío, Node empieza a drenar esa cola. Al ejecutar la continuación, el
+    <code>for</code> sigue y hace <code>await</code> de nuevo, o sea que <strong>encola otra
+    microtask mientras la cola se está drenando</strong>. La cola se vuelve a llenar apenas se
+    vacía. Nunca llega a estar vacía de verdad hasta que el <code>for</code> termina, y hasta
+    entonces el loop no avanza ni una sola fase.</p>
+
+  <div class="callout key">
+    <span class="label">Decilo así</span>
+    <p>Un <code>await</code> sobre una promesa <strong>que ya está resuelta</strong> no cede el
+      control al event loop. Cede el control a la cola que tiene prioridad sobre el event loop,
+      que no es lo mismo. Con suficientes vueltas, bloquea igual que un <code>for</code>
+      síncrono.</p>
+  </div>
+
+  <div class="callout note">
+    <span class="label">Antes de que lo pienses vos</span>
+    <p>Sí, tres millones de vueltas es una barbaridad y nadie escribe eso. Lo inflé para que el
+      efecto se vea con un cronómetro. En código real esto aparece con algo mucho más aburrido:
+      un <code>for</code> sobre cinco mil filas de un CSV, con un <code>await</code> adentro de
+      una función que casi siempre pega en un caché en memoria y devuelve al toque. Ahí son
+      quizás 15 ms de bloqueo, que no matan a nadie, hasta que ese endpoint recibe cien
+      requests concurrentes.</p>
+  </div>
+
+  <h3>El mismo <code>for</code> con I/O real se comporta al revés</h3>
+
+  <p>Cambiá una sola cosa, que abajo del <code>await</code> haya I/O de verdad, y el resultado
+    se da vuelta:</p>
+
+  <pre><code>const sleep = ms =&gt; new Promise(r =&gt; setTimeout(r, ms));
+for (let i = 0; i &lt; 3; i++) await sleep(20);
+
+<span class="c">// TIMER corrió a los 0 ms      &lt;- no esperó nada</span>
+<span class="c">// for terminó a los 61 ms</span></code></pre>
+
+  <p>Acá la continuación <strong>no se puede agendar todavía</strong>, porque no hay nada
+    resuelto que agendar: hay que esperar a que el timer venza. La cola de microtasks queda
+    vacía, el loop avanza libremente por sus fases y atiende todo lo demás. El
+    <code>await</code> es el mismo; lo que cambió es qué hay abajo.</p>
+
+  <aside class="side">Regla de bolsillo: <strong>lo que decide si un <code>await</code> cede
+    no es el <code>await</code>, es la promesa</strong>. Si la promesa ya está resuelta, no
+    cede. Si depende de I/O, cede.</aside>
+
+  <h2 id="simulador">Comparalos lado a lado</h2>
+
+  <p>Los escenarios 4 y 5 son estos dos casos. Recorré el 4 mirando la cola de microtasks:
+    fijate cómo se rellena sola. Después pasá al 5 y mirá cómo queda vacía.</p>
+
+  <div class="els full" data-els data-scenarios="for-await,for-io"></div>
+
+  <h2 id="starvation">El caso extremo: starvation</h2>
+
+  <p>Llevá la idea al límite y tenés un bug de producción clásico. Esta función se re-encola a
+    sí misma como microtask:</p>
+
+  <pre><code>setTimeout(() =&gt; console.log('el timer JAMÁS llega acá'), 0);
+
+let n = 0;
+function loop() {
+  if (++n &lt; 1e7) Promise.resolve().then(loop);
+  else console.log('microtasks terminaron:', n);
+}
+loop();
+
+<span class="c">// microtasks terminaron: 10000000</span>
+<span class="c">// el timer JAMÁS llega acá        &lt;- recién ahí, al final de todo</span></code></pre>
+
+  <p>El proceso queda vivo, con la CPU al mango, sin atender nada. Desde afuera parece colgado
+    y los health checks empiezan a fallar. Con <code>process.nextTick</code> es todavía peor,
+    porque tiene prioridad incluso sobre las promesas, y la
+    <a href="https://nodejs.org/en/learn/asynchronous-work/event-loop-timers-and-nexttick">doc
+    oficial lo advierte explícitamente</a>: permite <em>"starve your I/O by making recursive
+    <code>process.nextTick()</code> calls"</em>.</p>
+
+  <div class="callout win">
+    <span class="label">El contraste</span>
+    <p>Un <code>setImmediate</code> recursivo <strong>no</strong> starva nada: cede a las otras
+      fases entre vuelta y vuelta. Por eso, cuando tenés que partir un trabajo pesado en pedazos
+      para no bloquear, la herramienta es <code>setImmediate</code>, no una promesa resuelta.</p>
+  </div>
+
+  <h2 id="paralelo">El otro error: <code>Promise.all</code> sin freno</h2>
+
+  <p>Una vez que entendés que el <code>for</code> secuencial encadena las esperas, la reacción
+    natural es tirar todo junto. El número acompaña:</p>
+
+  <pre><code>for (const i of [1,2,3,4,5]) await sleep(100);          <span class="c">// secuencial:  502 ms</span>
+await Promise.all([1,2,3,4,5].map(() =&gt; sleep(100)));   <span class="c">// Promise.all: 101 ms</span></code></pre>
+
+  <p>Cinco veces menos tiempo con el mismo trabajo, porque las esperas se solapan en vez de
+    encadenarse. Pero <code>Promise.all</code> tiene un problema que en una entrevista senior
+    esperan que menciones sin que te lo pregunten: <strong>no tiene backpressure</strong>. Si el
+    array tiene diez mil elementos, disparás diez mil operaciones a la vez y reventás el pool de
+    conexiones, el rate limit del proveedor o la memoria.</p>
+
+  <p>Lo que corresponde es <strong>concurrencia acotada</strong>: un semáforo, una librería como
+    <code>p-limit</code>, o procesar en chunks. Decir "uso <code>Promise.all</code>" te deja a
+    mitad de camino. Decir "uso <code>Promise.all</code> con un límite de concurrencia porque sin
+    backpressure esto no escala" cierra la respuesta.</p>
+
+  <p>Una opinión, tomala o dejala: para cinco llamadas no metas <code>p-limit</code>. Es una
+    dependencia más en el <code>package.json</code> para algo que resolvés con un
+    <code>for</code> sobre chunks de tres líneas. El límite de concurrencia importa cuando el
+    array lo llena el usuario y vos no sabés cuánto va a medir.</p>
+
+  <h3>Y el detalle que casi nadie tiene: el thread pool</h3>
+
+  <p>No todo el I/O es igual. La red (TCP, HTTP) usa <code>epoll</code> o <code>kqueue</code>
+    del kernel y es realmente concurrente. Pero el filesystem, <code>dns.lookup</code>,
+    <code>crypto</code> y <code>zlib</code> pasan por el <strong>thread pool de libuv</strong>,
+    que por defecto tiene <strong>cuatro</strong> threads.</p>
+
+  <p>Lo medí con ocho hashes de <code>pbkdf2</code> lanzados juntos:</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Pool</th><th>Hashes 1 a 4</th><th>Hashes 5 a 8</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>4 threads (default)</td>
+          <td>~205 ms</td>
+          <td><strong>~410 ms</strong>, o sea en una segunda tanda</td>
+        </tr>
+        <tr>
+          <td><code>UV_THREADPOOL_SIZE=8</code></td>
+          <td>~200 ms</td>
+          <td>~210 ms, todos juntos</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>O sea que lanzar cien <code>fs.readFile</code> en paralelo <strong>no</strong> te da cien
+    veces la velocidad: se procesan de a cuatro. Poca gente lo tiene presente, y explica muchos
+    "paralelicé y no mejoró nada".</p>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Un <code>for</code> hace <code>await</code> de una función async que devuelve
+      un número, sin I/O. ¿Qué le pasa al event loop?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Cada await encola una microtask nueva mientras la cola se drena, así que nunca queda vacía.">
+        Queda frenado hasta terminar el for</button>
+      <button class="opt"
+        data-explain="Eso pasaría solo si abajo del await hubiera I/O real que espere.">
+        Avanza de fase en cada vuelta</button>
+      <button class="opt"
+        data-explain="El await sí suspende la función; el problema es a qué cola va la continuación.">
+        Ignora el await y sigue derecho</button>
+      <button class="opt"
+        data-explain="No hay ningún paralelismo acá: es un solo hilo procesando microtasks.">
+        Reparte las vueltas entre varios threads</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Es la misma razón por la que un setImmediate recursivo es seguro y una promesa recursiva no: uno cede a las fases, el otro monopoliza el checkpoint.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Tenés que procesar un array enorme sin bloquear el servidor. ¿Con qué partís
+      el trabajo en pedazos?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="setImmediate encola para la fase check, así que el loop atiende todo lo demás entre pedazo y pedazo.">
+        Con <code>setImmediate</code> entre cada pedazo</button>
+      <button class="opt"
+        data-explain="Una promesa resuelta encola una microtask, que es lo que monopoliza el loop.">
+        Con <code>await</code> de promesa resuelta</button>
+      <button class="opt"
+        data-explain="nextTick tiene prioridad todavía más alta que las promesas: starva peor.">
+        Con <code>process.nextTick</code> entre cada pedazo</button>
+      <button class="opt"
+        data-explain="queueMicrotask encola en la cola que causa el problema.">
+        Con <code>queueMicrotask</code> entre los pedazos</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Lanzás 100 <code>fs.readFile</code> con <code>Promise.all</code>. ¿Cuántos se
+      procesan a la vez, con la config por defecto?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El filesystem pasa por el thread pool de libuv, que por defecto tiene 4 threads.">
+        Cuatro, por el thread pool de libuv</button>
+      <button class="opt"
+        data-explain="Eso vale para la red, que usa epoll o kqueue y no toca el thread pool.">
+        Los cien, porque todos son asincrónicos puros</button>
+      <button class="opt"
+        data-explain="No se serializan de a uno: hay paralelismo real, pero acotado al pool.">
+        Uno, porque Node es de un hilo</button>
+      <button class="opt"
+        data-explain="El pool no escala solo con los cores; se configura con UV_THREADPOOL_SIZE.">
+        Tantos como cores físicos tenga la máquina</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Qué hace realmente un await</li>
+    <li>El caso sin I/O</li>
+    <li>El caso con I/O</li>
+    <li>El extremo: starvation</li>
+    <li>La versión paralela y su trampa</li>
+    <li>El cierre</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Qué hace realmente un await.</b> Un <code>await</code> suspende la función y agenda la
+      continuación como una microtask. Con eso solo ya se explica todo lo demás: como las
+      microtasks se drenan hasta vaciarse y tienen prioridad sobre todas las fases del loop, lo
+      que importa no es que haya un <code>await</code>, sino <b>qué promesa hay abajo</b>.</p>
+
+    <p><b>El caso sin I/O.</b> Si el <code>for</code> hace <code>await</code> de algo que ya
+      está resuelto, todo el bucle se ejecuta dentro del mismo checkpoint de microtasks: cada
+      continuación encola la siguiente, la cola se rellena apenas se vacía y el event loop no
+      avanza ni una fase hasta que el <code>for</code> termina. Lo medí: con tres millones de
+      vueltas, un timer de cero milisegundos recién corrió a los 341 ms. Bloquea igual que un
+      <code>for</code> síncrono, aunque parezca asincrónico.</p>
+
+    <p><b>El caso con I/O.</b> Si abajo del <code>await</code> hay I/O de verdad, un fetch o una
+      lectura de disco, la continuación no se puede agendar hasta que llegue el evento. La cola
+      de microtasks queda vacía, el loop avanza por sus fases y atiende todo lo demás. El costo
+      es otro: las esperas quedan encadenadas, N operaciones en serie.</p>
+
+    <p><b>El extremo: starvation.</b> Si una microtask se re-encola a sí misma, el loop no
+      avanza nunca: el proceso queda vivo, con la CPU al máximo y sin aceptar una conexión.
+      Con <code>process.nextTick</code> es peor todavía porque tiene prioridad sobre las
+      promesas. En cambio un <code>setImmediate</code> recursivo no starva nada, porque cede a
+      las otras fases. Por eso, para partir trabajo pesado en pedazos, la herramienta correcta
+      es <code>setImmediate</code>.</p>
+
+    <p><b>La versión paralela y su trampa.</b> Si las operaciones son independientes, en vez de
+      <code>await</code> adentro del <code>for</code> conviene disparar todo y esperar con
+      <code>Promise.all</code>: medido, cinco esperas de 100 ms pasan de 502 ms a 101 ms. Pero
+      <code>Promise.all</code> no tiene backpressure: con diez mil elementos disparás diez mil
+      operaciones y reventás el pool de conexiones o el rate limit. La respuesta correcta es
+      concurrencia acotada, con un semáforo o un <code>p-limit</code>.</p>
+
+    <p><b>El cierre.</b> Y algo que suele quedar afuera: no todo el I/O es igual. La red usa
+      epoll o kqueue del kernel y es realmente concurrente, pero el filesystem, el DNS, crypto y
+      zlib pasan por el thread pool de libuv, que tiene cuatro threads por defecto. Lanzar cien
+      lecturas de archivo en paralelo no da cien veces la velocidad: se procesan de a cuatro,
+      salvo que subas <code>UV_THREADPOOL_SIZE</code>.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"<code>await</code> le cede el control al event loop"</td>
+          <td>Cede el control a la <strong>cola de microtasks</strong>, que tiene prioridad
+            sobre el loop. Cede al loop solo si abajo hay I/O real.</td>
+        </tr>
+        <tr>
+          <td>"Si es asincrónico, no bloquea"</td>
+          <td>Un <code>for</code> con <code>await</code> sin I/O bloquea el loop tanto como uno
+            síncrono. Asincrónico no quiere decir no bloqueante.</td>
+        </tr>
+        <tr>
+          <td>"Uso <code>Promise.all</code> y listo"</td>
+          <td>Agregá el límite de concurrencia cuando el array no lo controlás vos. Sin
+            backpressure no escala, y ahí está la parte senior de la respuesta.</td>
+        </tr>
+        <tr>
+          <td>"Node paraleliza el I/O"</td>
+          <td>La red sí es concurrente de verdad; el filesystem y crypto se serializan de a
+            cuatro en el thread pool.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop">
+      Node.js · Don't Block the Event Loop</a>. Es el documento oficial sobre este problema
+      exacto: qué bloquea, cómo se detecta y qué hace el thread pool. Complementa la doc de
+      fases de la <a href="0001-fases-event-loop-node.html">lección 01</a>.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Preguntame lo que haya quedado flojo.</strong> Si querés, te armo el ejercicio
+      inverso: te doy un snippet y me decís la salida antes de correrlo. Es el formato exacto en
+      que aparece esto en las entrevistas, y es la mejor forma de fijarlo.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0001-fases-event-loop-node.html">&larr; Lección 01</a>
+    <a class="primary" href="0003-leer-explain-analyze.html">Siguiente: leer un EXPLAIN &rarr;</a>
+    <a href="../reference/event-loop.html">Referencia: event loop</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/event-loop-sim.js"></script>

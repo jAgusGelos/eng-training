@@ -1,0 +1,366 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0901 · Serverless contra servidor: el criterio</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0901 · AWS</p>
+    <h1>Serverless contra servidor: el criterio</h1>
+    <p class="standfirst">"¿Usarías Lambda o un contenedor?" es una pregunta abierta y el
+      entrevistador está mirando si preguntás por el workload antes de contestar. Hay cuatro ejes
+      que deciden, y el cuarto casi nunca aparece: cada entorno de Lambda atiende una sola request
+      por vez.</p>
+    <div class="meta-row">
+      <span>18 minutos</span>
+      <span>Sin corpus previo: tema nuevo</span>
+      <span>Se apoya en la <a href="0104-promesas-concurrencia.html">lección 0104</a></span>
+    </div>
+  </header>
+
+  <div class="callout note">
+    <span class="label">De dónde salen los números de esta sección</span>
+    <p>El resto del curso mide todo en esta máquina. Con AWS no se puede: no hay cuenta y los
+      límites viven del lado de ellos. Así que en las lecciones <code>09xx</code> cada número sale
+      de la <strong>documentación oficial de AWS consultada el 31 de julio de 2026</strong>, con el
+      link al final. Si un dato es de blog o de experiencia de terceros, está dicho ahí mismo.
+      Estos límites cambian, así que antes de una entrevista importante conviene revalidar los tres
+      o cuatro que vayas a citar de memoria.</p>
+  </div>
+
+  <h2 id="gancho">La respuesta que no sirve</h2>
+
+  <p>"Depende del caso de uso" es verdad y no dice nada. Tampoco sirve la contraria, elegir uno por
+    reflejo y defenderlo. Lo que buscan es que hagas dos o tres preguntas sobre el workload y
+    después apliques un criterio explícito.</p>
+
+  <p>Las preguntas que valen: ¿cuánto tráfico tiene esto y qué tan parejo es? ¿Cuánto tarda una
+    request? ¿Hay estado en memoria o conexiones que se mantienen abiertas? ¿Qué p99 te están
+    pidiendo? Con esas cuatro respuestas la decisión sale sola, y encima quedás como alguien que
+    diseñó sistemas en vez de leer comparativas.</p>
+
+  <aside class="side">Esta lección trata la decisión. El detalle de cómo escala Lambda por dentro
+    está en la <a href="0902-lambda-por-dentro.html">0902</a>, y ECS operativo en la
+    <a href="0906-ecs-lo-minimo.html">0906</a>.</aside>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer. Tenés un endpoint que consulta una base y tarda 200 ms, casi
+      todo esperando I/O. Recibe 500 requests por segundo, todo el día. ¿Cuántos entornos de Lambda
+      hacen falta para atenderlo, y cuántos procesos Node en un contenedor?</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>Los dos números están abajo y no se parecen en nada. Si contestaste algo cercano en los
+        dos casos, el modelo mental que estás usando para Lambda es el de un servidor, y no lo es.</p>
+    </div>
+  </div>
+
+  <h2 id="ejes">Los cuatro ejes</h2>
+
+  <h3>Uno: el duty cycle decide el costo</h3>
+
+  <p>Lambda te cobra por invocación y por GB-segundo de ejecución. Cuando no entra tráfico, no
+    pagás nada. ECS con Fargate te cobra por vCPU-hora y GB-hora mientras la task esté viva, entre
+    tráfico y tráfico también.</p>
+
+  <p>De ahí sale la regla gruesa: con tráfico esporádico o muy en ráfagas, Lambda gana por bastante.
+    Con tráfico parejo veinticuatro por siete, el contenedor gana. El punto de cruce depende del
+    perfil, y las estimaciones que circulan lo ubican alrededor de la mitad del tiempo con carga
+    real, pero no lo digas como si fuera un número exacto porque no lo es. Lo que sí podés decir
+    con seguridad es la forma de la curva: Lambda arranca gratis y sube lineal con el uso, el
+    contenedor arranca con un piso fijo y después sube mucho más despacio.</p>
+
+  <h3>Dos: los límites duros que cierran la discusión</h3>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Límite de Lambda</th><th>Valor</th><th>Qué te obliga</th></tr></thead>
+      <tbody>
+        <tr><td>Timeout</td><td><strong>900 s (15 minutos)</strong></td>
+          <td>Un batch más largo va a contenedor, a Step Functions, o se parte</td></tr>
+        <tr><td>Memoria</td><td>128 MB a <strong>10.240 MB</strong></td>
+          <td>La CPU va atada: recién a los 1.769 MB tenés el equivalente a 1 vCPU</td></tr>
+        <tr><td>Payload</td><td>6 MB sync, <strong>1 MB async</strong></td>
+          <td>Archivos grandes van por S3 con el evento apuntando, no por el payload</td></tr>
+        <tr><td>Disco <code>/tmp</code></td><td>512 MB a 10.240 MB</td>
+          <td>Efímero y por entorno. No es almacenamiento, es un scratchpad</td></tr>
+        <tr><td>Paquete</td><td>250 MB descomprimido, 10 GB como imagen</td>
+          <td>Dependencias pesadas empujan a imagen de contenedor, que arranca más lento</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout key">
+    <span class="label">El dato que actualiza la respuesta de manual</span>
+    <p>"Más de 15 minutos, entonces contenedor" es la respuesta clásica y hoy quedó incompleta. AWS
+      sumó <strong>Lambda MicroVMs</strong>, que llegan a <strong>ocho horas</strong> de ejecución
+      por invocación sobre ARM64, y <strong>durable executions</strong> con checkpoints, que
+      permiten funciones de larga duración con estado persistido. Los quince minutos siguen siendo
+      el techo de la Lambda clásica, pero decir que el techo de la plataforma son quince minutos ya
+      es un dato viejo. Este es el tipo de detalle que muestra que seguís el servicio y no un
+      apunte de hace tres años.</p>
+  </div>
+
+  <h3>Tres: el cold start contra tu p99</h3>
+
+  <p>Un cold start es la fase <strong>Init</strong>: Lambda tiene que crear el entorno, cargar el
+    runtime y correr tu código de arriba del handler antes de poder invocarlo. Después el entorno
+    queda caliente y las invocaciones siguientes se saltean todo eso.</p>
+
+  <p>Contra eso hay dos herramientas y no son intercambiables. <strong>Provisioned
+    concurrency</strong> mantiene N entornos pre-inicializados y cuesta plata aparte.
+    <strong>SnapStart</strong> toma un snapshot Firecracker del entorno ya inicializado y lo
+    restaura, bajando el arranque a menos de un segundo. Ojo con esto último si trabajás en Node:
+    SnapStart soporta Java 11 y posteriores, Python 3.12 y posteriores, y .NET 8 y posteriores.
+    <strong>Node no está soportado</strong>, ni tampoco las imágenes de contenedor. Y no se pueden
+    usar SnapStart y provisioned concurrency sobre la misma versión.</p>
+
+  <p>Si el SLA que te piden es un p99 ajustado y no tolerás la varianza, ese es un argumento fuerte
+    para contenedores, que ya están corriendo cuando llega la request.</p>
+
+  <h3>Cuatro: un entorno, una request</h3>
+
+  <p>Acá está la diferencia que casi nunca se dice y que cambia las cuentas. En la
+    <a href="0104-promesas-concurrencia.html">lección 0104</a> vimos que un proceso Node atiende
+    miles de conexiones con un solo hilo, porque mientras espera I/O el event loop sigue trabajando.
+    <strong>Lambda no funciona así.</strong> Un execution environment procesa una invocación por
+    vez, y mientras esa invocación espera a la base, el entorno está ocupado y no puede atender a
+    nadie.</p>
+
+  <p>La consecuencia se ve con la fórmula que publica AWS:</p>
+
+  <pre><code>concurrencia = (requests por segundo) × (duración en segundos)
+
+<span class="c">// el endpoint del recall: 500 rps, 200 ms esperando la base</span>
+concurrencia = 500 × 0,2 = <strong>100 entornos</strong>
+
+<span class="c">// el mismo endpoint en un contenedor Node</span>
+<span class="c">// 100 requests en vuelo esperando I/O = 100 promesas pendientes</span>
+<span class="c">// eso entra en UN proceso sin despeinarse</span></code></pre>
+
+  <p>Cien entornos contra un proceso. Y estás pagando GB-segundo por cada uno de esos cien mientras
+    esperan que Postgres conteste. Para trabajo I/O-bound con volumen parejo, el modelo de un
+    proceso que multiplexa es mucho más barato, y esa es una razón técnica de verdad para elegir
+    contenedor, no una preferencia.</p>
+
+  <p>Da vuelta el argumento y también funciona: para trabajo CPU-bound y esporádico, Lambda te da
+    paralelismo real sin que operes nada. Cien invocaciones concurrentes son cien máquinas chicas
+    trabajando en simultáneo, algo que en un solo proceso Node necesitaría un pool de workers y
+    bastante código.</p>
+
+  <h2 id="arbol">Elegí sobre un caso concreto</h2>
+
+  <div class="dtree" data-dtree><script type="application/json">
+{ "title": "¿Lambda o contenedor?", "start": "q1", "nodes": {
+  "q1": { "q": "¿Una sola ejecución puede pasar de 15 minutos?", "opts": [
+      { "label": "Sí, o no lo sé", "hint": "batch, ETL, render, migración", "to": "q1b" },
+      { "label": "No, son requests cortas", "to": "q2" } ] },
+  "q1b": { "q": "¿Podés partirlo en pasos con estado entre medio?", "opts": [
+      { "label": "Sí, es paralelizable", "hint": "fan-out por item", "to": "v-step" },
+      { "label": "No, es un proceso continuo", "to": "v-cont-largo" } ] },
+  "q2": { "q": "¿Mantiene conexiones abiertas o estado en memoria?", "opts": [
+      { "label": "Sí", "hint": "WebSocket, SSE, cache local, sesión", "to": "v-cont-estado" },
+      { "label": "No, cada request es independiente", "to": "q3" } ] },
+  "q3": { "q": "¿Cómo es el tráfico a lo largo del día?", "opts": [
+      { "label": "Parejo y alto", "hint": "carga constante, 24/7", "to": "q4" },
+      { "label": "En ráfagas o esporádico", "hint": "picos, cron, eventos", "to": "v-lambda" } ] },
+  "q4": { "q": "¿El trabajo es esperar I/O o quemar CPU?", "opts": [
+      { "label": "Esperar I/O", "hint": "base de datos, otra API", "to": "v-cont-io" },
+      { "label": "Quemar CPU", "hint": "hash, imagen, compresión", "to": "v-mixto" } ] },
+  "v-lambda": { "verdict": "Lambda", "tone": "good", "title": "Lambda, y sin discusión",
+    "html": "<p>Tráfico irregular es el caso donde serverless gana solo: pagás por invocación y el resto del tiempo pagás cero. Definí el timeout ajustado al trabajo real y ponele una <code>reserved concurrency</code> para que un pico no se coma la cuota de la cuenta.</p>" },
+  "v-cont-io": { "verdict": "Contenedor", "tone": "good", "title": "ECS, por el modelo de concurrencia",
+    "html": "<p>Carga pareja y I/O-bound es el peor caso para Lambda: un entorno por request en vuelo, todos pagando GB-segundo mientras esperan. Un proceso Node multiplexa eso mismo con una fracción del gasto. Es la cuenta de la <a href='0104-promesas-concurrencia.html'>0104</a> aplicada a la factura.</p>" },
+  "v-mixto": { "verdict": "Los dos", "tone": "warn", "title": "Contenedor adelante, Lambda para el fan-out",
+    "html": "<p>Carga pareja empuja a contenedor, pero el trabajo de CPU no debería vivir en el hilo que atiende requests. El patrón sano es contenedor para la API, cola en el medio y Lambda para el cómputo, que ahí sí te da paralelismo real sin operar nada.</p>" },
+  "v-cont-estado": { "verdict": "Contenedor", "tone": "good", "title": "Contenedor: Lambda no guarda estado",
+    "html": "<p>Entre invocaciones no hay garantía de nada: el entorno se reusa a veces y se descarta otras. Conexiones persistentes y estado en memoria necesitan un proceso que siga vivo. Si igual querés serverless, el estado se va afuera, a Redis o a DynamoDB, y ahí sumás latencia y una pieza más.</p>" },
+  "v-step": { "verdict": "Lambda + Step Functions", "tone": "good", "title": "Partilo y orquestalo",
+    "html": "<p>Si el trabajo largo es en realidad muchos trabajos cortos, cada item es una invocación y la orquestación va en Step Functions o en una cola. Ganás reintentos por item en vez de reintentar el batch entero.</p>" },
+  "v-cont-largo": { "verdict": "Contenedor", "tone": "good", "title": "Una task de ECS, sin techo de tiempo",
+    "html": "<p>Proceso continuo y largo es exactamente lo que una task de ECS hace sin límite de duración. Antes de descartar Lambda del todo, mirá <strong>MicroVMs</strong> (hasta ocho horas) y <strong>durable executions</strong>, que corrieron ese techo bastante.</p>" } } }
+</script></div>
+
+  <h2 id="quiz">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Un endpoint tarda 200 ms, casi todo esperando la base, y recibe 500 requests por
+      segundo de forma pareja. ¿Cuántos entornos de Lambda concurrentes necesita?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Concurrencia = rps × duración = 500 × 0,2 = 100. Cada entorno atiende una sola invocación por vez, así que esperar I/O igual ocupa el entorno completo.">
+        Cien, porque atiende una sola</button>
+      <button class="opt"
+        data-explain="Ese sería el número si un entorno multiplexara varias requests como hace un proceso Node. No lo hace.">
+        Uno, multiplexa igual que Node</button>
+      <button class="opt"
+        data-explain="Quinientos sería si cada request durara un segundo entero. La duración entra en la fórmula.">
+        Quinientos, uno por cada request</button>
+      <button class="opt"
+        data-explain="La memoria define CPU y costo por milisegundo, pero no cambia cuántas invocaciones entran por entorno.">
+        Depende de la memoria asignada</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="SnapStart tampoco funciona sobre imágenes de contenedor, y no se puede combinar con provisioned concurrency en la misma versión.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Tu API en Node sobre Lambda tiene cold starts que rompen el p99 acordado.
+      ¿Qué herramienta te sirve?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Provisioned concurrency pre-inicializa entornos y es lo único de los dos que aplica: SnapStart soporta Java 11+, Python 3.12+ y .NET 8+, pero no Node.">
+        Provisioned concurrency, porque SnapStart excluye Node</button>
+      <button class="opt"
+        data-explain="SnapStart no soporta los runtimes de Node ni las imágenes de contenedor, así que en este caso no es opción.">
+        SnapStart, que sale bastante más barato</button>
+      <button class="opt"
+        data-explain="Reserved concurrency acota el máximo y reserva cupo, pero no pre-inicializa ni un solo entorno.">
+        Reserved concurrency, que reserva entornos calientes</button>
+      <button class="opt"
+        data-explain="Más memoria acelera la fase de init porque sube la CPU, pero no elimina el cold start ni su varianza.">
+        Subir la memoria hasta diez gigas</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">¿Cuál de estos argumentos a favor de contenedores es el más fuerte técnicamente,
+      y no una cuestión de preferencia del equipo?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Es una diferencia de arquitectura, no de gusto: un entorno de Lambda atiende una invocación por vez, así que carga pareja e I/O-bound multiplica entornos que solo esperan.">
+        Carga pareja e I/O-bound multiplica entornos ociosos</button>
+      <button class="opt"
+        data-explain="Es cierto, pero es portabilidad y estrategia de proveedor, no una propiedad del workload que estás diseñando.">
+        Con contenedores evitás quedar atado al proveedor</button>
+      <button class="opt"
+        data-explain="Se puede correr la misma imagen en Lambda, y el debugging local de funciones hoy está bastante resuelto.">
+        El desarrollo local resulta bastante más cómodo</button>
+      <button class="opt"
+        data-explain="Falso como regla: con tráfico esporádico Lambda suele salir mucho más barato que una task encendida todo el día.">
+        Los contenedores siempre terminan costando bastante menos</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <h3>"¿Cuándo usarías Lambda y cuándo un contenedor?"</h3>
+
+  <ol class="beat-index">
+    <li>Primero pregunto tres cosas</li>
+    <li>El duty cycle manda en el costo</li>
+    <li>Los límites que cierran la discusión</li>
+    <li>El eje del modelo de concurrencia</li>
+    <li>Cold start contra el p99</li>
+    <li>Cómo termino decidiendo</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Primero pregunto tres cosas.</b> Cuánto tráfico tiene y qué tan parejo es, cuánto tarda
+      una request, y si hay estado en memoria o conexiones que se mantienen abiertas. Sin eso
+      cualquier respuesta es una preferencia. Con eso, la decisión sale de aplicar tres o cuatro
+      criterios explícitos.</p>
+
+    <p><b>El duty cycle manda en el costo.</b> Lambda cobra por invocación y por GB-segundo, así
+      que cuando no hay tráfico pagás cero. Fargate cobra por vCPU-hora mientras la task viva,
+      haya o no requests. Tráfico en ráfagas o esporádico favorece a Lambda con bastante margen;
+      carga pareja veinticuatro por siete favorece al contenedor. No me caso con un porcentaje de
+      cruce porque depende del perfil, pero la forma de las dos curvas es esa.</p>
+
+    <p><b>Los límites que cierran la discusión.</b> Lambda tiene quince minutos de timeout, diez
+      gigas de memoria como techo, seis megas de payload síncrono y uno asíncrono, y disco efímero.
+      Si el trabajo pasa de quince minutos, o necesita más memoria, o mantiene algo entre requests,
+      ya está decidido. Una aclaración que agrego porque cambió hace poco: los quince minutos son
+      el techo de la Lambda clásica, no de la plataforma. Aparecieron las MicroVMs, que llegan a
+      ocho horas, y las durable executions con checkpoints.</p>
+
+    <p><b>El eje del modelo de concurrencia.</b> Un execution environment de Lambda atiende
+      <em>una</em> invocación por vez. Eso es distinto de un proceso Node, que mientras espera I/O
+      sigue atendiendo a otros. Con la fórmula de AWS, un endpoint de doscientos milisegundos a
+      quinientas requests por segundo son cien entornos concurrentes, y los cien están pagando
+      mientras esperan que conteste la base. Ese mismo trabajo entra en un proceso Node sin
+      esfuerzo. Para carga pareja e I/O-bound, el contenedor gana por arquitectura y no por gusto.
+      Dado vuelta, para trabajo de CPU esporádico Lambda te da paralelismo real sin operar nada.</p>
+
+    <p><b>Cold start contra el p99.</b> Si me piden un p99 ajustado, la varianza del arranque en
+      frío es un problema real. Lo mitigo con provisioned concurrency, que pre-inicializa entornos
+      y cuesta aparte, o con SnapStart, que restaura desde un snapshot y baja el arranque a menos
+      de un segundo. Pero SnapStart hoy cubre Java, Python y .NET, no Node, así que en un stack
+      Node me queda solo la primera. Si aún así no llego, eso empuja a contenedores.</p>
+
+    <p><b>Cómo termino decidiendo.</b> Casi nunca es todo o nada: lo más común que termino armando
+      es una API en contenedores, porque la carga es pareja, con el trabajo pesado y asincrónico
+      empujado a una cola y procesado por Lambdas, donde el fan-out y el pago por uso rinden. Y una
+      cosa que digo aunque incomode: en muchos equipos Lambda se elige para no operar nada, que es
+      una decisión organizacional legítima, pero conviene llamarla por su nombre en vez de
+      justificarla con una comparación técnica que no cierra.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"Serverless es más barato"</td>
+          <td>Más barato con tráfico irregular. Con carga pareja y alta, una task encendida sale
+            menos que miles de invocaciones que además esperan I/O.</td>
+        </tr>
+        <tr>
+          <td>"Lambda escala infinito"</td>
+          <td>Mil de concurrencia por región por defecto, y sube a ese ritmo por función. Es
+            elástico, no infinito.</td>
+        </tr>
+        <tr>
+          <td>"Si pasa de 15 minutos, contenedor"</td>
+          <td>Ese es el techo de la Lambda clásica. Hoy hay MicroVMs de hasta ocho horas y durable
+            executions con checkpoints.</td>
+        </tr>
+        <tr>
+          <td>"Lambda maneja concurrencia como Node"</td>
+          <td>Un entorno, una invocación. No multiplexa: esperar I/O ocupa el entorno igual.</td>
+        </tr>
+        <tr>
+          <td>"Uso SnapStart y listo"</td>
+          <td>Solo Java 11+, Python 3.12+ y .NET 8+. En Node no existe, y tampoco sobre imágenes de
+            contenedor.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html">AWS ·
+      Lambda quotas</a>. La elijo porque es la única lista que AWS mantiene actualizada de los
+      límites que deciden esta pregunta, y porque separa lo que se puede subir pidiendo cuota de lo
+      que es techo duro. Los blogs comparativos repiten números viejos: ahí sigue apareciendo el
+      payload asíncrono de 256 KB que hoy es 1 MB.</p>
+    <p>Para el modelo de concurrencia y la fórmula,
+      <a href="https://docs.aws.amazon.com/lambda/latest/dg/lambda-concurrency.html">Understanding
+      Lambda function scaling</a>. Para el arranque en frío,
+      <a href="https://docs.aws.amazon.com/lambda/latest/dg/snapstart.html">Lambda SnapStart</a>,
+      que lista los runtimes soportados y las restricciones de unicidad.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Soy tu profesor en esta sesión.</strong> Pedime que te tome esta pregunta en inglés
+      con un caso concreto encima (por ejemplo, "diseñá el backend de un procesador de imágenes")
+      y te evalúo con la rúbrica. O seguimos por lo que quedó afuera: cómo se calcula de verdad el
+      punto de cruce de costo con números de tu tráfico, o qué cambia si el runtime es Java.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0806-la-infraestructura-entre-el-usuario-y-vos.html">&larr; Lección 0806: la infraestructura</a>
+    <a class="primary" href="0902-lambda-por-dentro.html">Siguiente: Lambda por dentro &rarr;</a>
+    <a href="../reference/aws.html">Referencia: AWS</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/decision-tree.js"></script>

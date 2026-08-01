@@ -1,0 +1,465 @@
+{
+  "topic": "sql",
+  "questions": [
+    {
+      "n": 1,
+      "id": "sql-01",
+      "tag": "Indexes",
+      "question": "How does a database index actually work, and when does adding one hurt?",
+      "intuition": {
+        "line": "An index is the alphabetical section at the back of a book, and every edit means reprinting it.",
+        "say": "Without an index, finding a row means reading every row in the table. Fifty million rows, fifty million reads. An index solves that the way the index at the back of a textbook does: it is a separate, sorted structure that maps values to locations. Look up the value, jump straight to the row. Sorted means you can binary search, so finding one row among fifty million takes about twenty-five comparisons instead of fifty million reads. Now here is the part people skip, and it is the whole answer to when does it hurt. That index is a separate structure that must stay correct. Every insert, every update, every delete has to update the table and every index on it. Ten indexes means an insert does eleven writes. So indexes are not free speed: they are a trade: you are buying read performance with write performance, storage and maintenance. Which means indexing every column defensively makes your database slower, not faster."
+      },
+      "headline": "A B-tree index is a sorted structure giving O(log n) lookups: paid for on every write and in storage.",
+      "points": [
+        {
+          "point": "Most indexes are B+trees: sorted keys, values in leaves, leaves linked for range scans.",
+          "say": "The default index in Postgres, MySQL and SQL Server is a B plus tree. Keys are kept sorted, all the actual pointers live in the leaf level, and the leaves are linked to each other. That linking is what makes range scans fast: find the start, then walk sideways through the leaves without going back up the tree."
+        },
+        {
+          "point": "Because it is sorted, one index serves equality, range, prefix matching and ORDER BY.",
+          "say": "Because it is ordered, one index serves several access patterns at once. Equality lookups. Range predicates like greater than or between. Prefix matching with LIKE anchored at the start. And it can satisfy an ORDER BY without a separate sort step, which on a large result set is often the bigger win."
+        },
+        {
+          "point": "Every write pays: an INSERT updates the table plus every index on it.",
+          "say": "The cost lands on writes. Every insert updates the heap and every index. Every update to an indexed column means removing the old index entry and adding a new one. And all of that generates write-ahead log traffic, so it also affects replication bandwidth and backup size."
+        },
+        {
+          "point": "Low-selectivity columns are useless: indexing a boolean that is 90% true will just be ignored.",
+          "say": "Selectivity decides whether the index gets used at all. If a column has two values and your query matches ninety percent of rows, the planner will correctly ignore the index, because random-access lookups plus fetching each row from the heap costs more than just reading the table sequentially. An index on a boolean is usually pure overhead."
+        },
+        {
+          "point": "Unused and duplicate indexes are pure cost: check pg_stat_user_indexes for idx_scan = 0.",
+          "say": "In real systems a surprising share of indexes are never used: added for a query that changed, or duplicated by two people. In Postgres you find them in pg stat user indexes with zero scans. Dropping those gives you back write throughput, storage and vacuum time for nothing."
+        },
+        {
+          "point": "Specialized types matter: GIN for JSONB and full text, BRIN for huge append-only time series.",
+          "say": "And B-tree is not the only option. G I N indexes handle containment queries on JSONB and full text search. B R I N indexes store just a minimum and maximum per block, making them tiny: ideal for very large naturally-ordered tables like time series, where a full B-tree would be enormous."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "-- selective: worth indexing\nCREATE INDEX idx_orders_customer ON orders (customer_id);\n\n-- partial: index only the rows you actually query\nCREATE INDEX idx_orders_pending ON orders (created_at)\n  WHERE status = 'pending';\n\n-- never lock writes in production\nCREATE INDEX CONCURRENTLY idx_orders_email ON orders (lower(email));\n\n-- find indexes nobody uses\nSELECT relname, indexrelname, idx_scan\nFROM pg_stat_user_indexes WHERE idx_scan = 0 ORDER BY relname;",
+        "say": "Two production habits worth taking from this. The partial index only covers rows matching its predicate, so an index on pending orders stays tiny even when the table has a hundred million rows, most of which are completed: smaller index, faster lookups, cheaper writes. And CREATE INDEX CONCURRENTLY builds the index without taking a write lock. On a live table the non-concurrent version blocks all writes for the duration, which on a large table means an outage."
+      },
+      "tradeoff": {
+        "point": "Trade-off: indexes trade write speed and storage for read speed. Index the queries you actually run, not every column.",
+        "say": "The framing to give an interviewer: indexes buy read performance with write performance and storage. So you index for the queries you actually run, verified against the execution plan, rather than defensively indexing every column that appears in a WHERE clause somewhere. And you review them periodically, because query patterns change and nobody ever remembers to drop the index for a feature that was removed."
+      }
+    },
+    {
+      "n": 2,
+      "id": "sql-02",
+      "tag": "Query plans",
+      "question": "A query is slow. Walk me through how you diagnose it.",
+      "intuition": {
+        "line": "The database already knows what it did: EXPLAIN ANALYZE is you asking it.",
+        "say": "The instinct when a query is slow is to start changing it: add an index, rewrite a join, sprinkle some hints. Do not do that, because you are guessing. The database will tell you exactly what it did and how long each step took, if you ask. EXPLAIN shows the plan it intends to use; EXPLAIN ANALYZE actually runs it and reports real timings and real row counts. And there is one number that matters more than all the others: the difference between the rows it expected and the rows it got. The planner makes every decision, which join algorithm, which index, what order, based on estimates. If it expected ten rows and got a hundred thousand, then every decision above that point was made on bad information and the plan is wrong for reasons that have nothing to do with your SQL. That reframes the problem: often you are not fixing a query, you are fixing statistics."
+      },
+      "headline": "EXPLAIN ANALYZE first: compare estimated to actual rows, then find the operation where time actually goes.",
+      "points": [
+        {
+          "point": "EXPLAIN shows the plan; EXPLAIN ANALYZE actually runs it and shows real timings and row counts.",
+          "say": "EXPLAIN alone shows the intended plan with estimated costs. EXPLAIN ANALYZE executes the query and adds real times and real row counts. In Postgres I always add BUFFERS as well, which tells you how many blocks came from cache versus disk: that distinguishes a query that is slow because it does too much work from one that is slow because it is reading from disk."
+        },
+        {
+          "point": "The key signal is estimated vs actual rows. A large gap means bad statistics and therefore a bad plan.",
+          "say": "The single most useful signal is the gap between estimated and actual rows. Orders of magnitude off means the planner was working from bad statistics, and everything it decided above that node is suspect. The fix there is running ANALYZE, or raising the statistics target on that column, not rewriting the query."
+        },
+        {
+          "point": "Read plans inside out: the deepest, most indented nodes execute first.",
+          "say": "Read plans from the inside out: the most indented nodes execute first and feed their parents. And note that in Postgres each node's cost and time include its children, so to find where time is actually spent you subtract the children's time from the parent's. People often blame the top node when the cost came from three levels down."
+        },
+        {
+          "point": "Watch for: Seq Scan on a big table, Nested Loop with high row counts, and external Sort spilling to disk.",
+          "say": "The red flags are a sequential scan on a large table with a selective filter, which means an index is missing or unusable. A nested loop whose inner side runs hundreds of thousands of times, which means the planner underestimated the outer side. And a sort or hash marked as external, meaning it spilled to disk because work mem was too small."
+        },
+        {
+          "point": "Rows Removed by Filter tells you the index fetched far more rows than the query needed.",
+          "say": "Rows Removed by Filter is an underused clue. It tells you how many rows were fetched and then discarded. If an index scan returns a hundred thousand rows and the filter throws away ninety-nine thousand of them, your index matches part of the query but not the selective part, usually a missing column in a composite index."
+        },
+        {
+          "point": "Fixes in order: better index, rewrite the query, refresh statistics, then consider schema or denormalization.",
+          "say": "I work the fixes in order of cost. An index, or a better one. Then rewriting the query, often removing a function wrapped around a column, or turning a correlated subquery into a join. Then refreshing statistics. And only then schema changes or denormalization, because those are the ones you have to live with forever."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT)\nSELECT o.id, c.name\nFROM orders o JOIN customers c ON c.id = o.customer_id\nWHERE o.created_at >= now() - interval '7 days';\n\n-- Nested Loop  (cost=0.42..8.45 rows=1 width=40)\n--              (actual time=0.02..912.4 rows=284191 loops=1)\n--   -> Seq Scan on orders  (rows=1) (actual rows=284191)\n--        Filter: (created_at >= ...)\n--        Rows Removed by Filter: 4813022\n\n-- estimate 1 vs actual 284191  -> stale stats + missing index",
+        "say": "This is what a real diagnosis looks like. Read the numbers: the planner estimated one row and got two hundred eighty-four thousand. Because it expected one row, a nested loop looked cheap: you look up one row, you probe the other table once. Instead it probed two hundred eighty-four thousand times. And the sequential scan discarded four point eight million rows through the filter, which tells you there is no usable index on created at. So there are two fixes, and the statistics one matters as much as the index."
+      },
+      "tradeoff": {
+        "point": "Trade-off: plans differ between environments. A plan from your laptop with 1k rows proves nothing about production.",
+        "say": "The caveat I always raise: plans are data-dependent. A plan measured on a development database with a thousand rows tells you almost nothing about production with fifty million, because the planner will legitimately choose differently: a sequential scan really is faster on a tiny table. So you need production-like data volumes and statistics, or a way to run EXPLAIN against production safely. Otherwise you are optimizing a plan that will never occur."
+      }
+    },
+    {
+      "n": 3,
+      "id": "sql-03",
+      "tag": "Joins",
+      "question": "Explain the join types, and the join algorithms the planner chooses between.",
+      "intuition": {
+        "line": "The join type says which rows you want; the algorithm is how the engine goes and gets them.",
+        "say": "There are two completely separate questions hiding in the word join, and mixing them up is why this topic feels confusing. The first is logical: which rows do I want in the result? Inner keeps only matches. Left keeps everything on the left, filling nulls where there is no match. That is what you write in your SQL, and it is about correctness. The second question is physical: how does the engine actually find those matches? It has three strategies. Nested loop: for each row on one side, go look up the other, great when one side is tiny and the other is indexed. Hash join: build a hash table from the smaller side and stream the bigger one through it, the workhorse for large joins. Merge join: sort both sides and walk them together, cheap when the data is already sorted. You never choose the algorithm directly. You influence it through indexes, statistics and memory settings, and reading which one the planner chose tells you a lot about what it believes."
+      },
+      "headline": "INNER, LEFT, RIGHT, FULL and CROSS describe what rows you want; nested loop, hash and merge are how the engine gets them.",
+      "points": [
+        {
+          "point": "INNER keeps matches only; LEFT keeps all left rows with NULLs for misses; FULL keeps both sides.",
+          "say": "The logical types are straightforward. Inner keeps only matching pairs. Left outer keeps every row from the left table, filling nulls when there is no match on the right. Full outer keeps unmatched rows from both sides. And cross join is the Cartesian product: occasionally intentional, usually a forgotten join condition."
+        },
+        {
+          "point": "The classic bug: a LEFT JOIN with a filter on the right table in WHERE silently becomes an INNER JOIN.",
+          "say": "Here is the bug that appears in real reporting queries constantly. You write a left join, then add a condition on the right table in the WHERE clause. But for unmatched rows, that column is null, and null fails the condition, so those rows are filtered out and your left join silently behaves as an inner join. The query runs, returns plausible numbers, and they are wrong. The fix is putting that condition in the ON clause instead."
+        },
+        {
+          "point": "Nested loop: for each outer row, look up the inner. Great when the outer side is tiny and the inner is indexed.",
+          "say": "Nested loop scans one relation and probes the other for each row. With a small outer side and an index on the inner one, it is optimal: a handful of index lookups. Without an index, or with a large outer side, it degrades badly, and it is the usual cause of a query that was fine last month and takes minutes today, because the outer side grew."
+        },
+        {
+          "point": "Hash join: build a hash table from the smaller side, probe with the larger. Best for big unsorted equality joins.",
+          "say": "Hash join builds a hash table from the smaller input and streams the larger one through it. This is the workhorse for large equality joins. It needs memory, and if the hash table does not fit in work mem it spills to disk in batches, which is a common and invisible cause of slowness, visible in the plan as a batches count greater than one."
+        },
+        {
+          "point": "Merge join: both sides sorted on the key, then walked together. Cheap if indexes already provide the order.",
+          "say": "Merge join requires both inputs sorted on the join key and then walks them in parallel like merging two sorted lists. It is excellent when indexes already provide that order, so no sorting is needed, and for very large joins where a hash table would not fit in memory. It also supports range join conditions, which hash join cannot."
+        },
+        {
+          "point": "You do not choose the algorithm: you influence it via indexes, statistics and work_mem.",
+          "say": "And you do not pick the algorithm in production code. You influence it: create the index that makes a nested loop cheap, keep statistics fresh so row estimates are right, size work mem so hash joins do not spill. Forcing plans with hints is a last resort that ages badly, because the right plan changes as your data grows."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "-- BUG: filter in WHERE turns the LEFT JOIN into an INNER JOIN\nSELECT c.id, o.total\nFROM customers c\nLEFT JOIN orders o ON o.customer_id = c.id\nWHERE o.status = 'paid';        -- NULL fails this -> unmatched rows vanish\n\n-- CORRECT: condition belongs in ON\nSELECT c.id, o.total\nFROM customers c\nLEFT JOIN orders o\n  ON o.customer_id = c.id AND o.status = 'paid';\n\n-- 'customers with no paid orders'\n... WHERE o.id IS NULL;",
+        "say": "Walk through why the first one breaks. The left join produces a row for every customer, with nulls in the order columns for customers who have none. Then WHERE runs, and for those rows o dot status is null, and null equals paid evaluates to unknown, which is not true, so the row is dropped. Every customer without a paid order disappears: exactly the ones a report about customer coverage needs to show. Moving the condition into the ON clause applies it while matching, before the nulls are generated, which is what you meant."
+      },
+      "tradeoff": {
+        "point": "Trade-off: many joins give normalized correctness but planning cost grows fast. Past ~8 tables, consider denormalizing.",
+        "say": "One trade-off worth knowing: join planning is combinatorial. The planner has to consider possible orderings, and Postgres switches to a genetic algorithm past twelve tables because exhaustive search becomes too expensive, which means plan quality gets less predictable exactly when the query is most complex. So if a hot query joins eight or more tables, that is often a signal for a materialized view or a denormalized read model rather than more index tuning."
+      }
+    },
+    {
+      "n": 4,
+      "id": "sql-04",
+      "tag": "Window functions",
+      "question": "What are window functions and when do you use them instead of GROUP BY?",
+      "intuition": {
+        "line": "GROUP BY collapses your rows into summaries. A window function adds the summary to every row and keeps them all.",
+        "say": "Here is the problem window functions solve. You want each order, and also that customer's total. With GROUP BY you can get the totals, but you lost the individual orders, because grouping collapses them. So you end up joining the aggregate back to the detail, which is a second pass over the data and a query twice as long as the question deserved. A window function computes over a group of related rows while keeping every row intact. Same aggregate, no collapsing. And once you have that, a whole class of problems becomes easy: running totals, ranking within a category, comparing each row to the previous one, the top three per group. All of those otherwise need self-joins or correlated subqueries that scan the table repeatedly. This is the SQL feature that most reliably separates people who write reports from people who write good reports."
+      },
+      "headline": "A window function computes across a set of rows while keeping every row: aggregation without collapsing.",
+      "points": [
+        {
+          "point": "GROUP BY collapses rows into one per group. A window function keeps every row and adds the computed value.",
+          "say": "That is the core distinction and it is worth stating precisely. GROUP BY reduces many rows to one per group, so the detail is gone. A window function computes over a set of related rows and returns a value on every row, so you keep the detail and get the aggregate beside it."
+        },
+        {
+          "point": "PARTITION BY defines the groups; ORDER BY inside OVER defines the order within each partition.",
+          "say": "The OVER clause has two parts. PARTITION BY splits rows into groups, exactly like GROUP BY but without collapsing. ORDER BY inside the OVER clause defines the ordering within each partition, which is what makes running totals and ranking meaningful: without an order, there is no such thing as a running total."
+        },
+        {
+          "point": "ROW_NUMBER, RANK and DENSE_RANK differ on ties: 1,2,3 vs 1,1,3 vs 1,1,2.",
+          "say": "Know the ranking trio cold, because it gets asked constantly. ROW NUMBER always gives distinct sequential numbers, breaking ties arbitrarily. RANK gives ties the same number and then skips: two firsts are followed by third. DENSE RANK gives ties the same number and does not skip: two firsts are followed by second. One word of difference, materially different results."
+        },
+        {
+          "point": "LAG and LEAD read the previous/next row: how you compute deltas and detect state changes.",
+          "say": "LAG and LEAD access the previous or next row within the partition. That is how you compute period-over-period change, find gaps between events to detect sessions, or spot the exact row where a status changed: all without a self join, in a single pass."
+        },
+        {
+          "point": "The top-N-per-group problem is the classic use: rank within partition, then filter in an outer query.",
+          "say": "The canonical interview problem is top N per group: the three most recent orders per customer, the highest paid employee per department. You compute ROW NUMBER partitioned by the group and ordered by the metric, then filter in an outer query. The outer query is required because window functions are evaluated after WHERE, so you cannot filter on the rank in the same level."
+        },
+        {
+          "point": "Frames (ROWS/RANGE BETWEEN) control which rows are in the window: default is often not what you expect.",
+          "say": "Frames control which rows participate in each calculation. The default when you specify an ORDER BY is RANGE between unbounded preceding and current row, which gives a running total. But RANGE groups tied values together, so rows with the same sort value all see the same total, which surprises people. ROWS uses strictly physical rows and is usually what you actually wanted."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "-- top 3 orders per customer\nSELECT * FROM (\n  SELECT o.*,\n         ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY total DESC) AS rn\n  FROM orders o\n) t WHERE rn <= 3;\n\n-- running total and month-over-month delta\nSELECT month, revenue,\n       SUM(revenue) OVER (ORDER BY month\n                          ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cumulative,\n       revenue - LAG(revenue) OVER (ORDER BY month) AS delta\nFROM monthly;",
+        "say": "Both of these would otherwise need self joins or correlated subqueries that scan the table once per row. The first ranks orders within each customer and then filters: note the subquery, which exists because you cannot reference rn in a WHERE clause at the same level. The second computes a running total and a month-over-month delta in one pass; LAG reaching back one row replaces a self join to the previous month, which is both faster and far easier to read."
+      },
+      "tradeoff": {
+        "point": "Trade-off: windows often need a sort. Matching the PARTITION/ORDER BY with an index avoids it.",
+        "say": "The performance trade-off is that a window function usually requires the input sorted by the partition and order keys. If you have an index matching that ordering, the planner can skip the sort entirely and stream through the index. On a large table that is the difference between a fast query and one that spills gigabytes to disk sorting, so when a window function is slow, check whether an index could supply the order."
+      }
+    },
+    {
+      "n": 5,
+      "id": "sql-05",
+      "tag": "Aggregation",
+      "question": "Explain GROUP BY, HAVING and the order of evaluation in a SELECT statement.",
+      "intuition": {
+        "line": "SQL is written SELECT-first and executed FROM-first, and that single fact explains most of its confusing rules.",
+        "say": "Most of the things that seem arbitrary about SQL stop being arbitrary once you know the evaluation order. The clauses execute in this sequence: FROM, then WHERE, then GROUP BY, then HAVING, then SELECT, then DISTINCT, then ORDER BY, then LIMIT. Notice SELECT is almost last, even though you write it first. Now the rules explain themselves. Why can you not use a column alias defined in SELECT inside WHERE? Because SELECT has not run yet when WHERE evaluates. Why can ORDER BY use that alias? Because it runs after SELECT. Why can WHERE not reference an aggregate, while HAVING can? Because WHERE runs before grouping, when there are no groups to aggregate. Every one of those rules is a consequence of the order, not a special case to memorize. Learn the sequence once and you stop guessing."
+      },
+      "headline": "Logical order is FROM, WHERE, GROUP BY, HAVING, SELECT, ORDER BY, LIMIT, which explains most SQL confusion.",
+      "points": [
+        {
+          "point": "SQL is written SELECT-first but evaluated FROM-first. That mismatch causes most beginner errors.",
+          "say": "SQL is written starting with SELECT because it was designed to read like English. It is evaluated starting with FROM because that is the order the work has to happen in. Internalizing the logical order is the single highest-value thing you can learn about SQL syntax."
+        },
+        {
+          "point": "WHERE filters rows before grouping; HAVING filters groups after. Aggregates only work in HAVING.",
+          "say": "WHERE runs before grouping, so it filters individual rows and cannot reference an aggregate: there are no groups yet. HAVING runs after grouping, so it filters whole groups and is the only place an aggregate condition belongs. That is not a stylistic rule, it is a consequence of when each one executes."
+        },
+        {
+          "point": "You cannot use a SELECT alias in WHERE or GROUP BY: SELECT has not run yet. ORDER BY can, because it runs last.",
+          "say": "And this is why you cannot use an alias defined in SELECT inside WHERE or GROUP BY, but you can in ORDER BY. Some databases relax it and allow the alias in GROUP BY as a convenience, which makes the rule seem inconsistent across systems, but the underlying logical order is the same everywhere."
+        },
+        {
+          "point": "Every non-aggregated SELECT column must be in GROUP BY: except Postgres allows functional dependence on a PK.",
+          "say": "Every column in the SELECT list must either be aggregated or appear in GROUP BY. Postgres relaxes this when you group by a primary key, because every other column of that table is then functionally determined. MySQL historically allowed arbitrary columns and returned an unpredictable value from the group, which produced silently wrong reports, which is why only full group by is now the default there."
+        },
+        {
+          "point": "COUNT(*) counts rows; COUNT(col) skips NULLs; COUNT(DISTINCT col) is far more expensive.",
+          "say": "Know the counting distinctions. COUNT star counts rows. COUNT of a column skips nulls, which makes it a neat way to count non-null values. And COUNT DISTINCT is much more expensive, because it has to deduplicate, usually with a sort or a hash, so it is worth noticing when one shows up in a slow query."
+        },
+        {
+          "point": "FILTER (WHERE …) gives clean conditional aggregates: better than SUM(CASE WHEN …).",
+          "say": "For conditional aggregates, the FILTER clause is cleaner and often faster than the classic sum of a CASE expression, and it reads far better when you have four or five of them side by side in a reporting query. It is standard SQL and supported in Postgres and SQLite."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "SELECT c.country,\n       COUNT(*)                                   AS orders,\n       COUNT(*) FILTER (WHERE o.status = 'paid')  AS paid,\n       SUM(o.total) FILTER (WHERE o.status = 'paid') AS revenue,\n       ROUND(AVG(o.total), 2)                     AS avg_order\nFROM orders o\nJOIN customers c ON c.id = o.customer_id\nWHERE o.created_at >= date_trunc('month', now())   -- rows, before grouping\nGROUP BY c.country\nHAVING COUNT(*) > 100                              -- groups, after grouping\nORDER BY revenue DESC NULLS LAST;",
+        "say": "This one query exercises the whole pipeline, so it is worth tracing. WHERE cuts rows to this month before any grouping happens, which is the cheap place to filter. GROUP BY forms one group per country. The three FILTER clauses compute different conditional aggregates in a single pass over those groups. HAVING then discards countries with fewer than a hundred orders. And NULLS LAST matters because in Postgres nulls sort first in descending order, so without it a country with no revenue would appear at the top of your report."
+      },
+      "tradeoff": {
+        "point": "Trade-off: filter in WHERE whenever possible, filtering in HAVING means you aggregated rows you then discard.",
+        "say": "The performance rule that falls out of the evaluation order: push filters into WHERE whenever they apply to individual rows. A condition in HAVING that could have been in WHERE means the engine grouped and aggregated a pile of rows only to throw the groups away afterwards. Same result, much more work, and it is an easy thing to spot in review once you are thinking in terms of the execution order."
+      }
+    },
+    {
+      "n": 6,
+      "id": "sql-06",
+      "tag": "Transactions",
+      "question": "Explain ACID. What does each property actually guarantee, and what does it not?",
+      "intuition": {
+        "line": "Four guarantees that let you write code as if nothing else were happening at the same time.",
+        "say": "The purpose of ACID is to let you reason about your code in isolation. Without it, you would have to think about every other transaction that might be running concurrently, every possible interleaving, and every way the machine could fail mid-write. That is impossible to hold in your head. ACID gives you four promises so you do not have to. Atomicity: your set of changes happens completely or not at all, so a crash halfway leaves no partial state. Consistency: declared constraints still hold afterwards. Isolation: concurrent transactions do not see each other's half-finished work. Durability: once it is committed, a crash cannot lose it. Now the part worth being precise about in an interview, because most candidates are not: the C is the weakest of the four and the most misunderstood. It only means your declared constraints hold. Business rules are your job. And isolation is not a boolean: it is a dial, and the default setting is much weaker than people assume."
+      },
+      "headline": "Atomicity, Consistency, Isolation, Durability: the contract that lets you reason about concurrent writes.",
+      "points": [
+        {
+          "point": "Atomicity: all statements commit or none do. Implemented with an undo log or MVCC versions.",
+          "say": "Atomicity means all or nothing. If anything fails, every change is rolled back as if the transaction never happened. It is implemented with an undo log, or in Postgres by writing new row versions that simply never become visible if the transaction aborts: nothing to undo, the new versions are just dead."
+        },
+        {
+          "point": "Consistency is the weakest letter: it just means declared constraints hold. Business invariants are your job.",
+          "say": "Consistency is the letter people overstate, so be precise. It means the database's declared constraints, foreign keys, checks, unique indexes, not null, still hold after the transaction. It does not mean your business rules hold. If your rule is that a balance can never go negative, and you did not declare a check constraint, ACID guarantees you nothing about it."
+        },
+        {
+          "point": "Isolation: concurrent transactions do not see each other's partial state, but only to the level you configured.",
+          "say": "Isolation means concurrent transactions do not observe each other's partial work. But it is a dial with several settings, and what you actually get depends on the isolation level. The default in most databases is not full serializability, so some anomalies are still possible and you need to know which."
+        },
+        {
+          "point": "Durability: once committed, it survives a crash. Achieved via write-ahead logging and fsync.",
+          "say": "Durability means a committed transaction survives a crash. It is achieved with write-ahead logging: the log record is flushed to stable storage before the commit is acknowledged, so recovery can replay it. And it is only as strong as your fsync settings and whether your disk is honest about having flushed: cloud storage with write caching has surprised people here."
+        },
+        {
+          "point": "Postgres uses MVCC: writers never block readers, and readers never block writers.",
+          "say": "Postgres and modern MySQL use multiversion concurrency control. Instead of overwriting a row, a write creates a new version, so readers can see the old one without taking any lock. That is why writers never block readers and readers never block writers, which is an enormous throughput property compared to lock-based systems."
+        },
+        {
+          "point": "The cost of MVCC is bloat: dead tuples must be vacuumed, and long transactions block that cleanup.",
+          "say": "And M V C C has a cost worth knowing: garbage. Old row versions accumulate as dead tuples and must be vacuumed away. A long-running transaction holds back the cleanup horizon, because it might still need to see those old versions. So one connection left idle inside a transaction can bloat a table enormously: that is one of the most common real Postgres incidents."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "BEGIN;\n  UPDATE accounts SET balance = balance - 100 WHERE id = 1;\n  UPDATE accounts SET balance = balance + 100 WHERE id = 2;\n  -- constraint enforces the business rule, not 'consistency' by itself\n  -- ALTER TABLE accounts ADD CONSTRAINT positive CHECK (balance >= 0);\nCOMMIT;\n\n-- find the transactions that block VACUUM\nSELECT pid, state, now() - xact_start AS age, query\nFROM pg_stat_activity\nWHERE state <> 'idle' AND xact_start < now() - interval '5 minutes'\nORDER BY age DESC;",
+        "say": "The transfer is the textbook atomicity example: both updates or neither, so money is never destroyed by a crash between them. But read the comment, because it is the point about consistency: if you want the balance never to go negative, that has to be a declared check constraint. Atomicity would happily commit a transfer that leaves an account at minus five hundred, because nothing failed. And the second query is the operational one: finding long-running transactions before they bloat your tables."
+      },
+      "tradeoff": {
+        "point": "Trade-off: long transactions hold locks and bloat the database. Keep them short and never wrap an HTTP call in one.",
+        "say": "The rule I enforce in code review, and it comes directly from this: transactions must be short and must never contain a network call. Wrapping a payment provider request inside a database transaction means a slow third party is holding your row locks and blocking vacuum for however long they take to respond. That single pattern has caused more production incidents than almost anything else I have seen, and it always looks reasonable in the diff."
+      }
+    },
+    {
+      "n": 7,
+      "id": "sql-07",
+      "tag": "Isolation levels",
+      "question": "Walk me through the isolation levels and the anomalies each one prevents.",
+      "intuition": {
+        "line": "Each level buys away one more way concurrent transactions can lie to you, and charges you for it.",
+        "say": "Isolation levels exist because perfect isolation is expensive. If every transaction ran completely alone, correctness would be trivial and throughput would be terrible. So databases offer a ladder: each rung eliminates one more category of anomaly and costs more in contention or aborts. The anomalies have names and it is worth knowing them in order. A dirty read is seeing data another transaction has not committed yet. A non-repeatable read is reading the same row twice and getting different values. A phantom is re-running a range query and finding new rows. And the one that separates a senior answer: write skew, where two transactions each read some data, each check a rule, each write based on what they read, and together they break the rule even though neither did anything wrong alone. That last one is invisible at the default isolation level, which is why it reaches production."
+      },
+      "headline": "Read Uncommitted, Read Committed, Repeatable Read, Serializable: each removes one more class of anomaly, for a price.",
+      "points": [
+        {
+          "point": "Dirty read: seeing another transaction's uncommitted data. Only possible at Read Uncommitted.",
+          "say": "A dirty read is seeing data another transaction has written but not committed: data that may be rolled back a moment later, meaning you acted on something that never happened. Only Read Uncommitted allows it, and Postgres does not even implement that level; it silently treats it as Read Committed."
+        },
+        {
+          "point": "Non-repeatable read: reading the same row twice and getting different values. Prevented at Repeatable Read.",
+          "say": "A non-repeatable read is when you read a row twice in one transaction and get different values, because someone committed an update in between. That breaks any logic that reads something, does a calculation, and reads it again expecting consistency. Repeatable Read prevents it by giving you a stable snapshot for the whole transaction."
+        },
+        {
+          "point": "Phantom read: a range query returns new rows on re-execution. Prevented at Serializable, and by MVCC in PG.",
+          "say": "A phantom is when you re-run a range query and new rows have appeared. The standard says only Serializable prevents this. But because Postgres's Repeatable Read is implemented as a true snapshot, it already prevents phantoms: Postgres's Repeatable Read is stronger than the standard requires, which is a good detail to know."
+        },
+        {
+          "point": "Read Committed is the default in Postgres/Oracle: each statement sees a fresh snapshot.",
+          "say": "Read Committed is the default in Postgres, Oracle and SQL Server, and here is the important consequence: each statement gets its own fresh snapshot. So two identical queries in the same transaction can legitimately return different data. That is fine for most single-statement work and it breaks any invariant that spans multiple statements."
+        },
+        {
+          "point": "MySQL InnoDB defaults to Repeatable Read and uses gap locks to block phantoms: a real behavioural difference.",
+          "say": "MySQL's InnoDB defaults to Repeatable Read instead, and prevents phantoms using next-key and gap locks rather than pure snapshots. That is a genuine behavioural difference: the same application code can deadlock on MySQL and not on Postgres, because MySQL is taking locks on ranges that Postgres does not."
+        },
+        {
+          "point": "Write skew is the anomaly Serializable exists for: two transactions read a set, then each writes based on it.",
+          "say": "And write skew is the one to be able to name. Two transactions each read a set of rows, each verify an invariant, and each write based on what they read. Individually correct, together they violate the invariant: the classic example being two doctors both going off call because each one saw the other still on. Only Serializable prevents it, and it is genuinely invisible at lower levels."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "-- write skew: both succeed at READ COMMITTED, invariant broken\n-- T1                                    T2\nBEGIN;                                 BEGIN;\nSELECT count(*) FROM oncall            SELECT count(*) FROM oncall\n  WHERE active;   -- 2                   WHERE active;   -- 2\nUPDATE oncall SET active = false       UPDATE oncall SET active = false\n  WHERE id = 1;                          WHERE id = 2;\nCOMMIT;                                COMMIT;   -- now zero doctors on call\n\n-- Fixes:\nSET TRANSACTION ISOLATION LEVEL SERIALIZABLE;   -- must retry on 40001\nSELECT ... FROM oncall WHERE active FOR UPDATE; -- or lock explicitly",
+        "say": "This is the canonical write skew example and it is worth being able to draw on a whiteboard. Both transactions read that two doctors are on call, so both conclude it is safe for one to leave. Neither transaction touched the row the other one modified, so there is no conflict to detect at Read Committed, no lock, no error. Both commit, and now zero doctors are on call, which the rule was supposed to make impossible. The two fixes are Serializable, which detects the read-write dependency cycle and aborts one, or taking explicit locks so they serialize."
+      },
+      "tradeoff": {
+        "point": "Trade-off: Serializable needs retry logic, it aborts conflicting transactions with a serialization failure.",
+        "say": "The trade-off with Serializable in Postgres is that it uses optimistic serializable snapshot isolation: it lets transactions run and aborts one when it detects a dangerous pattern, with error code four zero zero zero one. So you must implement retry logic in the application. Serializable without retries is not more correct: it is just an application that throws errors at users under load. That requirement is the price of the guarantee."
+      }
+    },
+    {
+      "n": 8,
+      "id": "sql-08",
+      "tag": "Locking & deadlocks",
+      "question": "What causes deadlocks and how do you prevent them?",
+      "intuition": {
+        "line": "Two transactions each holding what the other needs, and the fix is agreeing on an order, not locking harder.",
+        "say": "A deadlock is two people in a narrow corridor, each stepping aside in the same direction forever. Concretely: transaction one holds a lock on row A and wants row B. Transaction two holds B and wants A. Neither can proceed and neither will give up. The database detects the cycle and kills one of them as a victim, which is why you see a deadlock error rather than a hang. Now the important insight is what fixes it. The instinct is to take bigger locks or lock earlier, which usually makes contention worse. The actual fix is ordering. If every transaction that touches multiple rows acquires them in the same order, say, sorted by primary key, then a cycle becomes mathematically impossible, because you can never have someone holding a higher key waiting for a lower one while someone else does the reverse. That is a code-level fix, it costs nothing at runtime, and it is the one that actually works."
+      },
+      "headline": "Two transactions acquiring the same locks in opposite order: the fix is a consistent ordering, not a bigger lock.",
+      "points": [
+        {
+          "point": "A deadlock is a cycle in the wait-for graph: T1 holds A wants B, T2 holds B wants A.",
+          "say": "Formally, a deadlock is a cycle in the wait-for graph. The database maintains that graph, detects the cycle, and terminates one transaction so the other can proceed. That is why deadlocks produce an error rather than hanging forever: the detection is automatic and usually within a second."
+        },
+        {
+          "point": "The primary fix: always acquire locks in a consistent order, e.g. sort IDs before updating.",
+          "say": "The primary fix is deterministic lock ordering. Sort the identifiers before you update them, so every transaction acquires locks in the same sequence. Two concurrent transfers in opposite directions then queue behind each other instead of deadlocking. It is a small change in application code and it eliminates the entire class."
+        },
+        {
+          "point": "Keep transactions short: the smaller the window holding locks, the smaller the chance of a cycle.",
+          "say": "Second, keep transactions short and acquire locks as late as possible. The probability of a conflict is roughly proportional to how long you hold locks, so trimming a transaction from two seconds to fifty milliseconds removes most deadlocks without changing any logic at all."
+        },
+        {
+          "point": "Row locks come from UPDATE, DELETE and SELECT … FOR UPDATE. Reads do not block in MVCC.",
+          "say": "Know where locks come from: UPDATE, DELETE, and explicit SELECT FOR UPDATE take row locks. Plain reads under M V C C take none. So deadlocks in an O L T P system almost always involve writes, or someone using FOR UPDATE more broadly than they needed to, which is a common cause."
+        },
+        {
+          "point": "Also watch DDL: ALTER TABLE takes an ACCESS EXCLUSIVE lock and queues behind every open transaction.",
+          "say": "A subtle production killer is D D L. An ALTER TABLE needs an access exclusive lock, so it waits for every open transaction on that table to finish. And while it waits, every new query queues behind it, because lock requests are ordered. So one slow report plus one migration can stall an entire table completely. Always set a short lock timeout on migrations."
+        },
+        {
+          "point": "SELECT … FOR UPDATE SKIP LOCKED is the clean pattern for queue-like workloads.",
+          "say": "And for queue-style workloads, FOR UPDATE SKIP LOCKED is the right tool. Each worker claims rows nobody else has locked and skips the contested ones instead of blocking on them. That turns a lock convoy, where every worker queues for the same first row, into clean parallel consumption."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "-- deadlock-prone: order depends on input\nUPDATE accounts SET balance = balance - 1 WHERE id = :from;\nUPDATE accounts SET balance = balance + 1 WHERE id = :to;\n\n-- deterministic order removes the cycle\nSELECT id FROM accounts WHERE id IN (:from, :to) ORDER BY id FOR UPDATE;\n-- ... then apply both updates\n\n-- safe migrations\nSET lock_timeout = '3s';\nALTER TABLE orders ADD COLUMN note text;   -- fails fast instead of blocking\n\n-- queue consumption without lock convoys\nSELECT * FROM jobs WHERE state = 'ready'\nORDER BY created_at LIMIT 10 FOR UPDATE SKIP LOCKED;",
+        "say": "The second block is the pattern worth memorizing. One statement locks both rows in primary key order before either update runs. Now a transfer from A to B and a transfer from B to A both try to lock the lower id first, so one simply waits for the other, no cycle, no deadlock. And the lock timeout on migrations has saved me from more outages than any other single setting: without it, a migration waiting behind a long query silently blocks every subsequent query on that table."
+      },
+      "tradeoff": {
+        "point": "Trade-off: deadlocks are survivable, retry with backoff. Serializing everything to avoid them costs far more throughput.",
+        "say": "The framing to leave an interviewer with: deadlocks are not a catastrophe, they are a detected and recoverable condition. The correct response is idempotent retries with jittered backoff, plus monitoring on the rate so you notice if it climbs. Coarsening locks or serializing access to eliminate them entirely usually costs far more throughput than the occasional retry ever would."
+      }
+    },
+    {
+      "n": 9,
+      "id": "sql-09",
+      "tag": "N+1 queries",
+      "question": "What is the N+1 query problem, how do you detect it, and how do you fix it in an ORM?",
+      "intuition": {
+        "line": "One query for the list, then one more for every single item, and each one is fast, which is why nobody notices.",
+        "say": "This is the most common performance bug in applications that use an ORM, and the reason it survives so long is that nothing looks wrong. You fetch a hundred posts with one query. Then you loop over them and read post dot author, and the ORM quietly issues a query per post. A hundred and one queries where two would do. Each individual query takes two milliseconds, so nothing appears in your slow query log. The database is barely working. But the round trips are serial, so the user waits two hundred milliseconds of pure network latency. And here is what makes it dangerous: in development you have ten rows and it takes twenty milliseconds, so it is invisible. In production a year later you have ten thousand and it takes twenty seconds. The bug did not appear: it was always there, growing linearly with your data."
+      },
+      "headline": "One query for the list, then one per row for its relation: 101 round trips where 2 would do.",
+      "points": [
+        {
+          "point": "Fetch 100 posts, then lazily read post.author inside a loop: that is 1 + 100 queries.",
+          "say": "The mechanism is lazy loading. The ORM gives you an object where the relation is a placeholder, and the moment you touch it, it goes and fetches. Inside a loop, that means one query per iteration, and the code that triggers it looks like an ordinary property access."
+        },
+        {
+          "point": "It is a latency problem, not a database load problem: 101 × 2ms of round trip is 200ms of pure waiting.",
+          "say": "The important framing is that this is a latency problem more than a load problem. Each query is fast and the database is not stressed, so your database metrics look fine. What you are paying is a hundred and one serial network round trips, and that is the number the user experiences."
+        },
+        {
+          "point": "It hides in dev with 10 rows and explodes in prod with 10,000, and it degrades linearly with data growth.",
+          "say": "And it scales with your data, which is what makes it insidious. Ten rows is twenty milliseconds and unnoticeable. Ten thousand rows is twenty seconds and an incident. Nothing changed in the code: the data grew, and the cost grew with it. That is why the endpoint that was fine at launch times out a year later."
+        },
+        {
+          "point": "Fix 1: eager load: JOIN or a second WHERE IN query. TypeORM relations, Prisma include, Sequelize include.",
+          "say": "The fix is eager loading: tell the ORM up front that you need the relation. It then either joins, or issues a second query with a WHERE IN over the collected ids: two queries total regardless of row count. Every ORM has this: relations in TypeORM, include in Prisma, includes in Active Record."
+        },
+        {
+          "point": "Fix 2: DataLoader: batch and dedupe requests within a tick. Essential for GraphQL resolvers.",
+          "say": "For GraphQL you need a different tool, because each resolver runs independently and cannot know what its siblings need. DataLoader solves it by collecting all the id lookups made within one tick of the event loop and issuing a single batched query, with deduplication. Without it, a nested GraphQL query is an N plus one generator by construction."
+        },
+        {
+          "point": "Detect it: log query counts per request, or assert a max query count in integration tests.",
+          "say": "To detect it, instrument query count per request and log or alert when it crosses a threshold: that surfaces it immediately in staging. The strongest version I have used is asserting a maximum query count inside integration tests, so an accidental lazy load fails C I instead of shipping and degrading silently for six months."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "// N+1: 1 + 100 queries\nconst posts = await repo.find({take: 100});\nfor (const p of posts) console.log((await p.author).name);\n\n// Fixed: 1 query\nconst posts = await repo.find({take: 100, relations: {author: true}});\n\n// GraphQL: batch per tick\nconst authorLoader = new DataLoader(async (ids: readonly string[]) => {\n  const rows = await repo.findBy({id: In([...ids])});   // ONE query\n  const byId = new Map(rows.map((r) => [r.id, r]));\n  return ids.map((id) => byId.get(id));                 // must preserve order\n});",
+        "say": "Note the last line of the DataLoader, because it is the part people get wrong. The batch function must return results in exactly the same order as the input keys, including undefined for keys that had no match. If you just return the rows the database gave you, they come back in whatever order the database chose, and DataLoader hands the wrong author to the wrong post. That is a far worse bug than the performance problem you set out to fix, and it is completely silent."
+      },
+      "tradeoff": {
+        "point": "Trade-off: eager loading everything causes over-fetching and cartesian blowup on nested one-to-many joins.",
+        "say": "The opposite mistake is over-correcting. Eager loading every relation everywhere fetches data you never use, and joining several one-to-many relations in a single query produces a Cartesian product: a hundred posts times ten tags times five comments is five thousand rows to deduplicate in memory. So the right answer is usually separate batched queries per relation rather than one giant join, which is exactly what Prisma does by default and why its query counts look higher but perform better."
+      }
+    },
+    {
+      "n": 10,
+      "id": "sql-10",
+      "tag": "Composite indexes",
+      "question": "How do composite indexes work? Does column order matter, and what is a covering index?",
+      "intuition": {
+        "line": "A phone book sorted by surname then first name: you can find all the Smiths, but not all the Johns.",
+        "say": "A composite index is sorted by its columns in order, and the phone book analogy explains everything about it. A phone book is sorted by surname, then by first name within each surname. So you can find all the Smiths instantly. You can find Smith comma John instantly. But if I ask you to find every John regardless of surname, the phone book is useless: the Johns are scattered across every page, and you have to read the whole thing. That is the left-prefix rule: an index on A, B, C serves queries on A, on A and B, and on all three, but not on B alone. Which immediately tells you that column order is not a detail, it is the whole design. And it gives you the ordering rule: equality conditions first, then the range, then anything you only need for sorting, because once you start scanning a range, everything after it is no longer in usable order."
+      },
+      "headline": "A composite index is sorted by the columns in order: you can use a left-prefix, never a suffix alone.",
+      "points": [
+        {
+          "point": "An index on (a, b, c) is sorted by a, then b within equal a, then c. Like a phone book: surname, then first name.",
+          "say": "The structure is nested sorting: sorted by the first column, then by the second within groups of equal first values, then by the third. That is exactly how a phone book works, and holding that image makes every rule about composite indexes obvious rather than memorized."
+        },
+        {
+          "point": "Left-prefix rule: (a,b,c) serves queries on a, on (a,b), and on (a,b,c), but not on b or c alone.",
+          "say": "So the index serves any left prefix of its columns: the first alone, the first two, or all three. It cannot serve a query filtering only on the second column, because those values are scattered throughout the index rather than grouped together."
+        },
+        {
+          "point": "Order rule of thumb: equality columns first, then the range column, then columns only needed for ordering.",
+          "say": "The ordering rule that follows: equality predicates first, then the range predicate, then columns needed only for the ORDER BY or the select list. The reason is that once you scan a range, the columns after it are no longer in a single sorted order across the rows you are reading, so they can no longer narrow the search."
+        },
+        {
+          "point": "A covering index contains every column the query needs, so the engine never touches the table.",
+          "say": "A covering index includes every column the query touches, so the engine can answer entirely from the index and never visit the table itself. In Postgres that appears in the plan as an Index Only Scan, and it can be several times faster because it skips the random access to the heap, which is usually the expensive part."
+        },
+        {
+          "point": "Postgres INCLUDE adds payload columns to the leaf without making them part of the sort key.",
+          "say": "Postgres has an INCLUDE clause for exactly this. The included columns are stored in the leaf pages as payload but are not part of the sorted key, so the index stays smaller and the B-tree stays shallower, and you still get index-only scans. SQL Server has the same feature and calls it the same thing."
+        },
+        {
+          "point": "In Postgres, index-only scans still need the visibility map: a table with heavy updates must be vacuumed to benefit.",
+          "say": "One Postgres-specific caveat: an index-only scan still has to confirm that a row is visible to your transaction, and it uses the visibility map to avoid checking the heap. If that map is stale because the table is heavily updated and under-vacuumed, it falls back to heap fetches and you lose most of the benefit. So covering indexes and vacuum health are connected in a way people do not expect."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "-- serves: (tenant), (tenant, status), (tenant, status, created_at)\n-- does NOT serve: (status) alone\nCREATE INDEX idx ON orders (tenant_id, status, created_at DESC);\n\nSELECT id, total FROM orders\nWHERE tenant_id = $1 AND status = 'paid'\nORDER BY created_at DESC LIMIT 20;\n-- equality, equality, then ordering: no sort step needed\n\n-- covering: total is payload, not part of the key\nCREATE INDEX idx_cov ON orders (tenant_id, status, created_at DESC)\n  INCLUDE (id, total);",
+        "say": "This index is designed for exactly that query and it is worth seeing why it is optimal. Two equality predicates narrow to a contiguous section of the index. Within that section, rows are already sorted by created at descending, so the ORDER BY needs no sort node at all: the engine just reads the first twenty entries and stops. And adding INCLUDE with id and total makes it covering, so it never touches the table. That query goes from scanning and sorting to reading twenty index entries."
+      },
+      "tradeoff": {
+        "point": "Trade-off: one well-ordered composite index usually beats three single-column ones, and costs less on writes.",
+        "say": "The trade-off to state: a well-ordered composite index typically replaces several single-column indexes, serving more queries at a lower total write cost. Postgres can combine separate indexes with a bitmap scan, but that is generally slower than one index that matches the access pattern directly. So design indexes around the queries you actually run, not around individual columns, and remember that every index you add is paid for on every write, forever."
+      }
+    }
+  ]
+}

@@ -1,0 +1,438 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0601 · Fiber y reconciliación</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/react-lab.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0601 · React</p>
+    <h1>Fiber y reconciliación</h1>
+    <p class="standfirst">React compara dos árboles y hace trampa para que sea rápido. Las dos
+      trampas que hace explican, en el mismo movimiento, por qué es veloz y por qué
+      <code>key</code> mal puesta te rompe el formulario sin un solo warning.</p>
+    <div class="meta-row">
+      <span>16 minutos</span>
+      <span>Corpus: <code>react-01</code></span>
+      <span>Medido con React 19.2.8</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">Un bug que no parece un bug de React</h2>
+
+  <p>Tenés una tabla editable. El usuario escribe algo en la fila de arriba, llega un item nuevo
+    del servidor y se inserta al principio. Y ahora lo que el usuario había escrito aparece en la
+    fila equivocada.</p>
+
+  <p>No hay error en la consola. No hay warning. El test pasa, porque en el primer render se ve
+    todo bien. Y el que lo reporta te lo va a describir como "a veces se mezclan los datos", que
+    es la peor descripción posible de un bug.</p>
+
+  <p>Ese bug sale directo del algoritmo de reconciliación. No es un caso raro: es la consecuencia
+    lógica de las dos suposiciones sobre las que React construyó toda su velocidad. Entender esas
+    dos suposiciones es entender <code>key</code> de verdad, y de paso te da la respuesta a la
+    pregunta de entrevista.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer nada. Decilo en voz alta: ¿para qué sirve
+      <code>key</code> en React? Y la segunda, más difícil: ¿qué hace React cuando el
+      <em>tipo</em> de elemento cambia en una posición del árbol?</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>Si dijiste "para que React sepa qué elemento es cuál", vas bien pero corto. La respuesta
+        completa incluye <strong>qué pasa cuando te equivocás</strong>: React reusa el nodo del
+        DOM equivocado, con el estado que tenía adentro, y no te avisa.</p>
+      <p>Y si al tipo no lo tenías: cambiar el tipo de elemento en una posición
+        <strong>destruye el subárbol entero</strong> y todo su estado. Lo vas a ver medido más
+        abajo.</p>
+    </div>
+  </div>
+
+  <h2 id="las-dos-trampas">Por qué React hace trampa</h2>
+
+  <p>Comparar dos árboles cualesquiera para sacar el mínimo conjunto de cambios es un problema
+    caro. Los algoritmos buenos son O(n³). La doc vieja de React lo pone en números:</p>
+
+  <blockquote>
+    <p><em>"The state of the art algorithms have a complexity in the order of O(n³) where n is
+      the number of elements in the tree. If we used this in React, displaying 1000 elements
+      would require in the order of one billion comparisons."</em></p>
+  </blockquote>
+
+  <p>Mil elementos, mil millones de comparaciones. Inservible. Así que React resuelve el problema
+    en O(n) a fuerza de dos suposiciones que <strong>no siempre son ciertas</strong>, y ese "no
+    siempre" es de donde salen los bugs.</p>
+
+  <aside class="side">Ese O(n³) está en <a
+    href="https://legacy.reactjs.org/docs/reconciliation.html">la doc legacy</a>, no en react.dev.
+    Es un dato que se repite mucho y se entiende poco: sirve para justificar las heurísticas, no
+    como número para recitar.</aside>
+
+  <h3>Trampa 1: si cambia el tipo, no intento nada</h3>
+
+  <p>Si en una posición del árbol había un <code>&lt;div&gt;</code> y ahora hay un
+    <code>&lt;section&gt;</code>, o había un <code>&lt;PerfilCompleto&gt;</code> y ahora hay un
+    <code>&lt;PerfilCompacto&gt;</code>, React <strong>no compara</strong>. Desmonta el subárbol
+    completo, destruye todo su estado, y monta uno nuevo de cero.</p>
+
+  <p>Lo corrí con un contador adentro. Le hice click una vez para que valiera 1, y después cambié
+    lo de arriba:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Qué cambié en la posición</th><th>Estado del contador después</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Nada: el mismo componente en el mismo lugar</td>
+          <td><strong>1</strong>, sobrevivió</td>
+        </tr>
+        <tr>
+          <td>El padre pasó de <code>&lt;div&gt;</code> a <code>&lt;section&gt;</code></td>
+          <td><strong>0</strong>, se destruyó</td>
+        </tr>
+        <tr>
+          <td>De <code>&lt;Editable&gt;</code> a <code>&lt;SoloLectura&gt;</code></td>
+          <td><strong>0</strong>, se destruyó</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Fijate el segundo caso, que es el que sorprende: el componente de adentro es el mismo, no lo
+    toqué. Lo que cambió fue el <em>envoltorio</em>. Y con eso alcanzó para que el
+    estado desapareciera, porque React razona por posición en el árbol, y ese árbol es el de
+    componentes renderizados, no el que vos ves en el JSX.</p>
+
+  <div class="callout key">
+    <span class="label">Lo mismo, dado vuelta, es una herramienta</span>
+    <p>Si el estado se destruye cuando cambia la identidad de la posición, entonces podés
+      <strong>forzar</strong> ese reseteo cuando lo querés. Un formulario con un borrador adentro,
+      que tiene que arrancar limpio cuando cambiás de usuario:</p>
+    <pre><code><span class="c">// el borrador del usuario 1 aparece en el form del usuario 2</span>
+&lt;FormPerfil userId={id} /&gt;
+
+<span class="c">// arranca vacío: React lo desmonta y lo monta de nuevo</span>
+&lt;FormPerfil key={id} userId={id} /&gt;</code></pre>
+    <p>Lo medí así. Escribí "borrador" en el form del usuario 1 y cambié a userId 2:
+      sin <code>key</code>, el input seguía diciendo <code>"borrador"</code>. Con
+      <code>key={userId}</code>, quedó en <code>""</code>.</p>
+  </div>
+
+  <h3>Trampa 2: los hijos de una lista se emparejan por key</h3>
+
+  <p>Para los hijos de un mismo padre, React necesita saber cuál del render viejo se corresponde
+    con cuál del render nuevo. Sin <code>key</code>, los empareja <strong>por posición</strong>.
+    Con <code>key</code>, los empareja por esa key.</p>
+
+  <p>Con eso, <code>key={i}</code> queda peor que no poner nada: el índice <em>es</em> la
+    posición, así que le repite a React lo que ya sabía. Es una key que parece una identidad y no
+    lo es. Y encima te apaga el warning que React sí te tiraría si no pusieras ninguna.</p>
+
+  <p>Probalo abajo. Escribí algo en la fila de Ana, en las dos columnas, y después insertá a Zoe
+    al principio.</p>
+
+  <div class="rlab full" data-keylab></div>
+
+  <div class="callout trap">
+    <span class="label">Lo que me sorprendió al medirlo</span>
+    <p>Yo esperaba que con <code>key={i}</code> React reusara los nodos y con
+      <code>key={it.id}</code> los recreara, o algo así. No es lo que pasa. Insertando una fila
+      arriba de tres, <strong>los dos casos reusan la misma cantidad de nodos del DOM: tres de
+      cuatro</strong>. Lo que cambia es <em>a qué fila</em> queda pegado cada nodo viejo:</p>
+    <pre><code><span class="c">// key={i}     el nodo que era de "a" ahora pinta "z"</span>
+z(nodo-viejo-0)  a(nodo-viejo-1)  b(nodo-viejo-2)  c(NUEVO)
+
+<span class="c">// key={it.id}  cada nodo se quedó con su fila</span>
+z(NUEVO)  a(nodo-viejo-0)  b(nodo-viejo-1)  c(nodo-viejo-2)</code></pre>
+    <p>O sea que el problema del índice como key <strong>no es performance</strong>, es
+      corrección. Se reusa lo mismo; se reusa mal. Por eso el síntoma no es lentitud sino datos
+      mezclados, y por eso cuesta tanto rastrearlo hasta la causa.</p>
+  </div>
+
+  <p>Y hay una posición mía acá que conviene que sepas antes de defenderla en una entrevista: la
+    regla <em>"nunca uses el índice como key"</em> está sobre-simplificada. Para una lista que
+    nunca se reordena, nunca recibe inserciones en el medio y nunca borra elementos, el índice es
+    una identidad perfectamente válida y no hay nada que arreglar. El problema es que casi ninguna
+    lista cumple las tres para siempre: cumplen las tres <em>hoy</em>. Yo la uso igual como regla
+    dura, no porque el índice siempre esté mal, sino porque el día que deja de estar bien nadie va
+    a acordarse de revisarlo. Si el entrevistador te empuja con "¿y si la lista es estática?",
+    la respuesta honesta es "ahí funciona, y aun así prefiero no depender de que siga siendo
+    estática".</p>
+
+  <h2 id="fiber">Qué cambió Fiber</h2>
+
+  <p>Hasta React 15, el reconciler era una función recursiva. Empezaba a recorrer el árbol y no
+    paraba hasta terminar, porque lo que estaba recorriendo era el <strong>call stack</strong> de
+    JavaScript, y un call stack no se pausa a la mitad. Árbol grande, main thread bloqueado,
+    frames perdidos, input que no responde.</p>
+
+  <p>Fiber reescribió esa estructura. Cada nodo del árbol pasó a ser un objeto <em>fiber</em> con
+    tres punteros: al primer hijo, al hermano siguiente y al padre.</p>
+
+  <pre><code>fiber = {
+  child:   <span class="c">// el primer hijo</span>
+  sibling: <span class="c">// el hermano de al lado</span>
+  return:  <span class="c">// a dónde volver cuando termine</span>
+  ...
+}</code></pre>
+
+  <p>Con eso el recorrido dejó de ser recursión y pasó a ser un <strong>loop sobre una lista</strong>.
+    Y un loop sí se puede cortar: React procesa una unidad de trabajo, se pregunta si le queda
+    tiempo, y si no le queda le devuelve el thread al browser y sigue después. O tira el trabajo a
+    medio hacer y arranca de nuevo con datos más frescos.</p>
+
+  <aside class="side">Andrew Clark, que escribió Fiber, lo describe como <em>"a virtual stack
+    frame"</em>: la idea es poder manipular a mano lo que el call stack no te deja tocar.</aside>
+
+  <h3>Las dos fases</h3>
+
+  <p>De ahí sale el modelo que sí conviene tener memorizado, porque explica reglas que si no
+    parecen arbitrarias:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th></th><th>Fase de render</th><th>Fase de commit</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Qué hace</strong></td>
+          <td>Llama a tus componentes y calcula el árbol nuevo</td>
+          <td>Aplica los cambios al DOM</td>
+        </tr>
+        <tr>
+          <td><strong>Se puede interrumpir</strong></td>
+          <td><strong>Sí</strong>: pausar, reanudar, descartar</td>
+          <td>No: es sincrónica y atómica</td>
+        </tr>
+        <tr>
+          <td><strong>Puede correr dos veces</strong></td>
+          <td>Sí, y en StrictMode lo hace a propósito</td>
+          <td>No</td>
+        </tr>
+        <tr>
+          <td><strong>Efectos permitidos</strong></td>
+          <td><strong>Ninguno</strong>: tiene que ser pura</td>
+          <td>Ahí corren los effects y los refs</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>La fila que hace clic es la última. La regla "el render tiene que ser puro" no es higiene ni
+    estilo: es lo que hace posible descartar un render a medio camino. Si tu componente mandó un
+    evento de analytics durante el render y React descarta ese trabajo, mandaste un evento por
+    algo que nunca pasó. La doc lo pide explícito: <em>"Rendering must always be a pure
+    calculation"</em>.</p>
+
+  <p>Y una precisión que suma: renderizar <strong>no toca el DOM</strong>. Renderizar es React
+    llamando a tus funciones y construyendo objetos. La doc lo dice en una línea: <em>"Rendering
+    is React calling your components"</em>, y después <em>"React only changes the DOM nodes if
+    there's a difference between renders"</em>. Por eso un re-render de más casi nunca es el
+    problema que la gente cree que es.</p>
+
+  <div class="callout note">
+    <span class="label">Cuánto cuesta un re-render, medido</span>
+    <p>Monté 10.000 filas en Chrome 151 y las volví a renderizar con exactamente los mismos datos.
+      El diffing completo de las 10.000, sin un solo cambio en el DOM, tardó <strong>41 ms</strong>.
+      Cambiando una sola fila de las 10.000, <strong>29 ms</strong>.</p>
+    <p>Compará eso con lo que costó <em>crearlas</em> la primera vez: 108 ms de React más
+      <strong>267 ms de layout del browser</strong>. El diffing de React es la parte barata, y por
+      un margen amplio. Ese número vuelve en la lección 0604 y cambia bastante dónde conviene
+      buscar cuando algo va lento.</p>
+  </div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Una lista usa <code>key={i}</code>. Insertás un elemento al principio.
+      ¿Qué sale mal?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El índice es la posición, así que React cree que la fila cero es la misma de antes y reusa su nodo con el estado adentro.">
+        React reusa el nodo del DOM equivocado</button>
+      <button class="opt"
+        data-explain="No hay recreación masiva: medido, se reusan tres nodos de cuatro, igual que con keys buenas.">
+        React recrea todos los nodos del DOM</button>
+      <button class="opt"
+        data-explain="No aparece ningún warning: ese es el punto, React no puede detectar que la key miente.">
+        React avisa con un warning en consola</button>
+      <button class="opt"
+        data-explain="El orden visual queda bien; lo que se mezcla es el estado que vivía en los nodos.">
+        React ordena las filas de forma incorrecta</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="La posición que importa es la del árbol renderizado, no la del archivo. Envolver un componente en otra cosa cambia su posición aunque el componente sea el mismo.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Envolvés un componente con estado en un <code>&lt;section&gt;</code> donde antes
+      había un <code>&lt;div&gt;</code>. ¿Qué pasa?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Cambió el tipo en esa posición, así que React desmonta el subárbol entero y lo monta de cero.">
+        Se pierde el estado del componente interno</button>
+      <button class="opt"
+        data-explain="El estado no sobrevive: medido, el contador que valía 1 volvió a 0.">
+        Se conserva el estado del componente interno</button>
+      <button class="opt"
+        data-explain="No depende de las props: depende del tipo de elemento en esa posición del árbol.">
+        Depende de las props del componente hijo</button>
+      <button class="opt"
+        data-explain="React sí reacciona: el cambio de tipo dispara desmontaje, no es transparente.">
+        No cambia nada porque el hijo persiste</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">¿Por qué la fase de render tiene que ser pura, sin efectos secundarios?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="React puede descartar un render a medio hacer y rehacerlo, así que cualquier efecto correría de forma inconsistente.">
+        Porque React puede descartar ese trabajo y repetirlo</button>
+      <button class="opt"
+        data-explain="El orden de los hooks se rompe por llamadas condicionales, no por efectos en el render.">
+        Porque si no se rompe el orden interno</button>
+      <button class="opt"
+        data-explain="La pureza no acelera el diffing: habilita interrumpir y descartar trabajo.">
+        Porque hace que el diffing sea más rápido</button>
+      <button class="opt"
+        data-explain="El commit es sincrónico justamente porque el render puede repetirse antes.">
+        Porque el commit corre antes que el render</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Qué problema resuelve</li>
+    <li>La primera heurística: el tipo</li>
+    <li>La segunda: las keys</li>
+    <li>Qué cambió Fiber</li>
+    <li>Las dos fases</li>
+    <li>El costo de las heurísticas</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Qué problema resuelve.</b> Cada vez que un componente renderiza, React produce una
+      descripción de cómo tendría que verse la UI, y tiene que sacar el mínimo conjunto de cambios
+      para llegar de la descripción anterior a la nueva. Comparar dos árboles cualesquiera bien
+      hecho es O(n³), que para mil nodos son mil millones de operaciones, así que es inservible.
+      React lo baja a lineal con dos suposiciones, y todo lo que hace React, incluidos sus bugs,
+      sale de esas dos.</p>
+
+    <p><b>La primera heurística: el tipo.</b> Si el tipo de elemento en una posición cambió, React
+      no intenta reconciliar: desmonta el subárbol entero, destruye todo el estado que había
+      adentro, y monta uno nuevo. Por eso alternar dos componentes distintos en el mismo slot
+      resetea todo lo de adentro. Y lo mismo pasa si solo cambia el envoltorio, un
+      <code>div</code> que pasa a ser un <code>section</code>: el hijo es el mismo pero su
+      posición en el árbol cambió, y el estado se va. Eso mismo dado vuelta es una herramienta:
+      cuando querés resetear un formulario al cambiar de usuario, le ponés una <code>key</code>
+      distinta y React lo remonta.</p>
+
+    <p><b>La segunda: las keys.</b> Para los hijos de un mismo padre, sin key React los empareja
+      por posición, así que insertar algo al principio le hace creer que cambiaron todos. Y usar
+      el índice como key tiene el mismo problema, porque el índice <em>es</em> la posición: le
+      estás diciendo lo que ya sabía. Lo interesante es que el costo no es performance sino
+      corrección. Lo medí insertando una fila arriba de tres: con índice y con id se reusan los
+      mismos tres nodos del DOM. Lo que cambia es a qué fila queda pegado cada nodo, así que lo
+      que el usuario había escrito en un input no controlado aparece en la fila de otro. React no
+      puede avisarte, porque desde su punto de vista vos le dijiste que eran los mismos.</p>
+
+    <p><b>Qué cambió Fiber.</b> Antes de Fiber el reconciler era un recorrido recursivo
+      sincrónico: una vez que arrancaba, corría hasta el final bloqueando el main thread, porque
+      lo que estaba recorriendo era el call stack y un call stack no se pausa. Fiber reestructuró
+      eso en una lista enlazada de unidades de trabajo, donde cada fiber apunta a su hijo, a su
+      hermano y a su padre. Como el recorrido pasó a ser un loop sobre una lista en vez de
+      recursión, React puede frenar después de cualquier unidad, devolverle el thread al browser y
+      seguir después, o tirar todo el trabajo parcial y empezar de nuevo con datos más nuevos.</p>
+
+    <p><b>Las dos fases.</b> Eso da el modelo de dos fases. La de render llama a tus componentes,
+      construye el árbol nuevo y es interrumpible, y por eso tiene que ser pura y sin efectos
+      secundarios: puede correr dos veces o ser descartada. La de commit aplica los cambios al DOM
+      de forma sincrónica y atómica, así que el usuario nunca ve una pantalla a medio actualizar.
+      Ahí corren los effects y se asignan los refs. Y una precisión que conviene decir:
+      renderizar no toca el DOM, renderizar es React llamando a tus funciones. Solo toca el DOM si
+      encontró una diferencia.</p>
+
+    <p><b>El costo de las heurísticas.</b> El tradeoff que vale la pena nombrar es que la
+      velocidad de React viene de suponer, no de analizar. Supone que los tipos son estables en
+      cada posición y que tus keys son identidades de verdad. Cuando eso no se cumple React no te
+      avisa, y no puede: reusa o descarta los nodos equivocados en silencio. Por eso lo que
+      obtenés no son problemas de performance sino bugs de estado, que son bastante más difíciles
+      de rastrear hasta la causa.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>No digas</th><th>Decí</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>"La key sirve para que React sea más rápido"</td>
+          <td>"La key es una identidad. Sin ella, o con el índice, React
+            reusa nodos equivocados y se mezcla el estado"</td>
+        </tr>
+        <tr>
+          <td>"El virtual DOM es rápido porque es virtual"</td>
+          <td>"Renderizar es React llamando a tus funciones y armando objetos.
+            Solo toca el DOM si hay diferencia"</td>
+        </tr>
+        <tr>
+          <td>"Fiber hizo React multihilo"</td>
+          <td>"Fiber hizo el render interrumpible. Sigue siendo un solo thread"</td>
+        </tr>
+        <tr>
+          <td>"Nunca uses el índice como key"</td>
+          <td>"El índice funciona si la lista nunca se reordena ni recibe inserciones.
+            Prefiero no depender de que eso siga siendo cierto"</td>
+        </tr>
+        <tr>
+          <td>"Cambiar de componente conserva el estado si el JSX es parecido"</td>
+          <td>"Lo que cuenta es la posición en el árbol renderizado.
+            Cambia el tipo, se destruye el subárbol"</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://react.dev/learn/preserving-and-resetting-state">react.dev · Preserving and
+      Resetting State</a>. Elijo esta y no la página de <code>key</code> porque es la que explica
+      el <em>mecanismo</em>: que el estado vive atado a una posición del árbol, y que
+      <code>key</code> es la forma de decirle a React que dos cosas en la misma posición no son la
+      misma cosa. Con eso adentro, las reglas de keys dejan de ser una lista para memorizar.</p>
+    <p>Para el O(n³) y las dos heurísticas, la fuente sigue siendo
+      <a href="https://legacy.reactjs.org/docs/reconciliation.html">la doc legacy de
+      Reconciliation</a>, que react.dev no reemplazó. Y para Fiber,
+      <a href="https://github.com/acdlite/react-fiber-architecture">react-fiber-architecture</a>
+      de Andrew Clark, que lo escribió.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Pedime que te tire cinco listas.</strong> Para cada una decime qué usarías de
+      <code>key</code> y por qué, y si tu respuesta cambia cuando te digo que se puede reordenar.
+      Es más útil que repasar la regla, porque en la entrevista lo que te van a dar es un caso, no
+      la pregunta directa.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0006-context-costo.html">&larr; Lección 06</a>
+    <a class="primary" href="0602-setstate-batching-closures.html">Siguiente: setState y batching &rarr;</a>
+    <a href="../reference/react.html">Referencia: React</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/react-lab.js"></script>

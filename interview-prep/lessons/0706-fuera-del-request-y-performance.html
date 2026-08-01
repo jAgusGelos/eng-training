@@ -1,0 +1,496 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 07.6 · Fuera del request, y dónde se va el tiempo</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/nestjs-lifecycle.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 07.6 · NestJS</p>
+    <h1>Fuera del request, y dónde se va el tiempo</h1>
+    <p class="standfirst">Colas, transportes, GraphQL y WebSockets tienen algo en común: todo lo
+      que sacás del ciclo request y respuesta falla donde nadie mira. Y cuando la app se pone
+      lenta, casi nunca es Nest. Los tres números importantes los medí acá.</p>
+    <div class="meta-row">
+      <span>21 minutos</span>
+      <span>Corpus: <code>nestjs-15</code> a <code>nestjs-19</code></span>
+      <span>Medido en Nest 11.1.28 sobre Node v25.1.0</span>
+    </div>
+  </header>
+
+  <h2 id="el-hueco">Dos fallas que solo aparecen en producción</h2>
+
+  <p>La primera. Tu chat con Socket.io anda perfecto. Escalás a dos instancias y la mitad de los
+    usuarios deja de verse entre sí. No hay error, no hay log, no hay excepción. Solo silencio.</p>
+
+  <p>La segunda. El job nocturno de facturación corre tres veces. Lo medí, con tres instancias
+    del mismo servicio y un <code>@Cron</code> por segundo durante tres segundos:</p>
+
+  <pre class="full"><code>@nestjs/schedule 6.1.3 | 3 instancias, un @Cron("* * * * * *"), ventana de ~3 s
+disparos por instancia: {"replica-1":3,"replica-2":3,"replica-3":3}
+total de ejecuciones   : <span class="hl">9</span></code></pre>
+
+  <p>Nueve donde debía haber tres. El scheduler vive dentro del proceso, así que cada réplica
+    tiene el suyo. Para un reporte es ruido. Para un job de cobros es un incidente.</p>
+
+  <p>Las dos comparten estructura: <strong>funcionan perfecto con una instancia</strong>, y
+    ninguna avisa cuando se rompe. Ese es el hilo de toda esta lección.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer: nombrá tres cosas de una app Nest que se rompen al pasar de
+      una instancia a dos, y decí cuál de las tres tira un error visible.</p>
+    <button class="reveal-btn">Ya las dije</button>
+    <div class="hidden-body">
+      <p>Candidatas: los WebSockets sin adapter, el cron replicado, el cache en memoria, las
+        sticky sessions, un lock hecho con una variable del proceso, un rate limiter en memoria.
+        Y la respuesta a la segunda parte es <strong>ninguna</strong>: todas fallan en silencio.
+        Eso es lo que las hace peligrosas.</p>
+    </div>
+  </div>
+
+  <h2 id="transportes">Transportes: Nest abstrae el código, no las garantías</h2>
+
+  <p>El paquete de microservicios de Nest es elegante de verdad: los mismos decoradores, los
+    mismos guards, pipes e interceptors, sobre TCP, Redis, RabbitMQ, Kafka o gRPC.
+    <code>@MessagePattern</code> para request y respuesta, <code>@EventPattern</code> para
+    fire and forget, y el resto del código igual.</p>
+
+  <p>Y ahí está la trampa. Como cambiar de transporte es fácil, se lo trata como un detalle de
+    implementación, y no lo es, porque las garantías son de otro planeta.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Transporte</th><th>Si el consumidor está caído</th><th>Para qué sirve</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>TCP</strong></td><td>El mensaje se pierde</td>
+          <td>Desarrollo y llamadas internas acopladas. Nada que no se pueda perder</td>
+        </tr>
+        <tr>
+          <td><strong>Redis pub/sub</strong></td><td>El mensaje se pierde, sin recuperación</td>
+          <td>Lo genuinamente descartable. Si querés durabilidad con Redis, querés Streams,
+            que es otro transporte</td>
+        </tr>
+        <tr>
+          <td><strong>RabbitMQ</strong></td><td>Queda en la cola durable</td>
+          <td>Distribución de tareas: acks, redelivery, dead letter, ruteo</td>
+        </tr>
+        <tr>
+          <td><strong>Kafka</strong></td><td>Queda en el log retenido</td>
+          <td>Streaming de eventos, replay desde cualquier offset, varios grupos de consumidores</td>
+        </tr>
+        <tr>
+          <td><strong>gRPC</strong></td><td>Falla la llamada, como cualquier RPC</td>
+          <td>Request y respuesta entre servicios, con contrato tipado</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Sea cual sea, todos entregan <strong>al menos una vez</strong> ante una falla. Así que la
+    restricción de diseño no cambia con el transporte: <strong>los consumidores tienen que ser
+    idempotentes</strong>. Y en Rabbit va <code>noAck: false</code>, porque con ack automático el
+    broker da el mensaje por entregado apenas lo manda, y si tu consumidor se cae procesándolo,
+    el mensaje se perdió y nadie se entera.</p>
+
+  <div class="callout note">
+    <span class="label">La objeción que levantaría antes de que me la hagan</span>
+    <p>Los microservicios resuelven escalado <em>organizacional</em>: equipos que despliegan
+      independientemente. A cambio traen fallas de red, consistencia eventual, transacciones
+      distribuidas y debugging mucho más difícil.</p>
+    <p>Para la mayoría de los equipos, un monolito modular con fronteras limpias, que es
+      precisamente lo que Nest hace bien, da la organización del código sin el impuesto de
+      sistemas distribuidos. Y mover una frontera es un refactor mientras sea una llamada de
+      función. Cuando ya es una llamada de red, es un proyecto.</p>
+  </div>
+
+  <div class="dtree full" data-ndtree="nest-transporte"></div>
+
+  <h2 id="jobs">Colas: sacar trabajo del request y no perderlo de vista</h2>
+
+  <p>La regla es simple: <strong>el request hace lo mínimo para contestarle al usuario</strong>.
+    Mandar un mail, generar un PDF, llamar a un tercero lento, procesar un upload. Nada de eso
+    necesita pasar antes de la respuesta, y todo eso puede fallar transitoriamente y merece un
+    reintento.</p>
+
+  <p>BullMQ sobre Redis es el estándar en el ecosistema Nest. Las cuatro opciones que nunca dejo
+    en el default:</p>
+
+  <pre class="full"><code>await this.queue.add('send-receipt', { orderId }, {
+  jobId: `receipt:${orderId}`,      <span class="c">// dedupe: el mismo job no se encola dos veces</span>
+  attempts: 5,
+  backoff: { type: 'exponential', delay: 1000 },
+  removeOnComplete: { age: 3600, count: 1000 },   <span class="c">// o Redis se llena</span>
+  removeOnFail: { age: 86400 },
+});</code></pre>
+
+  <p>El <code>jobId</code> derivado de la operación de negocio hace trabajo real: un botón
+    apretado dos veces o un request HTTP reintentado no puede producir dos mails de recibo. Y
+    <code>removeOnComplete</code> evita el incidente en cámara lenta de un Redis que se llena con
+    meses de jobs exitosos, momento en el cual todo lo que usa ese Redis se detiene.</p>
+
+  <p>Los jobs tienen que ser <strong>idempotentes</strong>, porque el reintento reejecuta trabajo
+    que puede haber quedado a medias. Un job que cobra una tarjeta y después falla mandando el
+    recibo no puede volver a cobrar.</p>
+
+  <h3>El cron replicado, y su arreglo</h3>
+
+  <p>Los nueve disparos del principio se arreglan de dos maneras. Un lock distribuido, o mejor,
+    los <strong>repeatable jobs</strong> de BullMQ, donde el schedule vive en Redis en vez de en
+    cada proceso, así que exactamente un worker toma cada ocurrencia:</p>
+
+  <pre class="full"><code>await this.queue.add('nightly', {}, { repeat: { pattern: '0 3 * * *' } });</code></pre>
+
+  <p>Y en producción los workers van como deployment separado de la API. Compartir proceso
+    significa que un job pesado bloquea el event loop y degrada la latencia de todos los
+    requests, y además no podés escalarlos por separado: los workers por profundidad de cola, la
+    API por tráfico.</p>
+
+  <div class="callout trap">
+    <span class="label">Lo que una cola te da y lo que te saca</span>
+    <p>Mover trabajo fuera del request mueve la falla fuera de la vista. Nadie ve un error, no se
+      mueve ninguna métrica de la API, y la feature simplemente no está pasando.</p>
+    <p>O sea que una cola llega con requisitos propios: alerta sobre profundidad, sobre tasa de
+      fallo y sobre antigüedad del job, más una dead letter que alguien revise de verdad. Sin
+      eso no eliminaste la falla, la escondiste.</p>
+  </div>
+
+  <h2 id="graphql">GraphQL: mueve complejidad del cliente al servidor</h2>
+
+  <p>Ese encuadre resuelve casi toda la discusión. Lo que gana el cliente es real: un request que
+    devuelve solo los campos que necesita, cruzando varios recursos, en vez de cuatro
+    viajes que además traen de más. Para un cliente móvil en una red lenta, es una mejora
+    medible.</p>
+
+  <p>Mirá lo que se lleva el servidor:</p>
+
+  <ul class="tight">
+    <li><strong>N+1 por default.</strong> Cada field resolver resuelve independiente, así que cien
+      pedidos con su cliente son ciento una queries. DataLoader no es una optimización posterior,
+      es la línea de base.</li>
+    <li><strong>Profundidad sin límite.</strong> Un cliente puede armar una query recursiva
+      exponencialmente cara. Hacen falta depth limiting, presupuesto de complejidad y, en
+      producción, persisted queries para aceptar solo documentos conocidos.</li>
+    <li><strong>Autorización por campo</strong>, no por endpoint.</li>
+    <li><strong>Se pierde el cache HTTP.</strong> Todo es un POST a una URL, así que no hay CDN ni
+      requests condicionales.</li>
+  </ul>
+
+  <p>La regla de decisión es la diversidad de clientes. Cinco clientes distintos, web, iOS,
+    Android y partners, cada uno necesitando una forma distinta de un grafo rico: la complejidad
+    se centraliza donde está la experiencia y es un buen negocio. Un solo cliente web: te
+    quedaste con todo eso a cambio de una flexibilidad que nadie ejerce.</p>
+
+  <p>En Nest, code first con decoradores sobre clases de TypeScript, que genera el SDL y evita el
+    problema de dos artefactos que se desincronizan.</p>
+
+  <h2 id="tiempo-real">Tiempo real: la falla silenciosa del principio</h2>
+
+  <p>Un gateway es una clase con <code>@WebSocketGateway()</code>, y te da la misma inyección de
+    dependencias, guards, pipes e interceptors que un controller. Eso es una ventaja concreta
+    sobre cablear Socket.io a mano.</p>
+
+  <p>El problema es que las conexiones las tiene <strong>un proceso específico</strong>. Cuando
+    hacés un emit a una sala, ese emit llega solo a los sockets conectados a ese proceso. El
+    adapter de Redis publica las emisiones a Redis para que cada instancia le hable a sus propios
+    clientes. Es un cambio de configuración chico, esencial, y que no produce ningún error cuando
+    falta.</p>
+
+  <p>Y si usás el fallback de long polling de Socket.io, el handshake abarca varios requests que
+    tienen que caer en la misma instancia: sticky sessions en el balanceador, o fallos de conexión
+    intermitentes que solo aparecen detrás del balanceador.</p>
+
+  <div class="dtree full" data-ndtree="nest-tiempo-real"></div>
+
+  <h2 id="performance">Dónde se va el tiempo, medido</h2>
+
+  <p>Cuando una app Nest está lenta, la gente mira el framework. Casi nunca está ahí. El orden
+    real, en mi experiencia y confirmado con las mediciones de abajo, es: acceso a datos, después
+    algo bloqueando el event loop, después tu pipeline global, y recién después el framework.</p>
+
+  <h3>1. Medir antes que tocar</h3>
+
+  <p>Dos métricas y una tercera. El <strong>lag del event loop</strong> te dice si hay algo
+    bloqueando. El <strong>p99 por ruta</strong> te dice dónde mirar. Y el <strong>tiempo en base
+    por request</strong> suele explicar casi todo.</p>
+
+  <pre><code>import { monitorEventLoopDelay } from 'node:perf_hooks';
+const h = monitorEventLoopDelay({ resolution: 20 });
+h.enable();
+setInterval(() =&gt; {
+  metrics.gauge('event_loop.p99_ms', h.percentile(99) / 1e6);
+  h.reset();
+}, 10_000);</code></pre>
+
+  <p>Esta es la instrumentación que agregaría primero a cualquier servicio Node. Cuando el p99
+    sube y la base se ve sana, el lag del loop convierte una investigación de horas en una de
+    cinco minutos.</p>
+
+  <h3>2. Lo que bloquea el loop se lleva puesto todo</h3>
+
+  <div class="nbar full" data-nbar="bloqueo"></div>
+
+  <p>El endpoint barato no cambió una línea de código. Se puso doscientas veces más lento porque
+    <em>otro</em> endpoint estaba haciendo <code>pbkdf2Sync</code>. Ese es el síntoma que manda a
+    la gente a buscar en el lugar equivocado: no se ve como "un endpoint lento", se ve como "el
+    servidor entero se puso lento".</p>
+
+  <p>El trabajo CPU bound se saca del loop: <code>worker_threads</code>, un pool tipo Piscina, o
+    directamente un servicio aparte. JSON grande, criptografía sincrónica, imágenes, PDFs.</p>
+
+  <h3>3. El adapter, con el número real</h3>
+
+  <div class="nbar full" data-nbar="fastify"></div>
+
+  <div class="callout note">
+    <span class="label">Acá no me da lo que dice el manual, y la diferencia importa</span>
+    <p>La doc de Nest dice que Fastify logra <em>"almost two times better benchmarks results"</em>,
+      y de ahí sale el "2x" que se repite en todos lados. Yo medí <strong>1,54x</strong> en el
+      caso más favorable y <strong>1,10x</strong> en el menos.</p>
+    <p>Los dos números son ciertos y hablan de cosas distintas. El 2x compara Fastify contra
+      Express <em>pelados</em>, en un hello world. Lo mío es Nest sobre uno contra Nest sobre el
+      otro, y ahí el overhead del framework y del handler es común a los dos, así que diluye la
+      diferencia. Cuanto más hace tu handler, menos importa el adapter.</p>
+    <p>La conclusión práctica: en un proyecto nuevo arranco con Fastify, porque es gratis. En uno
+      andando, auditaría primero qué middleware específico de Express hay, porque el costo de
+      migrar supera fácil el beneficio cuando el cuello de botella era la base.</p>
+  </div>
+
+  <h3>4. El pipeline global es más caro que el framework</h3>
+
+  <p>La comparación más útil de ese gráfico es la vertical, no la horizontal. Pasar de
+    <code>lista</code> a <code>lista-serializada</code>, o sea agregar un
+    <code>ClassSerializerInterceptor</code> sobre cien filas, cuesta <strong>4 veces</strong>. Es
+    casi tres veces más caro que la diferencia entre los dos adapters.</p>
+
+  <p>Un interceptor global corre en cada request, así que cualquier cosa cara adentro es un
+    impuesto sobre toda la aplicación, y no aparece en ningún handler cuando lo buscás. Yo dejo
+    los globales baratos y aplico lo caro selectivamente a nivel de controller o de ruta.</p>
+
+  <h3>5. Y después cachear</h3>
+
+  <p>En ese orden de prioridad: cachear queries caras, cachear respuestas computadas en Redis con
+    TTLs razonables, y poner headers de cache HTTP en lo genuinamente estático, para que lo sirva
+    un CDN y no llegue nunca a tu aplicación, que es el request más barato que existe.</p>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz
+    data-note="Lo peligroso es la ausencia de error. Con una instancia funciona perfecto, así que se despliega y se descubre por reportes de usuarios confundidos.">
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Tu chat con Socket.io funciona. Escalás a dos instancias sin cambiar nada.
+      ¿Qué pasa?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Las conexiones las tiene un proceso: un emit solo alcanza a los sockets de esa instancia. Se arregla con el adapter de Redis.">
+        Los usuarios de instancias distintas no se ven, sin error</button>
+      <button class="opt"
+        data-explain="La conexión se establece bien: el problema aparece recién al emitir a una sala.">
+        Se cae la conexión y el cliente reintenta en loop</button>
+      <button class="opt"
+        data-explain="Duplicados es el problema opuesto: acá los mensajes faltan, no sobran.">
+        Los mensajes llegan duplicados, uno por cada réplica que hay</button>
+      <button class="opt"
+        data-explain="No hay ningún error en el arranque: por eso la falla llega a producción.">
+        El gateway tira un error de adapter en el arranque</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Un <code>@Cron</code> de <code>@nestjs/schedule</code> en un servicio con tres
+      réplicas. ¿Cuántas veces corre cada ocurrencia?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Medido: tres instancias con el mismo cron dieron nueve ejecuciones en la ventana de tres segundos.">
+        Corre tres veces, una por cada réplica del deploy</button>
+      <button class="opt"
+        data-explain="El scheduler vive dentro del proceso: no hay ninguna coordinación entre instancias.">
+        Corre una vez: Nest coordina las réplicas por dentro</button>
+      <button class="opt"
+        data-explain="No hay elección de líder ni nada parecido: las tres corren su propio scheduler.">
+        Corre una vez, en la réplica que arrancó primero</button>
+      <button class="opt"
+        data-explain="Corre igual sin lock, y ese es el problema: corre de más, no de menos.">
+        No corre nunca hasta que configures un lock distribuido</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Tu API JSON en Nest está lenta. ¿Qué mirás primero?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El lag del loop te dice si algo bloquea y el p99 por ruta te dice dónde mirar. Optimizar sin eso son días perdidos.">
+        El lag del event loop y el p99 por ruta</button>
+      <button class="opt"
+        data-explain="Medido: el adapter da entre 1,10x y 1,54x, mucho menos de lo que suele costar el problema real.">
+        El adapter, para pasar de Express a Fastify cuanto antes</button>
+      <button class="opt"
+        data-explain="Subir de versión rara vez mueve la aguja frente a una query sin índice o algo bloqueando.">
+        La versión de Node, para subir a la más nueva</button>
+      <button class="opt"
+        data-explain="Puede ser parte del problema, y sigue siendo una hipótesis: primero medís, después tocás.">
+        El tamaño del pool de conexiones que abre contra Postgres</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>El hilo común</li>
+    <li>Transportes y garantías</li>
+    <li>Colas, y lo que traen con ellas</li>
+    <li>GraphQL, si tenés muchos clientes</li>
+    <li>Tiempo real y el adapter</li>
+    <li>Dónde se va el tiempo</li>
+    <li>El adapter, con números</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>El hilo común.</b> Todo lo que sacás del ciclo de request y respuesta comparte una
+      propiedad incómoda: funciona perfecto con una instancia, y cuando se rompe no avisa. El
+      WebSocket sin adapter no tira error, deja de entregar. El cron replicado no tira error,
+      corre de más. El job que falla no mueve ninguna métrica de la API. Así que la pregunta que
+      haría de entrada en cualquiera de estos temas es cuál es el modo de falla silencioso, y qué
+      métrica lo hace visible.</p>
+
+    <p><b>Transportes y garantías.</b> El paquete de microservicios de Nest abstrae el transporte
+      detrás del mismo modelo de programación: <code>MessagePattern</code> para request y
+      respuesta, <code>EventPattern</code> para fire and forget, y los guards, pipes e
+      interceptors funcionan igual. Eso es una ganancia real de productividad y una trampa,
+      porque hace parecer que el transporte es intercambiable. TCP pierde todo si el consumidor
+      está caído. Redis pub sub tampoco persiste nada. RabbitMQ te da durabilidad, acks y dead
+      letter. Kafka es un log retenido y ordenado que podés releer. Son sistemas distintos con la
+      misma interfaz. Y sea cual sea, todos entregan al menos una vez ante una falla, así que los
+      consumidores tienen que ser idempotentes, y en Rabbit el ack va manual, porque con ack
+      automático un consumidor que se cae procesando pierde el mensaje sin dejar rastro.</p>
+
+    <p><b>Colas, y lo que traen con ellas.</b> El principio es que el request haga lo mínimo para
+      contestarle al usuario: mail, PDF, tercero lento, todo eso va a una cola. BullMQ sobre
+      Redis es el estándar en Nest, y hay cuatro opciones que nunca dejo en default: un
+      <code>jobId</code> derivado de la operación de negocio, para que un doble clic no genere
+      dos recibos; <code>attempts</code> con backoff exponencial; y <code>removeOnComplete</code>,
+      porque un Redis que se llena de jobs exitosos es un incidente en cámara lenta. Los jobs
+      tienen que ser idempotentes porque el reintento reejecuta trabajo a medias. Y hay una cosa
+      que medí: el <code>@Cron</code> del paquete de schedule corre en cada instancia, tres
+      réplicas dieron nueve ejecuciones donde debían ser tres. Se arregla con un lock distribuido
+      o con los repeatable jobs de BullMQ, que agendan a través de Redis. Lo último es que mover
+      trabajo fuera del request mueve la falla fuera de la vista, así que una cola viene con
+      alertas de profundidad, tasa de fallo y antigüedad, más una dead letter que alguien mire.</p>
+
+    <p><b>GraphQL, si tenés muchos clientes.</b> La forma más honesta de resumirlo es que mueve
+      complejidad del cliente al servidor. El cliente gana un request que devuelve los campos que
+      necesita cruzando varios recursos, que en móvil es una mejora medible. El servidor se lleva
+      el N más uno por default, con DataLoader como línea de base y no como optimización
+      posterior; queries de profundidad arbitraria que exigen depth limiting y presupuesto de
+      complejidad; autorización por campo en vez de por endpoint; y la pérdida del cache HTTP,
+      porque todo es un POST a una sola URL. Con cinco clientes distintos y un equipo de backend,
+      ese intercambio es excelente. Con un solo cliente web, te quedaste con todo eso a cambio de
+      flexibilidad que nadie usa.</p>
+
+    <p><b>Tiempo real y el adapter.</b> Un gateway te da la misma inyección de dependencias y el
+      mismo pipeline que un controller, que es una ventaja concreta sobre cablear Socket.io a
+      mano. El problema aparece al escalar: las conexiones las tiene un proceso, así que un emit
+      solo llega a los clientes de esa instancia y dos usuarios en la misma sala pero en
+      instancias distintas no se ven. Se arregla con el adapter de Redis, que publica las
+      emisiones para que cada instancia le hable a los suyos. Y con el fallback de long polling
+      hacen falta sticky sessions, porque el handshake abarca varios requests. Antes de todo eso
+      preguntaría si los datos van en las dos direcciones: si solo bajan, Server-Sent Events es
+      dramáticamente más simple, es HTTP común y trae reconexión automática.</p>
+
+    <p><b>Dónde se va el tiempo.</b> Casi nunca es Nest. El orden es acceso a datos primero y por
+      lejos, con N más uno de relaciones lazy, índices faltantes y endpoints que traen la tabla
+      entera para devolver veinte filas. Segundo, algo CPU bound bloqueando el event loop, que en
+      Node frena todos los requests concurrentes y no solo el lento. Lo medí: un endpoint que
+      devuelve un objeto fijo pasó de cero coma siete milisegundos a ciento cuarenta y seis
+      mientras otro endpoint hacía criptografía sincrónica, y en la misma ventana completó quince
+      requests en vez de trescientos sesenta y cinco. Por eso el síntoma es "se puso lento todo"
+      y la gente busca donde no es. Tercero, el pipeline global. Y recién ahí el framework. Así
+      que la respuesta arranca por medir: lag del event loop, p99 por ruta y tiempo en base.</p>
+
+    <p><b>El adapter, con números.</b> Acá tengo una corrección al dato que se repite. La doc de
+      Nest dice que Fastify es casi el doble, y de ahí sale el 2x que todo el mundo cita. Yo medí
+      Nest sobre Express contra Nest sobre Fastify con autocannon y me dio uno coma cincuenta y
+      cuatro en un JSON mínimo, uno coma treinta y cinco en una lista de cien filas y uno coma
+      diez cuando además hay serialización. El 2x compara los frameworks pelados; a través de
+      Nest, el overhead común diluye la diferencia. Y la comparación más útil es otra: agregar un
+      <code>ClassSerializerInterceptor</code> global sobre cien filas cuesta cuatro veces, o sea
+      casi tres veces más que la diferencia entre adapters. Sacar trabajo caro del pipeline global
+      rinde más que cambiar de plataforma.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"Nest abstrae el transporte, así que da igual cuál uses"</td>
+          <td>Abstrae el <strong>código</strong>, no las garantías. Redis pub/sub y Kafka son
+            sistemas distintos con la misma interfaz.</td>
+        </tr>
+        <tr>
+          <td>"Con la cola el trabajo se hace seguro"</td>
+          <td>Se hace <strong>donde nadie mira</strong>. Una cola trae requisitos: alertas de
+            profundidad, de tasa de fallo y de antigüedad, más dead letter.</td>
+        </tr>
+        <tr>
+          <td>"El cron de Nest corre una vez por día"</td>
+          <td>Una vez por día <strong>por instancia</strong>. Con tres réplicas medí nueve
+            ejecuciones donde debía haber tres.</td>
+        </tr>
+        <tr>
+          <td>"Fastify es el doble de rápido"</td>
+          <td>Ese número es de los frameworks pelados. A través de Nest medí entre
+            <strong>1,10x y 1,54x</strong> según cuánto haga el handler.</td>
+        </tr>
+        <tr>
+          <td>"GraphQL es mejor que REST"</td>
+          <td>Mueve complejidad del cliente al servidor. Buen negocio con muchos clientes
+            distintos, mal negocio con uno.</td>
+        </tr>
+        <tr>
+          <td>Ir a buscar la lentitud al framework</td>
+          <td>Primero <strong>medir</strong>: lag del event loop, p99 por ruta, tiempo en base.
+            En ese orden, y el framework va último.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://docs.nestjs.com/microservices/basics">NestJS · Microservices overview</a>,
+      para ver hasta dónde llega la abstracción del transporte y dónde empieza tu
+      responsabilidad. Leela con la pregunta "¿y esto qué garantiza?" en la cabeza, porque la
+      página muestra la ergonomía y no las semánticas.</p>
+    <p>Y para la parte de performance,
+      <a href="https://nodejs.org/api/perf_hooks.html#perf_hooksmonitoreventloopdelayoptions">Node
+      · <code>monitorEventLoopDelay</code></a>. Son quince líneas de API y es la métrica que más
+      rápido descarta hipótesis cuando algo está lento y la base se ve bien.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Última del tema.</strong> Si querés cerrar, pedime que te tome las seis preguntas
+      de NestJS seguidas en inglés, como una entrevista de veinte minutos, y te evalúo con la
+      rúbrica del curso. También podemos repasar la <a href="../reference/nestjs.html">hoja de
+      referencia</a> antes, que tiene todo esto en dos páginas imprimibles.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0705-persistencia-testing-estructura.html">&larr; Lección 07.5</a>
+    <a class="primary" href="../reference/nestjs.html">Referencia: NestJS &rarr;</a>
+    <a href="0701-modulos-y-contenedor-di.html">Volver a la 07.1</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/nestjs-dtree.js"></script>
+<script src="../assets/nestjs-lifecycle.js"></script>

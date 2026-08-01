@@ -1,0 +1,443 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0405 · Sharding, replicación y wide-column</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0405 · NoSQL</p>
+    <h1>Sharding, replicación y wide-column</h1>
+    <p class="standfirst">La shard key es la decisión más difícil de revertir de un sistema
+      distribuido, y tiene que cumplir tres requisitos que tiran en direcciones opuestas. Después,
+      qué escala la replicación y qué no. Y el modelo de Cassandra, que es lo mismo llevado al
+      extremo.</p>
+    <div class="meta-row">
+      <span>18 minutos</span>
+      <span>Corpus: <code>nosql-06</code>, <code>nosql-07</code>, <code>nosql-15</code></span>
+      <span>Distribuciones medidas sobre 300.000 documentos</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">El sistema distribuido con una sola máquina ocupada</h2>
+
+  <p>El fracaso clásico del sharding tiene una forma muy reconocible. Alguien elige un timestamp
+    como shard key: cardinalidad altísima, valores siempre distintos, parece impecable. Y como
+    todos los valores nuevos son mayores que todos los anteriores, cada escritura nueva cae en el
+    mismo shard.</p>
+
+  <p>Terminaste con un cluster de diez máquinas donde una hace el cien por ciento de las
+    escrituras y nueve miran. Pagaste toda la complejidad operativa del sistema distribuido y no
+    te llevaste nada de su beneficio.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer: nombrá los requisitos que tiene que cumplir una shard key.
+      Decilos en voz alta. Si te salen dos, buscá el tercero antes de abrir, porque el tercero es
+      el que se olvida y el que más duele.</p>
+    <button class="reveal-btn">Ya los dije</button>
+    <div class="hidden-body">
+      <p>Los dos que suelen salir son cardinalidad alta y distribución pareja. El tercero es
+        <strong>alineación con tus consultas</strong>: si una query no incluye la shard key, tiene
+        que preguntarle a todos los shards y esperar al más lento, que sale peor que no haber
+        shardeado.</p>
+    </div>
+  </div>
+
+  <h2 id="tres">Los tres requisitos, y por qué pelean entre sí</h2>
+
+  <dl>
+    <dt>Cardinalidad alta</dt>
+    <dd>Necesitás suficientes valores distintos para partir en muchos chunks. Un booleano da dos.
+      Un código de país da un par de cientos, la mayoría minúsculos y unos pocos enormes. Ninguno
+      de los dos se reparte de forma útil entre cincuenta nodos.</dd>
+
+    <dt>Distribución pareja</dt>
+    <dd>Ningún valor puede dominar. Si un tenant es el cuarenta por ciento del tráfico y
+      <code>tenantId</code> es la shard key, ese shard se satura mientras el resto duerme. Es el
+      fracaso multi-tenant típico, y aparece al día siguiente de firmar a tu cliente más grande,
+      que es el peor momento posible.</dd>
+
+    <dt>Alineación con las consultas</dt>
+    <dd>Tus queries tienen que incluir la shard key. Una query que la omite se convierte en un
+      scatter-gather: todos los shards la ejecutan y el coordinador junta, esperando al más
+      lento. Eso es más lento que una base sin shardear, porque agregaste coordinación arriba del
+      mismo trabajo.</dd>
+  </dl>
+
+  <div class="callout key">
+    <span class="label">Las candidatas, medidas sobre 300.000 documentos</span>
+    <p>Agrupé la misma colección por cada shard key candidata para ver cómo quedaría el reparto:</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Candidata</th><th>Valores distintos</th><th>El bucket más grande</th></tr></thead>
+        <tbody>
+          <tr><td><code>status</code></td><td>4</td><td>75.000 docs = 25,0%</td></tr>
+          <tr><td><code>tenantId</code></td><td>200</td><td>120.000 docs = <strong>40,0%</strong></td></tr>
+          <tr><td><code>createdAt</code> truncado al día</td><td>4</td><td>86.400 docs = 28,8%</td></tr>
+          <tr><td><code>tenantId</code> + día</td><td>800</td><td>34.560 docs = 11,5%</td></tr>
+          <tr><td><code>customerId</code></td><td>50.000</td><td>6 docs = 0,0%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Mirá <code>tenantId</code>: doscientos valores distintos suena a cardinalidad razonable, y
+      uno solo se lleva el cuarenta por ciento. La cardinalidad no te salva del skew. Y mirá cómo
+      la clave compuesta baja el bucket máximo de 40% a 11,5% sin perder la localidad por tenant.</p>
+  </div>
+
+  <p>Sobre lo monotónico, lo verifiqué de la forma más directa: de los 10.000 documentos más
+    nuevos de la colección, <strong>los 10.000 caen en un único bucket de día</strong>. Con
+    <code>createdAt</code> como shard key, todas esas escrituras van al mismo shard.</p>
+
+  <pre><code><span class="c">// MAL: monotónica, todas las escrituras al shard más nuevo</span>
+sh.shardCollection('app.events', {createdAt: 1});
+
+<span class="c">// MAL: cardinalidad de 2, solo dos chunks posibles</span>
+sh.shardCollection('app.users', {isActive: 1});
+
+<span class="c">// BIEN: cardinalidad alta y las queries filtran por tenantId</span>
+sh.shardCollection('app.events', {tenantId: 1, createdAt: 1});
+
+<span class="c">// la lección entera en dos queries sobre la misma colección</span>
+db.events.find({createdAt: {$gt: x}});                    <span class="c">// scatter-gather: todos los shards</span>
+db.events.find({tenantId: 't1', createdAt: {$gt: x}});    <span class="c">// un solo shard</span></code></pre>
+
+  <p>Esas dos últimas líneas son la propiedad a internalizar: la primera se pone más lenta con
+    cada shard que agregás, y la segunda se mantiene constante. Shardear no hace todo más rápido.
+    Hace más rápidas las queries alineadas con la clave, y peores todas las demás.</p>
+
+  <div class="callout trap">
+    <span class="label">El consejo que daría de verdad</span>
+    <p>Shardeá último. Escalar vertical llega muchísimo más lejos de lo que la gente asume: una
+      máquina con cientos de gigas de RAM aguanta cargas que se asumen de cluster. Las réplicas
+      de lectura y el cache resuelven casi todo el escalado de lecturas. Shardear te cuesta los
+      joins entre shards, las transacciones entre shards, el rebalanceo, y una historia operativa
+      bastante peor.</p>
+    <p>Y hashear la clave arregla la distribución rompiendo las range queries, así que no es un
+      arreglo gratis: es otro intercambio.</p>
+  </div>
+
+  <h2 id="replicacion">Replicación: qué escala y qué no</h2>
+
+  <p>Un replica set es un primario que toma todas las escrituras y varios secundarios que copian
+    de él tailando el oplog. Dos settings controlan cómo interactuás con eso, y contestan
+    preguntas distintas:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th></th><th>Write concern</th><th>Read preference</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Qué pregunta contesta</strong></td>
+          <td>¿Cuántas copias antes de decirte que sí?</td>
+          <td>¿De qué copia leo?</td>
+        </tr>
+        <tr>
+          <td><strong>Qué controla</strong></td>
+          <td>Durabilidad</td>
+          <td>Frescura y reparto de carga</td>
+        </tr>
+        <tr>
+          <td><strong>Valores</strong></td>
+          <td><code>w: 1</code>, <code>w: 'majority'</code>, <code>j: true/false</code></td>
+          <td><code>primary</code>, <code>primaryPreferred</code>, <code>secondary</code>,
+              <code>secondaryPreferred</code>, <code>nearest</code></td>
+        </tr>
+        <tr>
+          <td><strong>Qué pasa si elegís mal</strong></td>
+          <td>Con <code>w: 1</code>, un failover puede borrar una escritura que ya confirmaste</td>
+          <td>Con <code>secondary</code>, el usuario no ve lo que acaba de escribir</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Si el primario deja de responder, los miembros restantes hacen una elección con un protocolo
+    tipo Raft y promueven un secundario. Por eso querés una cantidad <strong>impar</strong> de
+    miembros votantes: con una cantidad par el set puede partirse en dos mitades iguales, ninguna
+    tiene mayoría, no se elige a nadie y el set queda indisponible.</p>
+
+  <pre><code><span class="c">// durable: sobrevive a un failover</span>
+await payments.insertOne(doc, {writeConcern: {w: 'majority', j: true, wtimeout: 5000}});
+
+<span class="c">// analytics: sacar carga del primario, staleness aceptable</span>
+await events.find(q).readPref('secondaryPreferred', [], {maxStalenessSeconds: 90});
+
+<span class="c">// la métrica que convierte el lag en un incidente</span>
+rs.printSecondaryReplicationInfo();</code></pre>
+
+  <div class="callout note">
+    <span class="label">Dos cosas que sorprenden</span>
+    <p><strong>Una.</strong> <code>wtimeout</code> no revierte nada. Si el write concern vence, la
+      escritura <em>no</em> se deshace: puede replicarse un instante después y quedar aplicada.
+      Un timeout no es un fallo que puedas reintentar como si nada hubiera pasado, porque podrías
+      aplicarlo dos veces. De ahí sale que tus escrituras tienen que ser idempotentes, y este es
+      un motivo concreto y no una recomendación abstracta.</p>
+    <p><strong>Dos.</strong> El write concern por defecto en un deployment moderno ya es
+      <code>majority</code>. Lo consulté en este replica set con
+      <code>db.adminCommand({getDefaultRWConcern: 1})</code> y devolvió
+      <code>{"w":"majority","wtimeout":0}</code>. Cambió en la 5.0, así que el ejemplo clásico de
+      "por defecto usás <code>w: 1</code> y perdés datos" hoy está al revés: el default es el
+      seguro, y lo que hacés explícitamente es <em>bajarlo</em> para telemetría y contadores.</p>
+  </div>
+
+  <p><strong>El límite que hay que decir en voz alta:</strong> las réplicas escalan lecturas y
+    nada más. Cada escritura sigue pasando por un solo primario, así que la replicación no hace
+    nada por el throughput de escritura. Cuando agotaste la capacidad de escritura de un primario
+    tus opciones son una máquina más grande o shardear, y agregar réplicas no ayuda aunque la
+    gente lo intenta igual.</p>
+
+  <h2 id="cassandra">Wide-column: lo mismo llevado al extremo</h2>
+
+  <p>El modelado relacional te enseña a normalizar: encontrar las entidades, eliminar la
+    duplicación, y confiar en que después vas a poder joinear hasta cualquier pregunta. Cassandra
+    invierte cada parte de eso.</p>
+
+  <p>No hay joins, así que no podés ensamblar en tiempo de lectura. No hay consultas ad hoc,
+    porque solo podés filtrar por las claves que diseñaste. Entonces el proceso es: escribís
+    todas las consultas que tu aplicación va a hacer, y creás una tabla por consulta, con la
+    clave armada para servirla.</p>
+
+  <pre><code><span class="c">-- Q1: mensajes de una sala, más nuevos primero</span>
+CREATE TABLE messages_by_room (
+  room_id uuid, bucket text, created_at timeuuid, sender text, body text,
+  PRIMARY KEY ((room_id, bucket), created_at)
+) WITH CLUSTERING ORDER BY (created_at DESC);
+
+<span class="c">-- Q2: mensajes de un usuario. Una SEGUNDA tabla, escrita al mismo tiempo</span>
+CREATE TABLE messages_by_sender (
+  sender text, created_at timeuuid, room_id uuid, body text,
+  PRIMARY KEY ((sender), created_at)
+) WITH CLUSTERING ORDER BY (created_at DESC);</code></pre>
+
+  <p>Dos tablas con los mismos mensajes, escritas juntas en cada envío. Eso es normal acá y no es
+    un error: el motor log-structured hace las escrituras secuenciales y baratísimas, así que
+    estás comprando performance de lectura con almacenamiento y amplificación de escritura, a
+    propósito.</p>
+
+  <p>Fijate el <code>bucket</code> dentro de la partition key de la primera tabla. Las particiones
+    tienen que quedar acotadas, con una guía alrededor de los cien megabytes, así que una sala
+    concurrida necesita un bucket temporal (el mes, por ejemplo) dentro de la clave de partición.
+    Olvidarse de bucketear es cómo se crea una partición que crece para siempre y que eventualmente
+    no se puede leer.</p>
+
+  <div class="callout key">
+    <span class="label">Las tres señales de que el modelo está mal</span>
+    <ul>
+      <li><code>ALLOW FILTERING</code> en una query. Es Cassandra diciéndote que la consulta no
+        coincide con tu modelo. Va a escanear y no va a escalar. Yo lo trataría como un error en
+        code review, no como una sugerencia.</li>
+      <li>Una partición que crece sin bucket temporal. Se lee cada vez más lento hasta que no se
+        lee.</li>
+      <li>Carga de tipo cola con muchos deletes. Un delete escribe un <strong>tombstone</strong>,
+        no borra: leer una partición llena de tombstones se degrada y termina fallando. Por eso
+        las colas son un anti-patrón conocido en Cassandra.</li>
+    </ul>
+  </div>
+
+  <p>La consistencia es ajustable por query con los consistency levels. Si lecturas más
+    escrituras superan el factor de replicación (<code>R + W &gt; N</code>), tenés consistencia
+    fuerte porque los quórums se solapan obligatoriamente. Por debajo de eso vas más rápido con
+    posibilidad de leer viejo. Es el dial de CAP de la <a href="0402-cap-pacelc-consistencia.html">lección
+    0402</a> expuesto directamente en cada sentencia.</p>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">¿Cuál es el requisito de una shard key que más se olvida?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Si la query no incluye la shard key, se convierte en scatter-gather y espera al shard más lento: peor que no shardear.">
+        Que tus consultas la incluyan siempre</button>
+      <button class="opt"
+        data-explain="La cardinalidad alta es el requisito que todo el mundo nombra primero.">
+        Que tenga muchos valores distintos posibles</button>
+      <button class="opt"
+        data-explain="Que sea corta no es un requisito: el tamaño de la clave no decide nada acá.">
+        Que ocupe pocos bytes por documento</button>
+      <button class="opt"
+        data-explain="El tipo de dato no importa mientras sea comparable y tenga buena distribución.">
+        Que sea numérica o de texto</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="La cardinalidad alta y la distribución pareja son cosas distintas: 200 tenants es cardinalidad razonable, y uno solo puede llevarse el 40%.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Tu primario está saturado de escrituras. Agregás dos réplicas de lectura.
+      ¿Qué pasa?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Las réplicas escalan lecturas solamente. Toda escritura sigue pasando por un único primario.">
+        Nada, las escrituras siguen yendo ahí</button>
+      <button class="opt"
+        data-explain="La carga de escritura no se reparte: los secundarios solo aplican el oplog del primario.">
+        Se reparte la carga entre ellas</button>
+      <button class="opt"
+        data-explain="Las réplicas no reducen la latencia de escritura; con majority incluso la suben.">
+        Bajan la latencia de cada escritura</button>
+      <button class="opt"
+        data-explain="El write concern es una decisión tuya, no cambia por agregar miembros al set.">
+        Cambia el write concern por defecto</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">En Cassandra necesitás <code>ALLOW FILTERING</code> para que ande una query.
+      ¿Qué significa?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Es Cassandra avisándote que la query no coincide con el modelo: va a escanear y no va a escalar.">
+        Que tu modelo no sirve esa consulta</button>
+      <button class="opt"
+        data-explain="No es una optimización: es lo contrario, habilita el escaneo que querías evitar.">
+        Que la consulta se va a optimizar</button>
+      <button class="opt"
+        data-explain="El índice secundario es otra cosa, y en Cassandra tiene sus propios problemas.">
+        Que te falta crear un índice secundario</button>
+      <button class="opt"
+        data-explain="El consistency level no tiene relación con qué filtros son posibles.">
+        Que el consistency level te quedó bajo</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Qué decide la shard key</li>
+    <li>Los tres requisitos</li>
+    <li>El anti-patrón monotónico</li>
+    <li>Write concern contra read preference</li>
+    <li>El límite de las réplicas</li>
+    <li>Cassandra, query-first</li>
+    <li>Cuándo shardearía</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Qué decide la shard key.</b> Shardear parte los datos horizontalmente entre nodos
+      independientes, cada uno dueño de un rango o de un bucket de hash del espacio de claves. Lo
+      que decide qué máquina es dueña de cada fila es la shard key, y esa sola elección determina
+      casi todo el comportamiento del sistema. En la práctica es una puerta de una sola dirección:
+      resharedear un sistema grande en producción es un proyecto, no un cambio de configuración.</p>
+
+    <p><b>Los tres requisitos.</b> Tiene que cumplir tres cosas que tiran en direcciones
+      opuestas. Cardinalidad alta, para que haya suficientes valores distintos que repartir. Un
+      booleano da dos chunks; un código de país da un par de cientos, casi todos minúsculos.
+      Distribución pareja, para que ningún valor domine. Y la que más se olvida: alineación con
+      las consultas, porque una query que no incluye la shard key se convierte en scatter-gather,
+      todos los shards la corren y el coordinador espera al más lento. Eso es peor que una base
+      sin shardear, porque agregaste coordinación arriba del mismo trabajo.</p>
+
+    <p><b>El anti-patrón monotónico.</b> El clásico es una clave que crece siempre: un timestamp,
+      un autoincremental, un ObjectId de Mongo. Tiene cardinalidad perfecta y toda escritura nueva
+      cae en el rango más alto, así que un shard se lleva el cien por ciento del tráfico de
+      escritura y el resto mira. Lo verifiqué sobre mis datos: de los diez mil documentos más
+      nuevos, los diez mil caían en el mismo bucket de día. Y sobre el skew hay un dato que me
+      gustó: doscientos tenants suena a cardinalidad razonable, y en mi colección uno solo se
+      llevaba el cuarenta por ciento. La resolución habitual es una clave compuesta, algo con
+      buena distribución primero y un componente temporal después, que en mi medición bajó el
+      bucket más grande de cuarenta por ciento a once y medio.</p>
+
+    <p><b>Write concern contra read preference.</b> Un replica set tiene un primario que toma
+      todas las escrituras y secundarios que tailan su oplog. Write concern contesta cuántos
+      miembros tienen que confirmar antes de que el driver te diga que salió bien, y es
+      durabilidad. Read preference contesta de qué copia leés, y es frescura y reparto de carga.
+      Un pago quiere majority y lectura del primario; un contador de vistas no, y pagar esas
+      garantías ahí es latencia tirada. Dos precisiones: la <code>j</code> es un eje distinto,
+      fuerza el flush al journal en disco, y desde la 5.0 el write concern por defecto ya es
+      majority, así que hoy lo explícito es bajarlo, no subirlo.</p>
+
+    <p><b>El límite de las réplicas.</b> Las réplicas escalan lecturas solamente. Toda escritura
+      sigue pasando por un único primario, así que la replicación no hace nada por el throughput
+      de escritura. Cuando agotaste un primario tus opciones son una máquina más grande o
+      shardear. Y una cosa operativa que sorprende: si el write concern vence por
+      <code>wtimeout</code>, la escritura no se revierte, puede aplicarse igual un instante
+      después. Por eso las escrituras tienen que ser idempotentes, y ese es un motivo concreto.</p>
+
+    <p><b>Cassandra, query-first.</b> Es el mismo razonamiento llevado al extremo. No hay joins
+      ni consultas ad hoc, así que enumerás las consultas y hacés una tabla por consulta, con la
+      clave armada para servirla. Si el mismo hecho lo necesitan cuatro consultas, lo escribís en
+      cuatro tablas, y eso es el diseño previsto y no una concesión, porque el motor
+      log-structured hace las escrituras secuenciales y baratas. La clave primaria tiene dos
+      partes: la partition key decide qué nodo es dueño, y las clustering columns definen el
+      orden dentro de esa partición. Las señales de que el modelo está mal son
+      <code>ALLOW FILTERING</code>, que yo trataría como error en code review, particiones sin
+      bucket temporal que crecen para siempre, y cargas de tipo cola, porque cada delete escribe
+      un tombstone y leer una partición llena de tombstones termina fallando.</p>
+
+    <p><b>Cuándo shardearía.</b> Último. Escalar vertical llega mucho más lejos de lo que se
+      asume, y las réplicas más cache resuelven casi todo el escalado de lecturas. Shardear
+      cuesta joins entre shards, transacciones entre shards, rebalanceo y una historia operativa
+      bastante peor. Lo haría cuando tengo medido que tengo que hacerlo, y con las consultas
+      escritas de antemano para elegir la clave, porque esa elección después no se cambia.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"Uso el timestamp como shard key porque es único"</td>
+          <td>"Una clave monotónica manda todas las escrituras nuevas al mismo shard. Va compuesta:
+            algo distribuido y después el tiempo"</td>
+        </tr>
+        <tr>
+          <td>"Agrego réplicas para aguantar más carga"</td>
+          <td>"Las réplicas escalan lecturas. Para escrituras es máquina más grande o sharding"</td>
+        </tr>
+        <tr>
+          <td>"El <code>tenantId</code> tiene buena cardinalidad, sirve"</td>
+          <td>"Cardinalidad y distribución son cosas distintas. Medí y un tenant se llevaba el 40%"</td>
+        </tr>
+        <tr>
+          <td>"Le puse <code>ALLOW FILTERING</code> y anduvo"</td>
+          <td>"<code>ALLOW FILTERING</code> significa que el modelo no sirve esa query. Va otra
+            tabla, no ese flag"</td>
+        </tr>
+        <tr>
+          <td>"En Cassandra duplicamos datos, no es lo ideal"</td>
+          <td>"Duplicar es el diseño previsto: una tabla por consulta, porque las escrituras son
+            secuenciales y baratas"</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://www.mongodb.com/docs/manual/core/sharding-choose-a-shard-key/">MongoDB ·
+      Choose a Shard Key</a>. Elegí esta porque es la que enumera los criterios con el vocabulario
+      que el entrevistador va a usar (cardinalidad, frecuencia, monotonicidad) y porque documenta
+      el intercambio entre hashed y ranged sin venderte ninguno de los dos.</p>
+    <p>Para la parte de replicación, el capítulo 5 de
+      <em>Designing Data-Intensive Applications</em> (Replication) explica por qué el failover es
+      difícil de verdad, y el 6 (Partitioning) es la mejor explicación del hot spot y del
+      rebalanceo que vas a encontrar. Para Cassandra, la
+      <a href="https://cassandra.apache.org/doc/latest/cassandra/developing/data-modeling/intro.html">guía
+      de data modeling</a> de la doc oficial, que arranca explícitamente por "empezá por las
+      consultas".</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Pedime que te tire un dataset y elijas la clave.</strong> Te describo un dominio
+      (mensajería multi-tenant, telemetría de dispositivos, historial de pedidos) con volúmenes y
+      con las tres consultas más frecuentes, y tenés que proponer shard key y defenderla contra
+      los tres requisitos. Después te agrego una consulta nueva que no anticipaste y vemos qué se
+      rompe, que es lo que pasa en la vida real.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0404-indices-y-aggregation-mongo.html">&larr; Lección 0404</a>
+    <a class="primary" href="0406-redis-en-serio.html">Siguiente: Redis en serio &rarr;</a>
+    <a href="../reference/nosql.html">Referencia: NoSQL</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>

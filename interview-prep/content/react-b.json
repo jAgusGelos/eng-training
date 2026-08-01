@@ -1,0 +1,465 @@
+{
+  "topic": "react",
+  "questions": [
+    {
+      "n": 11,
+      "id": "react-11",
+      "tag": "Concurrent rendering",
+      "question": "What is concurrent rendering, and what do useTransition and useDeferredValue do?",
+      "intuition": {
+        "line": "Not multithreading: the ability to pause rendering halfway and let the browser handle a keystroke.",
+        "say": "The word concurrent misleads people into thinking React got multiple threads. It did not; JavaScript is still single threaded. What changed is that React can now stop rendering partway through, hand the thread back to the browser, and resume later, or throw the partial work away entirely if newer data arrived. That unlocks priority. A keystroke updating an input is urgent: the character must appear immediately. Re-rendering a filtered list of ten thousand rows because of that keystroke is not urgent: a hundred milliseconds later is fine. Before concurrency, React had no way to express that difference, so both blocked the frame equally and typing felt sluggish. Now you mark the expensive update as a transition and React renders it at low priority, interrupting it whenever something urgent arrives. And notice this does not make anything faster: the same work happens. It reorders it so the user never feels the wait."
+      },
+      "headline": "React can now interrupt rendering to keep input responsive: you mark updates as non-urgent and React yields.",
+      "points": [
+        {
+          "point": "Concurrency here means interruptible rendering, not multithreading. It is still one thread.",
+          "say": "First, precision: concurrent rendering does not mean multiple threads. It means React can pause a render in progress, let the browser handle input or paint, and then resume or discard that work. Same single thread, better scheduling."
+        },
+        {
+          "point": "Updates now have priority: typing is urgent, rendering a filtered list of 10,000 rows is not.",
+          "say": "The model is priority. A keystroke updating an input is urgent: the user must see the character now. Re-rendering a huge filtered list from that keystroke is not. Before concurrency React had no vocabulary for that distinction, so everything was equally urgent, which means nothing was."
+        },
+        {
+          "point": "useTransition marks a state update as non-urgent and gives you isPending for feedback.",
+          "say": "useTransition lets you wrap a state update as a transition, meaning non-urgent. React renders it at low priority and interrupts it whenever something urgent arrives. It also gives you an isPending flag so you can show a subtle loading indication rather than the interface appearing frozen."
+        },
+        {
+          "point": "useDeferredValue defers a value instead of an update: useful when you do not own the setState.",
+          "say": "useDeferredValue is the counterpart for when you receive a value as a prop rather than owning the setter. It gives you a copy that intentionally lags behind during heavy rendering, so you can render the expensive part from the deferred value while the input stays perfectly responsive."
+        },
+        {
+          "point": "The interrupted render is thrown away, which is why render must be pure and side-effect free.",
+          "say": "And this is precisely why the render phase must be pure. React may render your component, discard the work because something more important arrived, and render again with different data. Any side effect in render, mutating a module variable, firing analytics, will run inconsistently and produce bugs that are genuinely mysterious."
+        },
+        {
+          "point": "It is not a fix for slow code: it improves perceived responsiveness, not total work.",
+          "say": "And be honest about the limitation. Transitions do not make rendering faster: the same total work happens. They improve perceived responsiveness by reordering it. If a list takes two seconds to render, it still takes two seconds; the input just stops freezing. The real fix for that list is virtualization, and transitions are not a substitute."
+        }
+      ],
+      "code": {
+        "lang": "tsx",
+        "content": "function Search({items}: {items: Item[]}) {\n  const [query, setQuery] = useState('');\n  const [isPending, startTransition] = useTransition();\n  const [results, setResults] = useState(items);\n\n  function onChange(e: React.ChangeEvent<HTMLInputElement>) {\n    setQuery(e.target.value);                 // urgent: input updates instantly\n    startTransition(() => {\n      setResults(filter(items, e.target.value)); // non-urgent, interruptible\n    });\n  }\n\n  return (\n    <>\n      <input value={query} onChange={onChange} />\n      <List items={results} style={{opacity: isPending ? 0.6 : 1}} />\n    </>\n  );\n}",
+        "say": "The key is that one handler produces two updates with different priorities. The input value is urgent, so typing never lags regardless of how expensive the list is. The filtered results are a transition, so React renders them at low priority and abandons that work when the next keystroke arrives, which is exactly right, because those intermediate results were about to be thrown away anyway."
+      },
+      "tradeoff": {
+        "point": "Trade-off: transitions add complexity and can show stale content longer. Reach for them after virtualization and memoization.",
+        "say": "The trade-off is that transitions add conceptual complexity and deliberately show stale content for longer, which is occasionally confusing for users if you do not indicate it. I reach for them after the structural fixes: virtualizing long lists, splitting components, reducing the work itself. Transitions are a scheduling tool, not a substitute for doing less work."
+      }
+    },
+    {
+      "n": 12,
+      "id": "react-12",
+      "tag": "Suspense",
+      "question": "What is React Suspense and how does it actually work?",
+      "intuition": {
+        "line": "A component says 'I am not ready' by throwing a promise, and the nearest boundary shows a fallback until it resolves.",
+        "say": "Suspense moves loading state from being a property of each component to being a property of a region of the tree. Instead of every component carrying its own isLoading branch and rendering its own spinner, you place a boundary and say: everything below here shows this fallback until it is ready. The mechanism is unusual and worth knowing. A component that is not ready literally throws a promise. React catches it, marks that subtree as suspended, renders the nearest boundary's fallback, subscribes to the promise, and retries when it resolves. You almost never write that by hand, a library or your framework does, but knowing it explains the behaviour, including why the whole subtree suspends rather than just the component. And the payoff beyond cleaner code is server-side streaming: the server sends the shell immediately with fallbacks in place, then streams each region's real content as its data resolves."
+      },
+      "headline": "A component can suspend by throwing a promise; the nearest Suspense boundary shows a fallback until it resolves.",
+      "points": [
+        {
+          "point": "Suspense is a boundary that catches a suspended child and renders a fallback until it is ready.",
+          "say": "Suspense is a boundary component with a fallback. When something inside it is not ready to render, React shows the fallback instead, and swaps in the real content once it is ready. Conceptually it is an error boundary for the not-yet-ready state, and it composes the same way."
+        },
+        {
+          "point": "The mechanism: the component throws a promise, React catches it, subscribes, and retries when it resolves.",
+          "say": "The mechanism is that the component throws a promise. React catches it, renders the nearest boundary's fallback, subscribes to that promise, and retries the render when it resolves. It is an unusual use of throw, and knowing it explains why an entire subtree suspends rather than just the one component."
+        },
+        {
+          "point": "It started as lazy loading with React.lazy, then extended to data fetching.",
+          "say": "It shipped first for code splitting, where React dot lazy throws the dynamic import promise. It then extended to data fetching, which is what frameworks and libraries like React Query integrate with, and to server components streaming H T M L from the server."
+        },
+        {
+          "point": "The big win is declarative loading states: one boundary instead of an isLoading flag in every component.",
+          "say": "The practical win is that loading state becomes declarative and positional. Instead of every component carrying an isLoading branch, you place boundaries where the interface should degrade, and everything below shows one coherent fallback. That also avoids the cascade of nested spinners that makes a page look broken while loading."
+        },
+        {
+          "point": "SSR streaming: the server sends the shell immediately and streams each boundary's content as it is ready.",
+          "say": "With server rendering it enables streaming. The server sends the H T M L shell right away with fallbacks in place, then streams each boundary's real content as its data resolves. The user sees meaningful content far sooner instead of waiting for the slowest query on the page to finish before anything appears."
+        },
+        {
+          "point": "It does not prevent waterfalls by itself: a child that only fetches after the parent renders still serializes.",
+          "say": "The caveat: Suspense does not eliminate request waterfalls on its own. If a child only starts fetching once it renders, and it renders only after the parent resolves, the requests still happen one after another. You need render-as-you-fetch, starting the request before rendering, which is what framework loaders and route-level prefetching provide."
+        }
+      ],
+      "code": {
+        "lang": "tsx",
+        "content": "// boundaries define where the UI degrades independently\n<Suspense fallback={<PageSkeleton />}>\n  <Header />\n  <Suspense fallback={<ChartSkeleton />}>\n    <SlowChart />          {/* streams in later, does not block the rest */}\n  </Suspense>\n  <Suspense fallback={<FeedSkeleton />}>\n    <Feed />\n  </Suspense>\n</Suspense>\n\n// code splitting: the thrown promise is the dynamic import\nconst Settings = lazy(() => import('./Settings'));\n\n// React 19: use() reads a promise inside a component\nfunction Profile({userPromise}) {\n  const user = use(userPromise);   // suspends until resolved\n  return <h1>{user.name}</h1>;\n}",
+        "say": "Notice the nesting, because that is the design decision. The chart and the feed each have their own boundary, so a slow chart does not hold back the feed: they appear independently as their data arrives. If they shared one boundary, the whole region would wait for the slowest. Choosing where boundaries go is really a product decision about which parts of the page must appear together."
+      },
+      "tradeoff": {
+        "point": "Trade-off: too many boundaries makes the page flicker in pieces; too few and one slow query blocks everything.",
+        "say": "The trade-off is granularity. Too many boundaries and the page assembles itself in a jarring, piecemeal way with layout shifting as each piece lands. Too few and one slow query holds the entire page hostage. The right answer comes from what the user needs to see together, and good skeletons that match the final layout matter as much as the boundary placement, because a skeleton with the wrong dimensions causes exactly the layout shift you were avoiding."
+      }
+    },
+    {
+      "n": 13,
+      "id": "react-13",
+      "tag": "Server Components",
+      "question": "What are React Server Components and why would you use them?",
+      "intuition": {
+        "line": "Components that run only on the server, ship zero JavaScript, and can query the database directly.",
+        "say": "The problem server components solve is that a lot of your interface is not interactive. A product description, a table of orders, a formatted article: these render once and never respond to anything. Yet in a traditional React app you ship all the JavaScript for them to the browser, run it there, and then hydrate. That is a lot of bytes and CPU for something that will never change. A server component runs only on the server and its code never reaches the browser at all. Which means two things. Your bundle shrinks, sometimes dramatically, because that heavy markdown library is a server dependency now. And because it runs on the server, it can be async and await directly, query the database, read a file, use a private key, which removes the entire API layer that existed only to feed the UI. The constraint is that it cannot be interactive: no state, no effects, no handlers. Those become client components, and the skill is keeping that boundary small."
+      },
+      "headline": "Components that render only on the server, ship zero JavaScript to the client, and can query the database directly.",
+      "points": [
+        {
+          "point": "RSCs run only on the server. Their code never reaches the client bundle at all.",
+          "say": "A server component executes only on the server, and its code is never sent to the browser. So a component using a heavy markdown parser or date library adds nothing to the client bundle: only its rendered output crosses the wire, which for content-heavy applications is a substantial saving."
+        },
+        {
+          "point": "They can await data directly: query the database or read files, with no API layer in between.",
+          "say": "Because they run on the server they can be async and await directly. Query the database, read the file system, use a private A P I key inside the component. That removes an entire layer of endpoints that existed purely to feed the interface, along with the types and clients that went with them."
+        },
+        {
+          "point": "This is not SSR: SSR renders the same components to HTML and then hydrates them on the client.",
+          "say": "It is important to distinguish this from server-side rendering. S S R renders your client components to H T M L, ships them, and then ships the same JavaScript to hydrate them so they become interactive. Server components are never hydrated, because they have no client-side existence at all: there is nothing to hydrate."
+        },
+        {
+          "point": "They cannot use state, effects, or event handlers: anything interactive needs 'use client'.",
+          "say": "The constraint follows directly: no useState, no useEffect, no event handlers, no browser A P Is. Anything interactive must be a client component marked with the use client directive. So the mental model becomes server components for data and structure, client components for interactivity."
+        },
+        {
+          "point": "Composition: a server component can render a client component and pass server-rendered children into it.",
+          "say": "The composition pattern that matters is that a server component can render a client component and pass server-rendered elements as children. So an interactive tab container can wrap server-rendered content, and that content still ships no JavaScript. Without that pattern, everything inside a client component would also become client code, and your boundary would swallow the page."
+        },
+        {
+          "point": "The payoff: less JavaScript, no client-server waterfalls, and data fetching next to the component that uses it.",
+          "say": "The payoff is a smaller bundle, data fetching colocated with the component that needs it, and no round trip from browser to A P I to database: the component is already sitting next to the database. For content-heavy applications the difference in bundle size and time to first content is large."
+        }
+      ],
+      "code": {
+        "lang": "tsx",
+        "content": "// server component (default in the app router): no 'use client'\nasync function ProductPage({id}: {id: string}) {\n const product = await db.product.findUnique({where: {id}}); // direct DB\n return (\n <article>\n <h1>{product.name}</h1>\n {/* interactive island, only THIS ships JS */}\n <AddToCart productId={product.id} />\n {/* children rendered on the server, passed into a client component */}\n <Tabs>\n <Reviews productId={id} /> {/* still a server component: 0 KB */}\n </Tabs>\n </article>\n );\n}\n\n'use client';\nexport function AddToCart({productId}: {productId: string}) {\n const [adding, setAdding] = useState(false); // needs the client\n return <button onClick={() => setAdding(true)}>Add</button>;\n}",
+        "say": "The Tabs example is the composition trick worth remembering. Tabs is interactive so it must be a client component. But Reviews is passed as children, rendered on the server, and handed to Tabs as an already-rendered element, so it contributes zero JavaScript despite living inside a client component. Without knowing that pattern, people mark a layout component as client and accidentally pull the entire page into the bundle."
+      },
+      "tradeoff": {
+        "point": "Trade-off: RSCs need a framework and a server. They add a mental boundary and rule out static-only hosting.",
+        "say": "The trade-off is real complexity and coupling. Server components require a framework that implements the protocol and a running server, so you cannot deploy to a static host. And the server-client boundary is a new concept every developer must hold in their head, with error messages that are still rough when you get it wrong. For a highly interactive dashboard behind a login, a plain client-side app is often still the simpler and better choice."
+      }
+    },
+    {
+      "n": 14,
+      "id": "react-14",
+      "tag": "State management",
+      "question": "How do you decide where state should live in a React application?",
+      "intuition": {
+        "line": "Most of what people call global state is cached server data, and that belongs in a query library, not a store.",
+        "say": "The single most useful distinction in React state management is between server state and client state. Server state is a cached copy of data that lives somewhere else and that you do not own. It can be stale. It needs revalidation, retries, deduplication, and a policy for what to do when it goes out of date. Client state is genuinely yours: is this modal open, what has the user typed, which tab is selected. Those have completely different requirements, and treating them the same is why Redux stores historically filled up with loading booleans and error fields: people were hand-implementing a cache without realizing that is what they were building. Once you separate them, server state goes to React Query or your framework's loader and you get caching for free. Then the remaining client state divides again: some belongs in the U R L, most belongs local, and very little is genuinely global. Applied honestly, most apps need almost no global state."
+      },
+      "headline": "Separate server state from client state: most 'global state' is really cached server data and belongs in a query library.",
+      "points": [
+        {
+          "point": "The biggest insight: server state is not client state. It is a cache of data you do not own.",
+          "say": "The most valuable distinction is between server state and client state. Server state is a cached copy of data owned elsewhere: it can be stale, it needs revalidation and retries and deduplication. Treating it like local state means hand-writing a cache badly, which is exactly what those old Redux stores full of loading flags were."
+        },
+        {
+          "point": "Server state → React Query / SWR / the framework's loader. Caching, retries and dedupe come for free.",
+          "say": "So server state belongs in a query library: React Query, S W R, or your framework's data loader. You get caching, deduplication, background refetching, retry, and stale-while-revalidate behaviour that is tested and that you would otherwise write badly and maintain forever."
+        },
+        {
+          "point": "Client state → useState locally first. Lift it only when a second component genuinely needs it.",
+          "say": "Genuine client state, a modal being open, a form's values, a selected tab, starts local with useState. Lift it only when a second component actually needs it, and only as far as the closest common parent. Starting global and narrowing later essentially never happens in practice, so start narrow."
+        },
+        {
+          "point": "URL state is underrated: filters, tabs, pagination and search belong in the query string.",
+          "say": "URL state is the most underused category. Filters, sort order, pagination, the selected tab, the search term: putting those in the query string makes them shareable, bookmarkable, and survivable across a refresh. And the browser's back button starts behaving correctly for free, which users expect and rarely get."
+        },
+        {
+          "point": "Truly global client state (theme, auth, cart) → Context for stable values, Zustand/Jotai for frequent changes.",
+          "say": "Only what is genuinely global and client-owned goes in a store: theme, authentication, an in-progress cart. Context is fine when it changes rarely. For frequently-changing global state you want a store with selectors so components subscribe to slices rather than re-rendering on every change."
+        },
+        {
+          "point": "The result: most apps need far less global state than people assume, often none beyond auth and theme.",
+          "say": "Applying that split honestly, most applications need very little global client state, often just auth and theme. That is the answer I would give in an interview, because it demonstrates the reasoning rather than a library preference, and library preferences change every two years while the reasoning does not."
+        }
+      ],
+      "code": {
+        "lang": "tsx",
+        "content": "// server state: cached, revalidated, deduped, not 'global state'\nconst {data, isLoading, error} = useQuery({\n queryKey: ['orders', {status, page}],\n queryFn: () => fetchOrders({status, page}),\n staleTime: 30_000,\n});\n\n// URL state: shareable, bookmarkable, survives refresh, back button works\nconst [params, setParams] = useSearchParams();\nconst status = params.get('status')?? 'all';\n\n// local client state: starts here, stays here\nconst [isOpen, setIsOpen] = useState(false);\n\n// global client state: only what genuinely is\nconst theme = useThemeStore((s) => s.theme); // selector -> narrow subscription",
+        "say": "Four categories with four different homes, in one screen. Note the query key on the first one: it includes the filters, so changing the status automatically fetches and caches separately rather than you managing that. And the selector on the last line is the key detail for stores: subscribing to one slice means this component re-renders only when the theme changes, not when any part of the store does."
+      },
+      "tradeoff": {
+        "point": "Trade-off: more state locations means more concepts. But one global store for everything is worse: everything re-renders and nothing is cached properly.",
+        "say": "The trade-off is that four categories is more to learn than one store for everything. But the single-store approach is genuinely worse in practice: you hand-write caching badly, you lose U R L shareability, and you re-render broadly because there is no natural boundary. The categories map onto real differences in ownership and lifecycle, so the extra concepts are earning their place rather than being architectural taste."
+      }
+    },
+    {
+      "n": 15,
+      "id": "react-15",
+      "tag": "Forms",
+      "question": "Controlled vs uncontrolled components: how do you build forms that scale?",
+      "intuition": {
+        "line": "Controlled means React re-renders on every keystroke. With forty fields, you feel it.",
+        "say": "A controlled input takes its value from state and updates it on change, so React owns the value and every keystroke triggers a render. For one input that is completely irrelevant. For a form with forty fields, where the whole form is one component and validation runs on each render, it becomes genuinely sluggish and users notice the lag while typing. An uncontrolled input leaves the value in the D O M, exactly like plain H T M L, and you read it on submit, no renders while typing at all, at the cost of not having the value available during render. Most people default to controlled because that is what the tutorials show, and then discover the problem at forty fields. React Hook Form became popular precisely because it gets both: uncontrolled inputs registered through refs, so typing does not re-render, with opt-in subscriptions where you genuinely need the live value. And one thing that is not a trade-off at all: client validation is a user experience feature, never a security control."
+      },
+      "headline": "Controlled means React owns the value and every keystroke re-renders; uncontrolled leaves it in the DOM and reads on submit.",
+      "points": [
+        {
+          "point": "Controlled: value comes from state and onChange updates it. React is the single source of truth.",
+          "say": "A controlled input takes its value from state and updates it on change. React is the single source of truth, which makes validation as you type, conditional fields, and values derived from other fields straightforward: you always have the current value in hand."
+        },
+        {
+          "point": "The cost: every keystroke re-renders the component, with 40 fields in one component, that is noticeable.",
+          "say": "The cost is that every keystroke triggers a state update and a re-render of the component holding that state. With one input, irrelevant. With forty fields in one component and validation running each render, it becomes visibly sluggish, and that is where people first feel form performance."
+        },
+        {
+          "point": "Uncontrolled: the DOM holds the value, you read it with a ref or FormData on submit.",
+          "say": "An uncontrolled input keeps its value in the D O M, exactly like plain H T M L. You read it on submit with a ref or, better, with FormData over the whole form. No re-renders while typing at all, at the cost of not having the value available during render for conditional logic."
+        },
+        {
+          "point": "React Hook Form gets both: uncontrolled inputs via refs, with subscriptions only where you need the value.",
+          "say": "React Hook Form is popular because it gets both properties. It registers inputs as uncontrolled through refs so typing does not re-render, and lets you subscribe to specific fields only where you genuinely need reactivity. That is why it outperforms fully controlled form libraries on large forms by a wide margin."
+        },
+        {
+          "point": "Never validate only on the client: it is a UX feature, not a security control. Always validate on the server.",
+          "say": "A point worth making unprompted, because it separates a frontend developer from an engineer: client-side validation is a user experience feature, never a security control. Anyone can post directly to your endpoint with curl. Share the schema, one Zod schema used by both the form and the A P I, so the rules cannot drift, but always enforce on the server."
+        },
+        {
+          "point": "React 19 adds form Actions, useFormStatus and useOptimistic: progressive enhancement built in.",
+          "say": "React nineteen added form actions, where you pass an async function directly to a form's action prop, plus useFormStatus for pending state and useOptimistic for optimistic updates. Notably it works before JavaScript has loaded, which brings genuine progressive enhancement back to React forms after years without it."
+        }
+      ],
+      "code": {
+        "lang": "tsx",
+        "content": "// uncontrolled + FormData: zero re-renders while typing\nfunction Profile() {\n  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {\n    e.preventDefault();\n    const data = Object.fromEntries(new FormData(e.currentTarget));\n    const parsed = ProfileSchema.parse(data);   // same schema as the API\n    await save(parsed);\n  }\n  return (\n    <form onSubmit={onSubmit}>\n      <input name=\"email\" defaultValue={user.email} />\n      <input name=\"bio\" defaultValue={user.bio} />\n      <SubmitButton />\n    </form>\n  );\n}\n\n// React 19: pending state without lifting it into the parent\nfunction SubmitButton() {\n  const {pending} = useFormStatus();\n  return <button disabled={pending}>{pending ? 'Saving…' : 'Save'}</button>;\n}",
+        "say": "The FormData approach scales beautifully: adding a field means adding an input with a name attribute, with no state wiring, no onChange, no re-render. And useFormStatus is elegant because the button reads the enclosing form's pending state without the parent threading a prop down to it: the component asks its context rather than being told."
+      },
+      "tradeoff": {
+        "point": "Trade-off: controlled inputs are simpler to reason about. Reach for uncontrolled when the form is large or typing feels slow.",
+        "say": "The trade-off is that controlled inputs are genuinely easier to reason about: the value is right there in state, and complex interdependent fields are much simpler to express. So I default to controlled for small forms with dynamic behaviour, and switch to uncontrolled or React Hook Form when the form is large or when typing starts to feel slow. That switch should be a measurement, not a rule."
+      }
+    },
+    {
+      "n": 16,
+      "id": "react-16",
+      "tag": "List performance",
+      "question": "A list of 10,000 rows is slow. How do you fix it?",
+      "intuition": {
+        "line": "The problem is not React: it is ten thousand DOM nodes the browser has to lay out and paint.",
+        "say": "The instinct is to memoize the rows, and it will not help, because you diagnosed the wrong thing. React building ten thousand element objects is fast. What is slow is the browser: creating ten thousand D O M nodes, computing layout for all of them, painting them, and holding them in memory. No amount of memoization removes nodes that exist. The fix is to stop creating them. Virtualization renders only the rows currently visible plus a small buffer, about twenty nodes instead of ten thousand, inside a container sized to the full list so the scrollbar behaves correctly. Performance then becomes independent of list length: a million rows costs the same as a hundred. And one thing to raise unprompted, because most candidates miss it: virtualized rows do not exist in the D O M, so browser find-in-page cannot find them and screen readers cannot count them. That is an accessibility cost you have to handle deliberately."
+      },
+      "headline": "Virtualize: render only the visible rows. Memoization and keys will not save you from 10,000 DOM nodes.",
+      "points": [
+        {
+          "point": "The cost is not React: it is 10,000 DOM nodes to create, lay out, paint and keep in memory.",
+          "say": "Diagnose correctly first. The bottleneck is not React's diffing, it is the browser handling ten thousand D O M nodes: creating them, computing layout, painting, and holding them in memory. Memoization prevents re-renders; it does not prevent the nodes from existing in the first place."
+        },
+        {
+          "point": "Virtualization renders only the visible window plus a small overscan: 20 nodes instead of 10,000.",
+          "say": "Virtualization, or windowing, renders only the rows currently visible plus a small overscan buffer, positioned inside a container sized to the full list so scrolling feels natural. You go from ten thousand nodes to roughly twenty, and performance becomes independent of how long the list is."
+        },
+        {
+          "point": "TanStack Virtual is the current default: headless, supports dynamic heights and works with any framework.",
+          "say": "TanStack Virtual is the common choice now. It is headless, so you keep complete control of your markup and styling, and it handles dynamic row heights by measuring, which was the main limitation of the older fixed-height libraries and the reason people avoided virtualization for content lists."
+        },
+        {
+          "point": "Do not paginate at the DB and render everything: fetch in pages too, or you still transfer 10,000 rows.",
+          "say": "Make sure the data layer matches. Virtualizing the interface while still fetching ten thousand rows means you moved the cost from the D O M to the network and to memory. Cursor-based pagination with infinite scroll pairs naturally with virtualization, and the two together are what actually solve it."
+        },
+        {
+          "point": "Other wins: content-visibility: auto in CSS, and keeping row components genuinely cheap.",
+          "say": "Two supporting techniques. The C S S property content-visibility auto lets the browser skip rendering off-screen content with almost no code change, which is a good quick win before committing to virtualization. And keep the row component genuinely cheap, no date parsing or heavy formatting per row; precompute that once for the dataset."
+        },
+        {
+          "point": "Watch accessibility: virtualized lists break Ctrl+F, screen reader counts and anchor links if done carelessly.",
+          "say": "And flag the accessibility cost, because most candidates miss it and it impresses when you raise it. Rows that do not exist cannot be found by the browser's find function or announced by a screen reader. You need correct A R I A roles with aria-setsize and aria-posinset so assistive technology understands the true list size, plus a search that works on the data rather than the D O M."
+        }
+      ],
+      "code": {
+        "lang": "tsx",
+        "content": "const parentRef = useRef<HTMLDivElement>(null);\nconst rowVirtualizer = useVirtualizer({\n  count: rows.length,               // 10,000\n  getScrollElement: () => parentRef.current,\n  estimateSize: () => 48,\n  overscan: 8,                      // render slightly beyond the viewport\n});\n\nreturn (\n  <div ref={parentRef} style={{height: 600, overflow: 'auto'}}>\n    <div style={{height: rowVirtualizer.getTotalSize(), position: 'relative'}}>\n      {rowVirtualizer.getVirtualItems().map((v) => (   // ~20 items, not 10,000\n        <Row key={rows[v.index].id} row={rows[v.index]}\n             style={{position: 'absolute', top: 0,\n                     transform: `translateY(${v.start}px)`, height: v.size}} />\n      ))}\n    </div>\n  </div>\n);",
+        "say": "The structure is the important part: an outer scroll container with a fixed height, an inner spacer with the full computed height so the scrollbar is proportionally correct, and absolutely positioned visible rows moved with transform. Using transform rather than the top property keeps the movement on the compositor and avoids triggering layout on every scroll frame, which is the difference between smooth and janky scrolling."
+      },
+      "tradeoff": {
+        "point": "Trade-off: virtualization breaks native find-in-page, print and simple CSS. Consider whether pagination is a better product answer.",
+        "say": "The trade-off is that virtualization costs you things users expect: browser find-in-page, printing the full list, and simple C S S like sticky headers or native table layout get harder. So the question worth asking is whether anyone actually needs to scroll ten thousand rows. Often good filtering plus pagination serves the user better and is far simpler to build and maintain: the best optimization being the feature you did not build."
+      }
+    },
+    {
+      "n": 17,
+      "id": "react-17",
+      "tag": "Error boundaries",
+      "question": "How do you handle errors in React? What are error boundaries and what do they not catch?",
+      "intuition": {
+        "line": "Since React 16, an uncaught render error unmounts your entire app: one broken component gives the user a blank page.",
+        "say": "That design decision is why error boundaries exist and why they are not optional. React's reasoning was that a corrupted interface is worse than no interface: better to show nothing than to show something wrong, particularly for anything financial or medical. The practical consequence is that one component throwing during render takes down the whole page. An error boundary catches that and renders a fallback for its subtree instead. And then the critical thing to know is what it does not catch, because the list is longer than people expect: not event handlers, not async code or promises, not timers, not server rendering, and not errors thrown by the boundary itself. Those need ordinary try catch, or a data library that surfaces errors during render. So the complete strategy is boundaries for render errors, try catch for everything else, placed granularly enough that one broken widget does not blank the page."
+      },
+      "headline": "An error boundary catches render-phase errors in its subtree: it does not catch async, event handler, or SSR errors.",
+      "points": [
+        {
+          "point": "Without a boundary, a render error unmounts the entire React tree: the user gets a blank white page.",
+          "say": "Since React sixteen, an uncaught error during rendering unmounts the whole tree. The reasoning is that a corrupted interface is worse than none: better to show nothing than to show wrong data. In practice that means one broken component gives the user a completely blank page, which is why boundaries are mandatory rather than a nice-to-have."
+        },
+        {
+          "point": "A boundary is a class component with getDerivedStateFromError and componentDidCatch.",
+          "say": "An error boundary is still a class component: it needs getDerivedStateFromError to render a fallback and componentDidCatch to report. There is no hook equivalent yet, which is why most teams use the react-error-boundary package rather than writing their own class."
+        },
+        {
+          "point": "They do NOT catch: event handlers, async code, timers, server rendering, or errors in the boundary itself.",
+          "say": "The limits matter and they surprise people. Boundaries only catch errors thrown during rendering, in lifecycle methods, and in constructors below them. They do not catch errors in event handlers, in async code or promises, in timers, during server rendering, or thrown by the boundary component itself."
+        },
+        {
+          "point": "For event handlers and async, use try/catch and put the error into state, or let React Query surface it.",
+          "say": "For those cases you use ordinary try catch and put the error into state so it renders. Or let a data library handle it: React Query exposes an error state, and with throwOnError it rethrows during render so a boundary does catch it, which nicely unifies the two paths into one."
+        },
+        {
+          "point": "Place boundaries granularly: one per widget or route, so a broken chart does not blank the whole page.",
+          "say": "Placement is a design decision. One boundary at the root prevents the white screen but degrades the entire page for one failure. Boundaries around each route, and around independent widgets like a chart or a third-party embed, mean a failure is contained to that area while everything else stays usable."
+        },
+        {
+          "point": "Always report to an error tracker with component stack, and give the user a retry, not just an apology.",
+          "say": "And a fallback should do two things: report the error with its component stack to something like Sentry, and give the user a way forward, a retry button that resets the boundary, not just a static apology. A dead-end fallback is only marginally better than the blank page it replaced."
+        }
+      ],
+      "code": {
+        "lang": "tsx",
+        "content": "class ErrorBoundary extends React.Component<Props, {error: Error | null}> {\n  state = {error: null};\n  static getDerivedStateFromError(error: Error) { return {error}; }\n  componentDidCatch(error: Error, info: React.ErrorInfo) {\n    Sentry.captureException(error, {extra: {stack: info.componentStack}});\n  }\n  render() {\n    if (this.state.error)\n      return this.props.fallback(this.state.error,\n                                 () => this.setState({error: null}));  // retry\n    return this.props.children;\n  }\n}\n\n// granular placement: a broken widget does not take down the page\n<ErrorBoundary fallback={ChartError}><RevenueChart /></ErrorBoundary>\n<ErrorBoundary fallback={FeedError}><ActivityFeed /></ErrorBoundary>",
+        "say": "Two details make this production-grade rather than a demo. Reporting the component stack from componentDidCatch tells you which component actually failed, which the raw JavaScript stack trace often does not because of how React calls render functions. And passing a reset callback into the fallback lets the user retry that widget without reloading the whole page, which for a transient network error is exactly the right recovery."
+      },
+      "tradeoff": {
+        "point": "Trade-off: too many boundaries can hide systemic failures. Always report, even when you recover gracefully.",
+        "say": "The trade-off is that graceful degradation can mask real problems. If every widget quietly shows a friendly error message, a systemic backend failure looks like a slightly odd page rather than the incident it is. So recovery and reporting must always go together: contain the damage for the user, and make sure the error rate is loudly visible in your monitoring."
+      }
+    },
+    {
+      "n": 18,
+      "id": "react-18",
+      "tag": "Testing",
+      "question": "How do you test React components? What do you test and what do you skip?",
+      "intuition": {
+        "line": "Test what the user does, not how the component does it: otherwise every refactor breaks your tests.",
+        "say": "The failure mode with component testing is writing tests that know too much. They reach into state, they assert that an internal function was called, they snapshot the entire markup. Those tests break on every refactor even when the behaviour is identical, so people stop trusting them and start regenerating snapshots without reading them: at which point the suite costs maintenance and provides nothing. The alternative, which Testing Library is built around, is to interact the way a user does: find things by their accessible role and visible text, click them, type into them, and assert on what appears. Those tests survive refactoring because they only depend on the contract that actually matters. And there is a bonus that is genuinely useful: querying by role forces your markup to be accessible, because an element with no role and no label is hard to query, so the test suite quietly enforces accessibility as a side effect."
+      },
+      "headline": "Test behaviour through the interface the user sees: queries by role and text, not by implementation details.",
+      "points": [
+        {
+          "point": "Testing Library's principle: query the way a user finds things, by role, label and text, not by test id or class.",
+          "say": "The guiding principle is to query the way a user would find things: by accessible role, by label, by visible text. Tests written that way survive refactors, and as a bonus they fail when your markup is inaccessible, because an element with no role or label is genuinely hard to query, which tells you something."
+        },
+        {
+          "point": "Do not test state or internal functions: test what renders and what happens when the user interacts.",
+          "say": "Do not reach into state or call internal functions. Test the contract: given these props and this interaction, what appears on screen and what calls go out. Then a refactor from useState to a reducer changes nothing in the test suite, which is exactly the property you want from tests."
+        },
+        {
+          "point": "Use userEvent, not fireEvent: it simulates the real sequence of events a browser produces.",
+          "say": "Prefer userEvent over fireEvent. A real click produces pointer, mouse, focus and click events in sequence, and typing fires key events per character. FireEvent dispatches one synthetic event, so a test can pass while the real interaction is broken: for instance if your handler depends on focus having moved first."
+        },
+        {
+          "point": "Mock the network at the boundary with MSW, not the fetch function or your hooks.",
+          "say": "Mock at the network boundary with something like M S W, which intercepts actual H T T P requests. Mocking your own hooks or the fetch function means you are testing your mock rather than your code. Intercepting at the network layer exercises the real data-fetching path, and the same handlers work in tests and in local development."
+        },
+        {
+          "point": "Skip: snapshot tests of large trees, tests asserting internal calls, and 100% coverage as a goal.",
+          "say": "What I skip: large snapshot tests, which nobody reviews and everybody regenerates on failure. Tests asserting that an internal function was called. And chasing a coverage percentage as a target, because it rewards testing trivial getters while genuinely complex logic stays untested."
+        },
+        {
+          "point": "Weight the pyramid toward integration: a few E2E flows, many component-integration tests, unit tests for pure logic.",
+          "say": "For distribution, I put the weight on integration-level component tests: a component with its real children and a mocked network. A handful of end-to-end tests for critical flows like signup and checkout, and unit tests for genuinely pure logic. That mix catches the most bugs per unit of maintenance cost, which is the metric that matters."
+        }
+      ],
+      "code": {
+        "lang": "tsx",
+        "content": "test('shows an error when login fails', async () => {\n  server.use(http.post('/api/login', () =>\n    HttpResponse.json({message: 'Invalid credentials'}, {status: 401})));\n\n  const user = userEvent.setup();\n  render(<LoginForm />);\n\n  await user.type(screen.getByLabelText(/email/i), 'a@b.com');\n  await user.type(screen.getByLabelText(/password/i), 'wrong');\n  await user.click(screen.getByRole('button', {name: /sign in/i}));\n\n  expect(await screen.findByRole('alert')).toHaveTextContent(/invalid/i);\n  // no assertions about state, hooks, or internal functions\n});",
+        "say": "Every query here is one a user could make: the label of a field, the accessible name of a button, the alert role for the error message. If someone refactors this component from a class to hooks, changes the state shape, or restructures the markup, the test keeps passing as long as the behaviour is the same. That is the entire goal, and it is what makes a suite people trust rather than resent."
+      },
+      "tradeoff": {
+        "point": "Trade-off: behaviour tests are slower and harder to pinpoint when they fail. They are still worth far more than brittle unit tests.",
+        "say": "The trade-off is that integration-style tests run slower and, when they fail, point at a symptom rather than a specific line. Unit tests pinpoint precisely, and they pin down implementation, so they break constantly during refactoring and eventually stop being trusted. I accept slower and vaguer in exchange for tests that actually tell me whether the feature works."
+      }
+    },
+    {
+      "n": 19,
+      "id": "react-19",
+      "tag": "React 19",
+      "question": "What is new in React 19 and how does it change how you write components?",
+      "intuition": {
+        "line": "The compiler removes the memoization ceremony, and Actions remove the async form boilerplate.",
+        "say": "React nineteen is mostly about deleting code you used to have to write. The compiler is the headline: it analyses your components at build time and inserts memoization automatically, which makes most manual useMemo, useCallback and React dot memo unnecessary. You write straightforward code and get the optimized version compiled, and that is a genuine shift in what good React code looks like. The second theme is forms. Between Actions, useActionState, useFormStatus and useOptimistic, the pending state, error handling, reset and optimistic update that you used to hand-write for every form are built in. An optimistic comment with automatic rollback on failure goes from about forty lines of careful state management to two hooks. And there are smaller wins that remove long-standing friction: ref is a plain prop so forwardRef is gone, and document metadata is handled natively so you can drop the head-management library."
+      },
+      "headline": "The compiler removes manual memoization, Actions handle async form state, and use() unifies reading promises and context.",
+      "points": [
+        {
+          "point": "The React Compiler auto-memoizes at build time: most useMemo and useCallback become unnecessary.",
+          "say": "The headline change is the React Compiler. It analyses component code at build time and inserts memoization automatically, so most manual useMemo, useCallback and React dot memo become unnecessary. You write clean code and get the optimized output, which changes what idiomatic React looks like."
+        },
+        {
+          "point": "Actions: pass an async function to a form's action prop; React manages pending, error and reset.",
+          "say": "Actions let you pass an async function directly to a form's action prop. React handles the pending state, the errors, and resetting the form. And it works before JavaScript has loaded, which brings real progressive enhancement to React forms for the first time."
+        },
+        {
+          "point": "useActionState and useFormStatus expose the pending state without lifting it into a parent.",
+          "say": "useActionState wraps an action and returns the state, a wrapped action and a pending flag. useFormStatus lets a nested component read the enclosing form's pending status without any prop drilling, so a submit button knows it is submitting without the parent threading anything down to it."
+        },
+        {
+          "point": "useOptimistic renders the expected result immediately and reverts automatically if the action fails.",
+          "say": "useOptimistic gives you first-class optimistic updates: render the expected result immediately, and if the action throws, React reverts to the real state automatically. Hand-rolling that rollback logic was consistently error-prone, especially getting the revert right when several updates are in flight."
+        },
+        {
+          "point": "use() reads a promise or context, and unlike hooks, it can be called conditionally.",
+          "say": "The use function reads a promise, suspending until it resolves, or reads context. Notably it is not a hook in the usual sense: it can be called conditionally and inside loops, which is a deliberate departure from the rules of hooks and worth knowing so it does not look like a violation."
+        },
+        {
+          "point": "Smaller wins: ref as a prop, <Context> as the provider, and native document metadata support.",
+          "say": "And several quality-of-life wins: ref is now a regular prop so forwardRef is unnecessary, you can render Context directly instead of Context dot Provider, and title, meta and link tags are hoisted into the document automatically, which removes the need for a head-management library entirely."
+        }
+      ],
+      "code": {
+        "lang": "tsx",
+        "content": "function Comments({postId, comments}) {\n  const [optimistic, addOptimistic] = useOptimistic(\n    comments,\n    (state, next: string) => [...state, {id: 'temp', text: next, pending: true}],\n  );\n\n  async function action(formData: FormData) {\n    const text = formData.get('text') as string;\n    addOptimistic(text);                 // renders instantly\n    await postComment(postId, text);     // reverts automatically on throw\n  }\n\n  return (\n    <>\n      {optimistic.map((c) => (\n        <p key={c.id} style={{opacity: c.pending ? 0.5 : 1}}>{c.text}</p>\n      ))}\n      <form action={action}>\n        <input name=\"text\" /><SubmitButton />\n      </form>\n    </>\n  );\n}",
+        "say": "This is roughly forty lines of hand-written state, error handling and rollback logic replaced by two built-in hooks. The comment appears instantly at reduced opacity so the user sees it worked. If the request fails, React removes it and restores the real list without you writing a single line of rollback, which is the part everybody got subtly wrong when doing it manually, particularly with several pending updates at once."
+      },
+      "tradeoff": {
+        "point": "Trade-off: the compiler needs code that follows the Rules of React. Impure components get skipped, silently.",
+        "say": "The trade-off with the compiler is that it relies on your components following the Rules of React: pure render, no mutation of props or state during render. It detects violations and skips optimizing those components rather than breaking them, which is safe and means an impure component silently gets no benefit at all. Running the E S Lint plugin is what tells you which components were skipped and why, and that is worth doing before assuming the compiler is helping everywhere."
+      }
+    },
+    {
+      "n": 20,
+      "id": "react-20",
+      "tag": "Micro-frontends",
+      "question": "How would you render multiple React applications on the same page, or embed one in a third-party site?",
+      "intuition": {
+        "line": "Mounting several roots is trivial. The hard parts are two copies of React, and CSS you do not control.",
+        "say": "Rendering multiple React apps on one page is mechanically easy: call createRoot on each mount node and you are done. That is how you incrementally add React to a legacy page. The difficulties are elsewhere. The first is loading React twice: each copy has its own internal dispatcher and context registry, so context does not cross between them, hooks may error, and instanceof checks fail in ways that make no sense until you know the cause. That is what Module Federation and import maps with shared singletons exist to solve. The second, when you embed in someone else's site, is C S S: their styles leak into your widget and yours leak into their page, and you have no control over either. Shadow D O M gives you genuine encapsulation while staying in the same document. And the honest framing to offer: micro-frontends solve an organizational problem, independent team deploys, while adding real technical cost. For one team, they are almost always the wrong choice."
+      },
+      "headline": "Multiple roots on one page is trivial; the hard parts are isolation, duplicate React copies and shared state.",
+      "points": [
+        {
+          "point": "createRoot per DOM node: multiple independent React apps on one page is fully supported.",
+          "say": "The basic mechanism is straightforward. Call createRoot on each mount node and render a separate tree. React fully supports several independent roots on one page, each with its own state and reconciler work. That is how you incrementally introduce React into an existing server-rendered application."
+        },
+        {
+          "point": "The real problem is duplicate React copies: two Reacts means broken context, hooks and instanceof checks.",
+          "say": "The first real problem is loading React twice. Each copy has its own internal dispatcher and its own context registry, so context does not cross between them, hooks can error with confusing messages, and instanceof checks fail. Module Federation or an import map with shared singletons is how you guarantee a single instance."
+        },
+        {
+          "point": "Module Federation lets separately deployed apps share dependencies at runtime: the standard micro-frontend tool.",
+          "say": "Module Federation, from Webpack and now supported by Rspack and Vite plugins, lets independently built and deployed applications load each other's modules at runtime and share dependencies as singletons. That is the standard mechanism when separate teams genuinely need to deploy their parts of a page independently."
+        },
+        {
+          "point": "Communication between apps should be explicit: custom events or a tiny shared event bus, never shared imports.",
+          "say": "Communication between apps should be explicit and narrow: custom D O M events, a small event bus, or the U R L. Reaching into another app's store creates exactly the coupling micro-frontends were meant to eliminate, and then you have distributed complexity with none of the independence you paid for."
+        },
+        {
+          "point": "For third-party embedding, a Shadow DOM or an iframe is what actually gives you style and script isolation.",
+          "say": "For embedding a widget in someone else's site, C S S is the immediate problem: their styles leak into yours and yours into theirs, and neither of you can control the other. Shadow D O M gives real style encapsulation while staying in the same document, and React can render into a shadow root. An iframe gives the strongest isolation, including JavaScript, at the cost of awkward sizing and communication over postMessage."
+        },
+        {
+          "point": "Be honest about the cost: micro-frontends solve an organizational problem and add real technical overhead.",
+          "say": "And be honest that micro-frontends solve an organizational problem, letting many teams deploy independently, while adding genuine technical cost: larger total bundles from duplicated dependencies, harder debugging across boundaries, version skew, and a user experience that drifts between sections. For a single team it is nearly always the wrong choice."
+        }
+      ],
+      "code": {
+        "lang": "tsx",
+        "content": "// several independent roots on one page\nfor (const el of document.querySelectorAll('[data-widget]')) {\n  createRoot(el).render(<Widget config={JSON.parse(el.dataset.config!)} />);\n}\n\n// third-party embed with real style isolation\nconst host = document.getElementById('embed')!;\nconst shadow = host.attachShadow({mode: 'open'});\nconst style = document.createElement('style');\nstyle.textContent = css;                 // scoped to the shadow root only\nshadow.append(style);\ncreateRoot(shadow).render(<Embed />);\n\n// cross-app communication: explicit, no shared imports\nwindow.dispatchEvent(new CustomEvent('cart:updated', {detail: {count}}));",
+        "say": "The Shadow D O M block is the answer for embedding in a site you do not control. Styles inside the shadow root cannot leak out and the host page's styles cannot leak in, so your widget looks identical everywhere regardless of what C S S framework the host is using. The one caveat worth knowing is that some component libraries inject their styles into the document head, which lands outside the shadow root, so those need configuring to target it explicitly."
+      },
+      "tradeoff": {
+        "point": "Trade-off: micro-frontends buy team autonomy and cost bundle size, consistency and debuggability. Justify it with org structure.",
+        "say": "The summary trade-off is that this architecture buys team autonomy, independent deploys, independent release cadence, independent technology choices, and pays with bundle duplication, harder end-to-end debugging, and a user experience that drifts between sections. It is justified by organizational structure, not by technical elegance. If one team owns the whole frontend, a modular monolith with good internal boundaries gives you the same code organization with none of the runtime cost."
+      }
+    }
+  ]
+}

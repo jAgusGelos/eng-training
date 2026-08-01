@@ -1,0 +1,256 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Referencia · EXPLAIN ANALYZE</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/plan-explorer.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Referencia</p>
+    <h1><code>EXPLAIN ANALYZE</code></h1>
+    <p class="standfirst">Hoja de consulta rápida para leer un plan de PostgreSQL sin perder
+      tiempo. El método primero, el diccionario después.</p>
+    <div class="meta-row">
+      <span>De las lecciones <a href="../lessons/0003-leer-explain-analyze.html">03</a> y
+        <a href="../lessons/0004-orden-logico-sql.html">04</a></span>
+      <span>Pensada para imprimir</span>
+    </div>
+  </header>
+
+  <h2 id="comandos">Los comandos</h2>
+
+  <pre><code><span class="c">-- plan estimado, no ejecuta</span>
+EXPLAIN SELECT …;
+
+<span class="c">-- ejecuta de verdad y agrega los números reales</span>
+EXPLAIN (ANALYZE, BUFFERS) SELECT …;
+
+<span class="c">-- para queries que escriben: SIEMPRE envuelto</span>
+BEGIN;
+EXPLAIN ANALYZE UPDATE orders SET status = 'paid' WHERE id = 42;
+ROLLBACK;
+
+<span class="c">-- todas las opciones útiles</span>
+EXPLAIN (ANALYZE, BUFFERS, VERBOSE, SETTINGS, WAL, FORMAT TEXT) SELECT …;</code></pre>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Opción</th><th>Para qué</th></tr></thead>
+      <tbody>
+        <tr><td><code>ANALYZE</code></td><td>Ejecuta y agrega tiempos y filas reales</td></tr>
+        <tr><td><code>BUFFERS</code></td><td>Bloques leídos, de memoria contra disco.
+          <strong>Default desde PG18</strong></td></tr>
+        <tr><td><code>VERBOSE</code></td><td>Qué columnas devuelve cada nodo</td></tr>
+        <tr><td><code>SETTINGS</code></td><td>Parámetros no default que afectaron el plan</td></tr>
+        <tr><td><code>WAL</code></td><td>Escritura de WAL generada</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="anatomia">Anatomía de una línea</h2>
+
+  <div class="pex-anatomy full">
+    <div class="pex-anatomy-line">
+      <span class="pt pt-node">Index Scan using orders_pkey on orders</span>
+      (<span class="pt pt-cost">cost=0.44..193.88</span>
+      <span class="pt pt-rows">rows=5472</span> width=0)
+      (<span class="pt pt-time">actual time=0.037..1.018</span>
+      <span class="pt pt-rows">rows=5482</span>
+      <span class="pt pt-loop">loops=1</span>)
+    </div>
+    <div class="pex-legend">
+      <div class="row"><span class="tag pt-cost">cost</span>
+        <p>Estimado, unidad interna: arranque..total. <strong>Incluye a los hijos.</strong></p></div>
+      <div class="row"><span class="tag pt-time">actual time</span>
+        <p>Real, en ms: primera fila..última fila.</p></div>
+      <div class="row"><span class="tag pt-rows">rows</span>
+        <p>Izquierda estimado, derecha real. <strong>Compararlos es el paso 1.</strong></p></div>
+      <div class="row"><span class="tag pt-loop">loops</span>
+        <p>Si es mayor que 1, tiempo y filas son <strong>promedios por ejecución</strong>.</p></div>
+    </div>
+  </div>
+
+  <p>El árbol se lee <strong>de adentro hacia afuera</strong>: la línea de arriba es la última
+    en ejecutarse.</p>
+
+  <h2 id="metodo">El método, en cuatro pasos</h2>
+
+  <ol class="beat-index">
+    <li>¿Dónde se separan <code>rows</code> estimado y real? Buscá el nodo <strong>más
+      profundo</strong> donde pasa: el error se propaga hacia arriba</li>
+    <li>Multiplicá <code>actual time</code> × <code>loops</code> antes de juzgar un nodo</li>
+    <li>Mirá <code>buffers</code>, no milisegundos: los ms dependen del cache, los bloques no</li>
+    <li>Leé las líneas extra: <code>Filter</code>, <code>Rows Removed</code>,
+      <code>Sort Method</code>, <code>Batches</code>, <code>Heap Fetches</code></li>
+  </ol>
+
+  <h2 id="sintomas">Síntoma, diagnóstico, arreglo</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Ves esto</th><th>Significa</th><th>Se arregla con</th></tr></thead>
+      <tbody>
+        <tr><td><code>Seq Scan</code> en tabla grande, filtro selectivo</td>
+          <td>Leyó todo para quedarse con poco</td><td>Índice sobre la columna del filtro</td></tr>
+        <tr><td><code>Filter</code> donde esperabas <code>Index Cond</code></td>
+          <td>Predicado no sargable</td><td>Reescribir como rango, o índice de expresión</td></tr>
+        <tr><td><code>Index Cond</code> con muchos bloques leídos</td>
+          <td>Se evalúa adentro del índice pero no acota la entrada (columna no líder)</td>
+          <td>Reordenar el índice. Medido en
+            <a href="../lessons/0301-indices-estructura-y-costo.html">0301</a>: 23 bloques
+            contra 490 con las mismas columnas en otro orden</td></tr>
+        <tr><td><code>Rows Removed by Filter</code> &gt;&gt; <code>rows</code></td>
+          <td>Leyendo de más y descartando</td><td>Índice o filtro previo más selectivo</td></tr>
+        <tr><td><code>rows</code> estimado muy distinto del real</td>
+          <td>Estadísticas viejas o columnas correlacionadas</td>
+          <td><code>ANALYZE</code>, <code>default_statistics_target</code>,
+            <code>CREATE STATISTICS</code></td></tr>
+        <tr><td><code>loops</code> alto en el interno de un <code>Nested Loop</code></td>
+          <td>Subestimación río arriba</td><td>Arreglar la estimación, no forzar el join</td></tr>
+        <tr><td><code>Sort Method: external merge Disk</code></td>
+          <td>El sort se fue a disco</td><td><code>work_mem</code>, o índice ya ordenado</td></tr>
+        <tr><td><code>Batches</code> &gt; 1 en un <code>Hash</code></td>
+          <td>La hash no entró en memoria</td><td><code>work_mem</code>, o achicar el lado hasheado</td></tr>
+        <tr><td><code>Heap Fetches</code> alto en <code>Index Only Scan</code></td>
+          <td>Visibility map desactualizado</td><td><code>VACUUM</code></td></tr>
+        <tr><td><code>shared read</code> alto, <code>hit</code> bajo</td>
+          <td>Yendo a disco</td><td>Tocar menos datos, o más <code>shared_buffers</code></td></tr>
+        <tr><td><code>Workers Launched</code> &lt; <code>Planned</code></td>
+          <td>No había slots paralelos libres</td>
+          <td><code>max_parallel_workers</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="nodos">Diccionario de nodos</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Nodo</th><th>Qué hace</th><th>¿Buena o mala señal?</th></tr></thead>
+      <tbody>
+        <tr><td><code>Seq Scan</code></td><td>Lee la tabla entera</td>
+          <td>Mala con filtro selectivo. <strong>Buena</strong> si el filtro deja pasar más del
+            10% de la tabla</td></tr>
+        <tr><td><code>Index Scan</code></td><td>Usa el índice y va a la tabla por cada fila</td>
+          <td>Buena con pocas filas</td></tr>
+        <tr><td><code>Index Only Scan</code></td><td>Contesta solo con el índice</td>
+          <td><strong>La mejor.</strong> Requiere que todas las columnas estén en el índice</td></tr>
+        <tr><td><code>Bitmap Index/Heap Scan</code></td>
+          <td>Arma un mapa de bloques y los lee en orden físico</td>
+          <td>Término medio: bastantes filas, pero no toda la tabla</td></tr>
+        <tr><td><code>Nested Loop</code></td><td>Por cada fila de afuera, busca adentro</td>
+          <td>Buena con lado externo chico e índice adentro. <strong>Explota</strong> si el
+            externo era más grande de lo estimado</td></tr>
+        <tr><td><code>Hash Join</code></td><td>Hashea el lado chico, recorre el grande</td>
+          <td>Buena para joins grandes. Ojo con <code>Batches</code></td></tr>
+        <tr><td><code>Merge Join</code></td><td>Junta dos entradas ya ordenadas</td>
+          <td>Buena si ya venían ordenadas; si no, paga el sort</td></tr>
+        <tr><td><code>Materialize</code></td><td>Guarda un resultado intermedio para reusarlo</td>
+          <td>Neutra</td></tr>
+        <tr><td><code>Memoize</code></td><td>Cachea resultados del lado interno de un loop</td>
+          <td>Buena: PG14+, evita repetir búsquedas idénticas</td></tr>
+        <tr><td><code>Gather</code></td><td>Junta el trabajo de los workers paralelos</td>
+          <td>Neutra: implica que había mucho para procesar</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="orden">Orden lógico de evaluación</h2>
+
+  <p>Se escribe en un orden, se evalúa en otro:</p>
+
+  <pre><code>FROM / JOIN  →  WHERE  →  GROUP BY  →  HAVING  →  SELECT  →  DISTINCT  →  ORDER BY  →  LIMIT
+    1            2          3            4          5           6            7          8</code></pre>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Duda</th><th>La explica el orden</th></tr></thead>
+      <tbody>
+        <tr><td>Alias del <code>SELECT</code> en el <code>WHERE</code></td>
+          <td>No se puede: el <code>WHERE</code> es el paso 2, el alias nace en el 5</td></tr>
+        <tr><td>Alias del <code>SELECT</code> en el <code>ORDER BY</code></td>
+          <td>Sí se puede: el <code>ORDER BY</code> es el paso 7</td></tr>
+        <tr><td><code>WHERE</code> contra <code>HAVING</code></td>
+          <td>Filas antes de agrupar contra grupos después</td></tr>
+        <tr><td>Window function en el <code>WHERE</code></td>
+          <td>No se puede: se calculan en el paso 5. Envolver en subquery o CTE</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout trap">
+    <span class="label"><code>ON</code> contra <code>WHERE</code> en un <code>LEFT JOIN</code></span>
+    <p>Condición sobre la tabla <strong>derecha</strong> en el <code>ON</code>: se aplica antes
+      de rellenar con <code>NULL</code>, las filas izquierdas sobreviven.</p>
+    <p>La misma en el <code>WHERE</code>: se aplica después, y como comparar contra
+      <code>NULL</code> da falso, <strong>convierte el <code>LEFT JOIN</code> en
+      <code>INNER JOIN</code></strong> sin dar error.</p>
+    <p>Medido sobre datos reales: 51.561 filas contra 49.862. Se perdieron 1.699 clientes en
+      silencio.</p>
+  </div>
+
+  <h2 id="sargable">Predicados sargables</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No sargable</th><th>Sargable</th></tr></thead>
+      <tbody>
+        <tr><td><code>WHERE date_trunc('day', created_at) = X</code></td>
+          <td><code>WHERE created_at &gt;= X AND created_at &lt; X + 1</code></td></tr>
+        <tr><td><code>WHERE lower(email) = 'a@b.com'</code></td>
+          <td>Índice de expresión sobre <code>lower(email)</code></td></tr>
+        <tr><td><code>WHERE id::text = '42'</code></td><td><code>WHERE id = 42</code></td></tr>
+        <tr><td><code>WHERE total + 10 &gt; 100</code></td><td><code>WHERE total &gt; 90</code></td></tr>
+        <tr><td><code>WHERE nombre LIKE '%pepe'</code></td>
+          <td><code>LIKE 'pepe%'</code>, o un índice trigram (<code>pg_trgm</code>)</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="caption">Medido: la primera fila de esa tabla son 422 ms contra 1,5 ms sobre
+    2.000.000 de filas, devolviendo exactamente el mismo resultado.</p>
+
+  <h2 id="otros">Otras reglas de construcción</h2>
+
+  <ul>
+    <li><strong>Índice compuesto</strong>: igualdad primero, después rango, después orden. Vale
+      el prefijo izquierdo: <code>(a,b,c)</code> sirve para <code>a</code>, <code>a,b</code> y
+      <code>a,b,c</code>, no para <code>b</code> solo.</li>
+    <li><strong>Sin <code>SELECT *</code></strong>: transfiere de más y te tapa el
+      <code>Index Only Scan</code>.</li>
+    <li><strong>Paginación keyset</strong>: <code>WHERE id &gt; :ultimo ORDER BY id LIMIT 20</code>
+      en vez de <code>OFFSET 100000</code>.</li>
+    <li><strong>N+1</strong>: batch con <code>IN</code> o join.</li>
+    <li><strong>CTEs</strong>: desde PG12 se inlinean si no son recursivas y se usan una vez.
+      <code>MATERIALIZED</code> fuerza la barrera vieja.</li>
+    <li><strong><code>NOT IN</code> con <code>NULL</code></strong> devuelve vacío. Usá
+      <code>NOT EXISTS</code>.</li>
+  </ul>
+
+  <h2 id="antes">Antes de mirar un plan</h2>
+
+  <pre><code><span class="c">-- ¿QUÉ query optimizar? Ordenar por tiempo total acumulado</span>
+SELECT query, calls, total_exec_time, mean_exec_time
+FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 20;
+
+<span class="c">-- capturar planes lentos en producción</span>
+<span class="c">-- postgresql.conf: shared_preload_libraries = 'auto_explain'</span>
+auto_explain.log_min_duration = '500ms'
+auto_explain.log_analyze = on</code></pre>
+
+  <p>Herramientas para planes largos: <a href="https://explain.dalibo.com/">explain.dalibo.com</a>,
+    <a href="https://explain.depesz.com/">explain.depesz.com</a>. Diccionario de nodos:
+    <a href="https://www.pgmustard.com/docs/explain">pgMustard</a>.</p>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="../lessons/0003-leer-explain-analyze.html">Lección 03</a>
+    <a href="../lessons/0004-orden-logico-sql.html">Lección 04</a>
+    <a href="glosario.html">Glosario</a>
+    <a href="https://www.postgresql.org/docs/current/using-explain.html">Doc oficial</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>

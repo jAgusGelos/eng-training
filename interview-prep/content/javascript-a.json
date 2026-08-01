@@ -1,0 +1,465 @@
+{
+  "topic": "javascript",
+  "questions": [
+    {
+      "n": 1,
+      "id": "javascript-01",
+      "tag": "Event loop",
+      "question": "Walk me through the event loop. What is the difference between a macrotask and a microtask?",
+      "intuition": {
+        "line": "One waiter, two order queues, and the priority queue gets emptied completely before the next order.",
+        "say": "Let's start with the problem, because the event loop is the solution to something specific. JavaScript has one thread. One single line where things happen, one at a time. If something blocks that line, everything blocks: the click does not respond, the screen does not repaint, animations freeze. So here is the question: how does a browser download a five megabyte file, or wait two seconds for a server, without freezing? The answer is that it does not wait. Think of a waiter in a restaurant. The waiter is your single thread. He takes your order and walks to the kitchen. He does not stand there watching the food cook: that would block him and every other table would go unattended. He drops the order and moves on. When the food is ready, the kitchen rings a bell and puts the plate on a counter. Between tables, the waiter checks the counter and delivers whatever is there. He is never idle and never blocked. That is the event loop: your code runs, slow things get handed off to the browser or the operating system, and when they finish, their callbacks go into a queue. The loop picks them up when the thread is free. Now, the one detail that makes this an interview question: there are two counters, not one. And one of them always gets emptied completely before the waiter looks at the other."
+      },
+      "headline": "One call stack, two queues: microtasks drain completely before the next macrotask runs.",
+      "points": [
+        {
+          "point": "The call stack runs synchronous code to completion. JavaScript never preempts a running function.",
+          "say": "The first rule, and everything else follows from it: once a function starts running, it runs to the end. Nothing interrupts it. There is no scheduler that pauses your function halfway to let something else run. So if you write a loop that takes two seconds, the page is frozen for two seconds. The user clicks and nothing happens, not because the click was lost, but because its handler is sitting in a queue waiting for your loop to finish. This is why blocking the thread is the cardinal sin in JavaScript, and why every slow operation in the language is asynchronous by design."
+        },
+        {
+          "point": "Macrotasks: setTimeout, setInterval, I/O callbacks, message events. One per loop iteration.",
+          "say": "Macrotasks are the regular queue. A setTimeout callback goes here. So does setInterval, so do I O callbacks, and so do user events like clicks. Here is the detail that matters: on each turn of the loop, the engine takes exactly one macrotask. Not all of them. One. It runs it to completion, and then, before taking the next one, it goes and looks at the other queue. That ordering is the whole question."
+        },
+        {
+          "point": "Microtasks: promise callbacks, queueMicrotask, MutationObserver. The whole queue drains each turn.",
+          "say": "Microtasks are the priority queue. Promise callbacks live here: every then, every catch, every resumption after an await. And unlike macrotasks, these do not go one at a time. After each macrotask, the engine drains the entire microtask queue. Every single one, until it is empty. Why the privilege? Because promises are meant to feel immediate. When you resolve a promise, you want the then to run right now, as soon as the current code finishes, not after some timer that was scheduled before it. Giving promises their own high-priority queue is what makes that true."
+        },
+        {
+          "point": "A microtask that queues another microtask is processed in the same drain: that can starve the loop.",
+          "say": "And now the consequence that catches people out. If a microtask, while running, adds another microtask, that new one also gets processed in the same drain. The engine does not say, that one arrived late, it goes in the next round. It keeps going until the queue is genuinely empty. So an infinite chain of promises freezes the page forever: timers never run, rendering never happens, the tab locks up. Whereas an infinite chain of setTimeout does not freeze anything, because each one waits its turn and the browser gets to breathe in between. Same infinite loop, completely different outcome, and the difference is which queue it lives in. That is the exam question."
+        },
+        {
+          "point": "In the browser, rendering happens between macrotasks, after microtasks drain, so layout thrash lives here.",
+          "say": "So where does painting fit in? Between macrotasks, after the microtask queue is empty. The browser wants to repaint about sixty times a second, but it can only do it when the thread is free. That means if your code never lets the loop breathe, the browser never gets its turn to paint. This is the exact mechanism behind a frozen interface: it is not that the browser is confused, it is that it never got the thread back."
+        },
+        {
+          "point": "Node adds phases: timers, pending, poll, check (setImmediate), close, plus process.nextTick ahead of promises.",
+          "say": "Node organizes the same idea into explicit phases: timers first, then pending callbacks, then poll where I O lands, then check where setImmediate runs, then close callbacks. And Node adds process dot nextTick, which has even higher priority than promise microtasks. It is worth knowing this exists if you work in Node, but for an interview the browser model is what gets asked, and the two-queue idea transfers directly."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "console.log('1');\nsetTimeout(() => console.log('2'), 0);\nPromise.resolve().then(() => console.log('3'));\nqueueMicrotask(() => console.log('4'));\nconsole.log('5');\n\n// 1, 5, 3, 4, 2",
+        "say": "Let's trace this, because it is the classic version of the question. The engine runs top to bottom. It prints one. It sees setTimeout and hands it to the browser, which will put the callback in the macrotask queue. It sees the promise and puts its callback in the microtask queue. Same for queueMicrotask. Then it prints five. Now the synchronous code is done and the stack is empty, so the loop takes over. First it drains microtasks: three, then four, in the order they were queued. Only then does it take a macrotask: two. So the answer is one, five, three, four, two. Notice that setTimeout with a delay of zero still comes last. Zero does not mean now: it means put this in the macrotask queue as soon as possible, and the microtask queue always gets served first."
+      },
+      "tradeoff": {
+        "point": "Senior signal: know that await resumes as a microtask, so awaiting in a loop yields far less than you think.",
+        "say": "Here is the detail that separates a senior answer. An await resumes as a microtask, not a macrotask. So people write a loop over a hundred thousand items, add an await inside thinking it will let the browser breathe, and it does not help at all, because each resumption goes into the priority queue that gets fully drained before rendering. If you genuinely need to yield to the browser, you need a real macrotask: a setTimeout with zero, or better, scheduler dot yield, which exists precisely for this and lets the browser paint and handle input before continuing."
+      }
+    },
+    {
+      "n": 2,
+      "id": "javascript-02",
+      "tag": "Closures",
+      "question": "What is a closure, how is it implemented, and how can closures cause memory leaks?",
+      "intuition": {
+        "line": "A function that leaves the room but keeps the key to it.",
+        "say": "Normally when a function finishes, its local variables disappear. That is how it should work: the space gets reclaimed and life goes on. But there is a case where they do not disappear, and that case is a closure. Imagine you define a function inside another function, and the outer one returns it. The outer function has finished, so its variables should be gone. But the inner function still refers to them. If they vanished, that inner function would be broken. So the engine keeps them alive. The image I like is leaving a room but keeping the key. You are not inside anymore, nobody else can get in, but you can open the door whenever you want and read what is in there. That is a closure: a function plus its private room. This is enormously useful: it is how you get private state, counters, caches, configured functions. But notice the flip side, which is what interviewers actually want to hear: as long as you hold the key, the room cannot be demolished. And that is exactly where memory leaks come from."
+      },
+      "headline": "A closure is a function plus a live reference to the scope it was created in: the scope outlives the call.",
+      "points": [
+        {
+          "point": "A function captures the environment record where it was defined, not the values at call time.",
+          "say": "The precise definition matters here. A closure captures the variable, not a copy of its value. It is a live window, not a photograph. So if the variable changes after the closure was created, the closure sees the new value. People often assume it froze whatever was there at the moment of creation, and that assumption produces bugs that are genuinely hard to track down."
+        },
+        {
+          "point": "Because the inner function holds the scope alive, the outer frame is not garbage collected when it returns.",
+          "say": "Mechanically, here is what happens. Normally a function's local variables live on the stack and get discarded the instant it returns. When there is a closure, the engine notices that someone still refers to them, so it moves that scope onto the heap where it can survive. That promotion is the entire implementation. Everything closures let you do, counters that remember, private state, memoization, is a consequence of that one decision."
+        },
+        {
+          "point": "Classic uses: data privacy, partial application, memoization caches, and once-only initialization.",
+          "say": "What are they actually for? Privacy, mostly. Before private class fields existed, a closure was the only way in JavaScript to have a variable that code outside genuinely could not reach. Also memoization, where the cache lives in the closure instead of polluting the outside world. And configured functions: a logger that already knows its module name, built once and used everywhere."
+        },
+        {
+          "point": "Leak pattern 1: a long-lived listener or interval closing over a large object keeps that object reachable.",
+          "say": "Now the leaks, which is where this becomes a senior question. The first pattern is a long-lived callback. You register an event listener, or start an interval, and that callback captures a big object: a component, a dataset, a DOM subtree. As long as the listener is registered, that object is reachable, so the garbage collector cannot touch it. You removed the component from the screen, the user moved on, and the memory is still held by a listener nobody ever removed. In a single page application where components mount and unmount all day, that accumulates until the tab crawls."
+        },
+        {
+          "point": "Leak pattern 2: all closures from the same parent share one scope object, so one holds them all alive.",
+          "say": "The second pattern is subtler and worth knowing because it sounds like magic when it happens. In V eight, all the closures created inside the same function share a single context object. So if one tiny closure survives, a small callback you kept a reference to, it keeps that whole shared context alive, including a huge variable that a completely different closure was using. They were never related in your mind, but they are neighbours in memory, and one of them is holding the door open for the other."
+        },
+        {
+          "point": "Fixes: null out big captures, unsubscribe on teardown, use WeakMap or WeakRef for caches keyed by objects.",
+          "say": "The fixes are concrete. Always unsubscribe when you tear something down: that is the single highest-value habit. Explicitly null out large variables when you are done with them, so the closure stops holding them even if it survives. And for caches keyed by objects, use WeakMap instead of Map: entries disappear on their own when the key becomes unreachable, so the cache cannot be the reason something stays in memory."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "function makeCounter() {\n  let count = 0;              // captured, lives on the heap\n  return {\n    inc: () => ++count,\n    get: () => count,\n  };\n}\n\n// The classic var-in-a-loop bug\nfor (var i = 0; i < 3; i++) setTimeout(() => console.log(i)); // 3,3,3\nfor (let i = 0; i < 3; i++) setTimeout(() => console.log(i)); // 0,1,2",
+        "say": "Two things here. In makeCounter, both returned functions close over the same count variable, so they share state: that is one private room with two doors. Nothing outside can reach count except through them. And then the loop, which is the interview classic. With var, there is a single i for the entire loop, so all three callbacks captured the same box; by the time they run, the loop is finished and that box holds three. With let, each iteration creates a fresh binding, so each callback captured a different box, and you get zero, one, two. Identical code, opposite results, and the difference is entirely about what the closure captured."
+      },
+      "tradeoff": {
+        "point": "Trade-off: closures allocate. In hot paths, a shared method on a prototype beats a closure per instance.",
+        "say": "The trade-off worth stating: every closure is an object allocated on the heap. If you create thousands of instances, each carrying its own closures, that is thousands of allocations where a single shared method on the prototype would have done. In practice this is rarely your bottleneck, and I would not sacrifice clarity for it. But knowing that closures have a memory cost, and being able to say when it matters, is the difference between using them by habit and using them on purpose."
+      }
+    },
+    {
+      "n": 3,
+      "id": "javascript-03",
+      "tag": "Prototypes",
+      "question": "Explain prototypal inheritance. How does the prototype chain relate to the class keyword?",
+      "intuition": {
+        "line": "Objects do not copy behaviour: they ask an older object for it.",
+        "say": "In most languages, a class is a mould. You define it, you stamp out objects, and each object carries its own copy of the structure. JavaScript does not work that way at all, and this is the single biggest conceptual difference people trip over. Here, an object does not copy anything from anywhere. What it has is a hidden pointer to another object. And the rule is simple: if you ask me for a property I do not have, I will ask the object I point at. If he does not have it either, he asks the one he points at. And so on, until someone has it or the chain ends in null. That chain of pointers is the prototype chain, and it is the entire inheritance mechanism of the language. Now, years later, the class keyword arrived. And here is the thing people expect to be false and is true: class changed nothing underneath. It is nicer syntax over exactly the same pointers. Understanding that is what lets you debug the weird cases, because when something goes wrong, what you are looking at is a chain, not a mould."
+      },
+      "headline": "Objects delegate to other objects through an internal link; class is syntax sugar over that same chain.",
+      "points": [
+        {
+          "point": "Every object has an internal [[Prototype]] link, reachable via Object.getPrototypeOf.",
+          "say": "Every object carries a hidden pointer to another object, and you can read it with Object dot getPrototypeOf. When you access a property, the engine looks at the object itself first. If it is not there, it follows the pointer and looks again. It keeps walking until it finds the property or reaches null, at which point you get undefined. That walk happens on every single property access, which is why the shape of the chain has performance consequences."
+        },
+        {
+          "point": "Functions have a .prototype object; new sets the instance's [[Prototype]] to it.",
+          "say": "So where does that pointer get set? By the new operator. Every function has a property called prototype, which is confusingly not its own prototype, but the object that will become the prototype of instances it creates. When you call new Foo, the engine creates an empty object, points it at Foo dot prototype, and runs the constructor with this bound to it. That is why methods defined on the prototype are shared by every instance instead of being copied into each one: there is genuinely one function in memory, and a thousand objects pointing at it."
+        },
+        {
+          "point": "Lookup is delegation, not copying: changing the prototype affects every existing instance instantly.",
+          "say": "The consequence to internalize is that this is delegation, not copying. If you add a method to a prototype after you have already created a thousand objects, all thousand of them have it immediately. They did not need updating, because they never had a copy: they only ever had the pointer. This is powerful and it is also why monkey-patching built-in prototypes is dangerous: you are changing behaviour for every object in the program, including code you did not write."
+        },
+        {
+          "point": "class gives you the same chain plus: strict mode, non-enumerable methods, and a required new.",
+          "say": "So what does class actually add, if the chain is the same? Real semantics, and they are all improvements. Class bodies are always strict mode. Methods are non-enumerable, so they do not show up when you iterate an object's keys, which was a genuine nuisance with the old constructor-function pattern. Calling a class without new throws immediately, instead of silently running with this bound to the global object and quietly corrupting it. And extends wires up the static side too, so static members inherit as well."
+        },
+        {
+          "point": "super works via [[HomeObject]], which is why extracted methods lose super but keep this via bind.",
+          "say": "One mechanism worth knowing because it explains a confusing error. Super does not resolve through this. It uses a separate internal slot that remembers the object where the method was originally defined. That means if you pull a method off a class and attach it to a different object, this can be fixed with bind but super cannot: it is still looking at the original home. That is why copying methods around breaks in ways that seem to make no sense until you know this."
+        },
+        {
+          "point": "Mutating __proto__ after creation deoptimizes: V8 discards the hidden class and falls back to dictionary mode.",
+          "say": "And a performance warning that is genuinely worth knowing. V eight optimizes objects by assuming their shape is stable: it builds internal hidden classes and caches where properties live. Changing an object's prototype after creation invalidates all of that, and the object can drop into dictionary mode, which is dramatically slower for every subsequent access. So set the shape once, at construction, and leave it alone."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "class Animal {\n constructor(name) { this.name = name; }\n speak() { return `${this.name} makes a sound`; }\n}\nclass Dog extends Animal {\n speak() { return `${super.speak()}: a bark`; }\n}\n\nObject.getPrototypeOf(new Dog('Rex')) === Dog.prototype; // true\nObject.getPrototypeOf(Dog.prototype) === Animal.prototype; // true",
+        "say": "The two lines at the bottom make the chain visible, and I would draw this on a whiteboard. A Dog instance points at Dog dot prototype. Dog dot prototype points at Animal dot prototype. Animal dot prototype points at Object dot prototype, which points at null. So when you call speak on the instance, the engine finds it on Dog dot prototype and stops. When speak calls super dot speak, it deliberately starts the search one link further up and finds Animal's version. That is the whole road a property lookup travels, and the class syntax is just a readable way to build it."
+      },
+      "tradeoff": {
+        "point": "Composition over deep chains: long prototype chains slow lookups and couple types. Prefer mixins or plain functions.",
+        "say": "Worth voicing the design opinion. Deep inheritance chains have two costs: every property miss has to walk more links, and more importantly, they couple your types tightly, a change three levels up ripples into everything below. Modern JavaScript has largely moved toward composition: small functions, mixins, and objects that hold collaborators rather than inherit from them. I would keep inheritance to one or two levels and reach for composition beyond that."
+      }
+    },
+    {
+      "n": 4,
+      "id": "javascript-04",
+      "tag": "this binding",
+      "question": "How is `this` determined in JavaScript? Cover arrow functions and the common bugs.",
+      "intuition": {
+        "line": "`this` is not decided where the function is written: it is decided where it is called.",
+        "say": "In most languages, this always means the object the method belongs to, and there is nothing to think about. In JavaScript it is different, and this is genuinely one of the most confusing parts of the language. The same function can see four different values of this depending on how you call it. Not on how you wrote it: on how you call it. So the mental rule to hold on to is: do not look at the definition, look at the call site. Who is to the left of the dot at the moment of invocation? That is your this. If there is no dot, there is no receiver, and you fall back to a default. Everything else is detail. And arrow functions are the exception to all of it, precisely because the language designers got tired of this rule causing bugs in callbacks, so arrows opt out entirely and just take this from wherever they were written."
+      },
+      "headline": "`this` is set by the call site, in four precedence rules: except arrows, which capture it lexically.",
+      "points": [
+        {
+          "point": "1. new binding: `new Foo()` makes `this` the freshly created object.",
+          "say": "Rule one, highest precedence: the new operator. It creates a brand new empty object and binds this to it for the duration of the constructor. Nothing overrides this, which is why you cannot bind your way out of a constructor call."
+        },
+        {
+          "point": "2. Explicit binding: call, apply, bind set `this` to the first argument.",
+          "say": "Rule two: you state it explicitly. Call and apply invoke the function immediately with the this you pass: they differ only in whether you pass arguments as a list or as an array. Bind is different: it does not call the function, it returns a new one with this permanently welded on. And permanently means it: a later call or apply cannot override a bound function's this."
+        },
+        {
+          "point": "3. Implicit binding: `obj.method()` binds `this` to obj, the object left of the dot.",
+          "say": "Rule three is the everyday one: the object to the left of the dot at the moment of the call. Call obj dot method and this is obj. Notice again that this is about the call, not the definition: the very same function, called two different ways, gets two different receivers."
+        },
+        {
+          "point": "4. Default: undefined in strict mode / modules, globalThis in sloppy mode.",
+          "say": "Rule four is the fallback when none of the above apply: a plain call with no dot. In strict mode, and inside ES modules which are always strict, this is undefined and you get a clear error. In old sloppy mode it silently becomes the global object, which meant a typo would write properties onto window instead of throwing. That silent failure is the reason strict mode exists."
+        },
+        {
+          "point": "Arrow functions ignore all four: they close over `this` from the enclosing lexical scope.",
+          "say": "Arrow functions opt out of all four rules. They have no this of their own at all: they capture it from the scope where they were written, exactly like any other variable. That makes them perfect for callbacks, because the callback keeps the this of the surrounding method. And it makes them wrong for object methods and prototype methods, because there this would be whatever was outside the object, which is almost never what you meant."
+        },
+        {
+          "point": "The classic bug: passing a method as a callback detaches it, `setTimeout(obj.method)` loses the receiver.",
+          "say": "And here is the bug you will actually hit. You pass obj dot method as a callback to setTimeout, or to an event listener, or to map. The moment you pass it as a bare reference, you left the dot behind. The function travels alone, and when it is finally called there is no receiver, so this is undefined and you get a TypeError reading a property of undefined. Three ways to fix it: bind the method, wrap it in an arrow so the call site keeps the dot, or define it as a class field with an arrow so it captured this at construction."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "class Timer {\n  constructor() { this.ticks = 0; }\n  badTick() { this.ticks++; }             // detached -> TypeError\n  goodTick = () => { this.ticks++; };      // class field: lexical this\n}\n\nconst t = new Timer();\nsetInterval(t.badTick, 100);              // this === undefined\nsetInterval(t.goodTick, 100);             // works\nsetInterval(() => t.badTick(), 100);      // also works",
+        "say": "Three calls doing the same thing, and one of them breaks. The first passes t dot badTick as a bare reference: the dot is gone, so when setInterval eventually calls it there is no receiver and this is undefined. The second works because goodTick is a class field holding an arrow, and that arrow captured this when the instance was constructed; it carries it wherever it goes. The third works for a different reason: the arrow wrapper means that when it finally runs, it executes t dot badTick with the dot intact, so implicit binding applies normally."
+      },
+      "tradeoff": {
+        "point": "Trade-off: arrow class fields are per-instance allocations and are not on the prototype, harder to spy on in tests.",
+        "say": "The trade-off with arrow class fields is worth knowing. Because each instance gets its own arrow, you allocate one function per instance instead of sharing one on the prototype. And because they are not on the prototype, some test spies and mocking helpers cannot intercept them: they patch the prototype and your instances never look there. For a handful of components none of that matters. For tens of thousands of objects, or for a class you need to mock heavily in tests, it does."
+      }
+    },
+    {
+      "n": 5,
+      "id": "javascript-05",
+      "tag": "Scope & hoisting",
+      "question": "Explain hoisting and the temporal dead zone. How do var, let and const actually differ?",
+      "intuition": {
+        "line": "Nothing moves up: the engine just registers the names before running the code.",
+        "say": "Hoisting is usually taught as declarations being moved to the top of the scope. That explanation helps for about a week and then gets in your way, because it does not explain why let throws instead of giving you undefined. Here is what actually happens. Entering a scope has two steps. Step one: the engine scans the scope and registers every name declared in it. Step two: it runs the code line by line. Nothing physically moves: the names simply exist before the lines that declare them execute. And now the only real difference between var, let and const becomes visible: does the name start with a value, or does it start empty? Var starts initialized to undefined, which is why reading it early gives you undefined instead of an error. Let and const start genuinely uninitialized, and touching them before their declaration line throws. That gap between the name existing and the name having a value has a name: the temporal dead zone. Once you see it as two phases instead of moving code, every hoisting question answers itself."
+      },
+      "headline": "All declarations are hoisted; only var is initialized to undefined. let and const sit in the TDZ until evaluated.",
+      "points": [
+        {
+          "point": "Hoisting is really two phases: the engine creates bindings at scope entry, then evaluates code.",
+          "say": "So to restate it precisely: no code moves anywhere. The engine registers the names first, then executes. Everything people call hoisting is a consequence of names existing before their line runs. Saying it this way in an interview immediately signals that you understand the mechanism rather than the folk explanation."
+        },
+        {
+          "point": "var: function-scoped, initialized to undefined at scope entry, redeclarable, and attaches to globalThis at top level.",
+          "say": "Var has three properties that are all problems. It is function scoped, not block scoped, so declaring it inside an if or a for leaks it to the entire function. It is initialized to undefined immediately, so reading it early fails silently instead of loudly. And it can be redeclared without any complaint, so an accidental duplicate declaration just quietly overwrites. At the top level of a script it also becomes a property of the global object, which is how scripts used to collide with each other."
+        },
+        {
+          "point": "let/const: block-scoped, created but uninitialized, touching them before the declaration throws ReferenceError.",
+          "say": "Let and const fix all three. They are block scoped, so they live only between the braces where they are declared. They cannot be redeclared in the same scope. And they start uninitialized, so reading one before its declaration line throws a clear ReferenceError telling you exactly what you did. That is strictly better than getting undefined and discovering the problem five functions later."
+        },
+        {
+          "point": "const freezes the binding, not the value: you cannot reassign, but you can still mutate the object.",
+          "say": "This is the one people get wrong most often, so be precise about it. Const does not make anything immutable. It freezes the binding: the association between the name and the value. You cannot point that name at something else. But if it points at an object or an array, the contents are completely mutable: you can push, you can assign properties, you can delete. What is frozen is the label, not what is in the box. For actual immutability you need Object dot freeze, and even that is only one level deep."
+        },
+        {
+          "point": "Function declarations are fully hoisted and callable early; function expressions are not.",
+          "say": "Function declarations are the special case: they are fully hoisted, body included, so you genuinely can call one on a line above where it is written. That is why you can organize a file with the main logic at the top and helpers below. Function expressions and arrow functions get no such treatment: they follow the rules of whatever variable holds them, so a const holding an arrow is in the temporal dead zone like any other const."
+        },
+        {
+          "point": "The TDZ is a feature: it turns silent undefined bugs into loud errors, and enables per-iteration loop bindings.",
+          "say": "It is worth framing the temporal dead zone as a feature rather than a quirk, because that is how it was designed. It converts an entire class of silent bugs, reading a variable before it was ready and getting undefined, into an immediate, unmissable error at the exact line. And it is what makes per-iteration bindings possible in for-let loops, which is what fixes the classic callback-in-a-loop bug we saw with closures."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "console.log(a); // undefined (hoisted + initialized)\nvar a = 1;\n\nconsole.log(b); // ReferenceError: Cannot access 'b' before initialization\nlet b = 2;\n\nconst cfg = { retries: 3 };\ncfg.retries = 5; // fine, mutation\ncfg = {}; // TypeError, reassignment",
+        "say": "Three blocks that show the whole model. In the first, the name a exists and holds undefined, so the log succeeds and you learn nothing is wrong until much later. In the second, the name b exists but has no value yet, so the engine throws with a message that literally tells you the problem. And the third is the const distinction: changing a property inside the object is fine because the binding still points at the same object, but pointing the name at a different object is exactly what const forbids."
+      },
+      "tradeoff": {
+        "point": "Practical rule: const by default, let when you must reassign, var never in new code.",
+        "say": "The practical rule I give teams: const by default, let only when you genuinely need to reassign, and var never in new code. The reason is not purity, it is signal. If almost everything is const, then a let appearing in a diff means something changes over time, and that draws the reviewer's attention to exactly the place where mutation-related bugs live. You are using the keyword to communicate, not just to declare."
+      }
+    },
+    {
+      "n": 6,
+      "id": "javascript-06",
+      "tag": "Coercion",
+      "question": "Explain type coercion. When would you ever use == over ===, and what are the traps?",
+      "intuition": {
+        "line": "Double equals asks 'could these be made equal?'. Triple equals asks 'are these the same?'.",
+        "say": "JavaScript has two equality operators, and the reason is historical: the language was designed to be forgiving for beginners writing small scripts. Double equals tries to help you. If the two sides are different types, it converts one of them and compares again. The intention was kindness. The problem is that the conversion rules are long, asymmetric and unintuitive, to the point where equality stops being transitive. You can have A equals B, and B equals C, and A not equal to C, which breaks the most basic expectation anyone has about the word equals. Triple equals does not help at all: different types, false, conversation over. And because that is predictable, it is what you should use essentially always. There is exactly one case where double equals earns its place, and it is worth knowing because interviewers ask specifically to see whether you know it or just memorized never use double equals."
+      },
+      "headline": "=== compares type and value; == runs the abstract equality algorithm, which coerces before comparing.",
+      "points": [
+        {
+          "point": "=== is strict: different types are immediately unequal. No conversion happens.",
+          "say": "Triple equals is the simple one. If the types differ, the answer is false immediately, with no conversion attempted. If the types match, it compares the values directly. That predictability is the whole argument for making it your default."
+        },
+        {
+          "point": "== applies rules: null == undefined, string/number compares numerically, objects go through ToPrimitive.",
+          "say": "Double equals runs an actual algorithm from the specification. If one side is a string and the other a number, the string gets converted to a number. If one side is an object and the other a primitive, the object goes through ToPrimitive, which tries Symbol dot toPrimitive, then valueOf, then toString. And null is special: it only equals undefined and nothing else, not zero, not empty string."
+        },
+        {
+          "point": "The one legitimate use: `x == null` checks for null or undefined in a single, idiomatic expression.",
+          "say": "And that null rule gives you the one genuinely useful case. Writing x double equals null checks for null and undefined together in a single expression, which is exactly what you usually want and much cleaner than checking both explicitly. Most style guides, including Airbnb's, allow precisely this exception and nothing else."
+        },
+        {
+          "point": "Traps: [] == false is true, '0' == false is true, but [] == ![] is also true. NaN !== NaN.",
+          "say": "The traps are famous and worth having ready. An empty array double equals false is true, because the array converts to an empty string which converts to zero. String zero equals false for the same reason. And NaN is not equal to itself under either operator, which follows the floating point standard but means you need Number dot isNaN to test for it."
+        },
+        {
+          "point": "Object.is is === plus two fixes: NaN equals NaN, and +0 is distinct from -0.",
+          "say": "Object dot is behaves like triple equals with two corrections: NaN does equal NaN, and positive zero is distinguished from negative zero. This is not trivia: React uses exactly this comparison to decide whether state changed and whether to re-render, so knowing it explains React's bailout behaviour."
+        },
+        {
+          "point": "Falsy values, memorized: false, 0, -0, 0n, '', null, undefined, NaN. Everything else is truthy.",
+          "say": "And you should simply memorize the falsy list, because it comes up constantly: false, zero, negative zero, zero as a bigint, empty string, null, undefined, and NaN. Everything else is truthy: including the empty array and the empty object, which catches people out because in most other languages an empty collection is falsy."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "0 == '';            // true   ('' -> 0)\n0 == '0';           // true\n'' == '0';          // false  (both strings, no coercion)\nnull == undefined;  // true\nnull == 0;          // false  (null only equals undefined)\nNaN === NaN;        // false\nObject.is(NaN, NaN);// true\n\n// The senior-safe pattern:\nif (value ?? undefined) {}      // nullish, not falsy",
+        "say": "Look at the first three lines as a group, because together they make the argument better than any explanation. Zero equals empty string. Zero equals string zero. And yet empty string does not equal string zero, because when both sides are already strings, no conversion happens and they are compared character by character. Equality that is not transitive. That single observation is why every serious codebase bans double equals except for the null check."
+      },
+      "tradeoff": {
+        "point": "Use?? and?. instead of || when 0 or '' are valid values: || silently swallows them.",
+        "say": "One modern point that follows directly from the falsy list. Using logical or to supply a default silently swallows zero and empty string, because both are falsy. So a quantity of zero becomes your default of one, and an empty description becomes placeholder text. The nullish coalescing operator only falls back on null or undefined, which is almost always what you actually meant. Switching defaults from double pipe to double question mark fixes a surprising number of quiet bugs."
+      }
+    },
+    {
+      "n": 7,
+      "id": "javascript-07",
+      "tag": "Promises",
+      "question": "Compare Promise.all, allSettled, race and any. How do you handle partial failure?",
+      "intuition": {
+        "line": "Four ways to wait for a group: the difference is what happens when one of them fails.",
+        "say": "Picture ten requests in flight and you need to decide when to continue. The interesting question is never how to wait: it is what to do when one of them fails, and the four combinators are four different answers to exactly that. All says: if any one fails, the whole thing failed, tell me immediately. allSettled says: I do not care whether they succeeded, tell me how each one went and let me decide. Race says: whoever finishes first, win or lose, that is my answer. And any says: give me the first one that succeeds and ignore the failures unless they all fail. Notice that choosing between them is not really a technical decision: it is a product decision. Can this feature work with partial data? Is one missing widget acceptable? That is why interviewers like this question: the four APIs are easy to memorize, but knowing which one a given feature needs shows you think about failure as a normal condition rather than an exception."
+      },
+      "headline": "all fails fast, allSettled never rejects, race settles on the first outcome, any resolves on the first success.",
+      "points": [
+        {
+          "point": "Promise.all: resolves with an ordered array, rejects immediately on the first rejection.",
+          "say": "All resolves with an array of results in the order you passed the promises in, not the order they completed: that ordering guarantee is genuinely useful and people often do not realize it is guaranteed. And it rejects the moment any single one fails, with that one's reason."
+        },
+        {
+          "point": "Critical: all does not cancel the others, they keep running, and their rejections can go unhandled.",
+          "say": "Here is the detail that matters in production. Failing fast does not cancel anything. The other nine requests keep running to completion; you simply stopped listening to them. They still consume bandwidth and connections, and if one of them rejects afterwards, you can get an unhandled rejection warning for a promise you thought you had dealt with. Real cancellation requires AbortController: the combinator cannot do it for you."
+        },
+        {
+          "point": "Promise.allSettled: always resolves, with {status, value} or {status, reason} per entry. Best for partial success.",
+          "say": "allSettled never rejects at all. It always resolves with an array where each entry tells you the status and either the value or the reason. This is what you want whenever partial success is acceptable: a dashboard where three of four widgets loading is fine, or a batch import where you want to process what you can and report what failed."
+        },
+        {
+          "point": "Promise.race: settles with the first promise to settle, success or failure. Used for timeouts.",
+          "say": "Race settles with whatever finishes first, regardless of whether it succeeded or failed. The canonical use is racing a real request against a timer that rejects, so a hung request becomes a clean timeout error. Just remember it does not cancel the loser, which is exactly why the timeout pattern needs AbortController alongside it."
+        },
+        {
+          "point": "Promise.any: resolves with the first success, ignores rejections, throws AggregateError only if all fail.",
+          "say": "Any is the optimistic sibling of race. It ignores rejections and gives you the first success. It only rejects if every single one fails, and then you get an AggregateError containing all the individual reasons. It fits redundancy: several mirrors of the same resource, several regions, several providers, take whichever answers correctly first."
+        },
+        {
+          "point": "Unbounded fan-out is the real risk: cap concurrency with a pool instead of mapping 5,000 items into all.",
+          "say": "And the risk nobody mentions until it happens in production: mapping a large array straight into Promise dot all. Five thousand items means five thousand simultaneous requests. You will exhaust sockets, get rate limited, or run out of memory, and you will do it to a downstream service that did nothing wrong. What you want is a bounded pool that keeps a fixed number in flight."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "// Timeout pattern with real cancellation\nconst ac = new AbortController();\nconst timer = setTimeout(() => ac.abort(), 3000);\ntry {\n  const res = await fetch(url, { signal: ac.signal });\n} finally { clearTimeout(timer); }\n\n// Partial failure\nconst results = await Promise.allSettled(tasks);\nconst ok = results.filter(r => r.status === 'fulfilled').map(r => r.value);\nconst failed = results.filter(r => r.status === 'rejected');",
+        "say": "The first block is the correct timeout, and it is worth contrasting with the naive version. Racing against a rejecting timer gives you the error but leaves the request running. Passing an AbortController signal actually aborts the underlying request, freeing the connection. And note the finally clearing the timer: otherwise a fast response still leaves a pending timeout holding the event loop open, which matters a lot in Node where it keeps the process alive."
+      },
+      "tradeoff": {
+        "point": "Senior signal: mention AbortController for cancellation and a concurrency pool for fan-out. Both are always missing.",
+        "say": "If you take one thing from this question for an interview, take this: the two things missing from almost every mid-level answer are cancellation and concurrency control. Everyone can list the four combinators. Bringing up AbortController and a bounded worker pool without being prompted is what signals you have actually run this in production and watched it fall over."
+      }
+    },
+    {
+      "n": 8,
+      "id": "javascript-08",
+      "tag": "async/await",
+      "question": "What does async/await actually compile to, and what is the most common performance mistake with it?",
+      "intuition": {
+        "line": "await is a pause button, and pausing inside a loop makes ten parallel things run one after another.",
+        "say": "The thing to understand about await is that it does not make your code synchronous, even though it reads that way. It pauses your function and lets the rest of the program keep running, then resumes exactly where it left off when the value is ready. The engine achieves this by rewriting your function into something that can be suspended and restarted: a state machine that remembers which line it was on. That is genuinely elegant, and it is also the source of the most common performance mistake in modern JavaScript. Because await reads like ordinary sequential code, people forget that every await is a real wait. So they write a loop, put an await inside it, and turn ten independent operations that could have run together into ten that run one after another. Ten calls of two hundred milliseconds become two seconds instead of two hundred milliseconds. The code looks completely reasonable. It passes review. And it is ten times slower than it needs to be, because you asked for the results one at a time."
+      },
+      "headline": "async/await is a state machine over promises: the classic mistake is awaiting sequentially inside a loop.",
+      "points": [
+        {
+          "point": "An async function always returns a promise; a thrown error becomes a rejection.",
+          "say": "First, the contract. An async function always returns a promise, even if you return a plain number: the number gets wrapped. And a throw inside it does not propagate as a synchronous exception; it becomes a rejection of that promise. That matters because a caller who forgot to await, and wrapped the call in a try catch, will not catch anything. The error surfaces as an unhandled rejection somewhere else entirely."
+        },
+        {
+          "point": "await suspends the function and resumes it as a microtask when the promise settles.",
+          "say": "Mechanically, when the engine hits an await it saves the state of the function, which line, which local variables, registers a continuation on the promise, and returns control to the caller. When the promise settles, that continuation is queued as a microtask, and the function picks up exactly where it stopped. Understanding that it is a microtask connects this back to the event loop question and explains why awaiting does not let the browser paint."
+        },
+        {
+          "point": "await on a non-promise still yields one microtask tick: it is never fully synchronous.",
+          "say": "A small but real detail: awaiting a value that is not a promise still costs you one microtask tick. The engine wraps it and schedules the resumption. So await is never fully synchronous, which occasionally matters when ordering is subtle: code after the await runs later than code that comes after the whole function call."
+        },
+        {
+          "point": "The big mistake: `for (const x of xs) await f(x)` serializes independent work. Kick off first, await after.",
+          "say": "And here is the mistake. Awaiting inside a for loop, when the operations do not depend on each other, serializes work that had no reason to be serial. The fix is to start them all first and await the collection afterwards: map to promises, then Promise dot all. One line of difference, an order of magnitude in latency. I would check for this pattern in any code review of async code."
+        },
+        {
+          "point": "try/catch around await works normally, but you lose the async stack unless the runtime supports zero-cost traces.",
+          "say": "The readability win is real: try catch around an await works exactly as it does with synchronous code, which is enormously better than threading error callbacks through a then chain. And modern V eight gives you zero-cost async stack traces, so the stack actually shows you the logical call path across awaits rather than stopping at the event loop boundary, which used to make debugging async code genuinely painful."
+        },
+        {
+          "point": "Top-level await exists in ES modules and blocks that module's evaluation, plus every importer of it.",
+          "say": "Top-level await is available in ES modules and is very convenient for things like loading configuration before exporting. The caveat is that it blocks the evaluation of that module and, transitively, everything that imports it. So one module awaiting a slow resource at the top level can serialize your entire startup path without anyone realizing where the delay came from."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "// Serial: 10 x 200ms = 2000ms\nfor (const id of ids) results.push(await fetchUser(id));\n\n// Parallel: ~200ms\nconst results = await Promise.all(ids.map(fetchUser));\n\n// Parallel but bounded (the production answer)\nasync function pool(items, limit, fn) {\n const out = []; const running = new Set();\n for (const it of items) {\n const p = fn(it).then(r => (running.delete(p), r));\n running.add(p); out.push(p);\n if (running.size >= limit) await Promise.race(running);\n }\n return Promise.all(out);\n}",
+        "say": "Three versions worth comparing. The first waits for each user before requesting the next: ten times slower for no benefit. The second fires all ten immediately and waits for the group, which is the fix people usually give. The third is what I would actually ship: it keeps a fixed number of requests in flight, using Promise dot race to wait until a slot frees up before starting the next. You get the parallelism without opening five thousand connections when the array turns out to be large."
+      },
+      "tradeoff": {
+        "point": "Sequential is correct when calls depend on each other or you must respect rate limits: say why, do not just parallelize.",
+        "say": "The nuance that matters: sequential is sometimes exactly right. When each call needs the previous result, when ordering must be preserved because you are applying changes in sequence, or when the downstream API rate limits you and parallelism just earns you four twenty-nines. So the senior answer is not always parallelize: it is knowing which of the two you chose and being able to say why. Someone who reflexively parallelizes everything will eventually corrupt data by applying updates out of order."
+      }
+    },
+    {
+      "n": 9,
+      "id": "javascript-09",
+      "tag": "Debounce & throttle",
+      "question": "Implement debounce and throttle. When do you use each?",
+      "intuition": {
+        "line": "Debounce waits for you to stop. Throttle lets one through every so often, no matter what.",
+        "say": "Both of these limit how often a function runs, and they are constantly confused, so it helps to have one image that separates them permanently. Think of an elevator. Debounce is the elevator whose doors stay open as long as people keep arriving, and only closes once nobody has arrived for three seconds. If people keep coming, it never leaves. Throttle is the elevator on a schedule: it departs every thirty seconds with whoever happens to be inside, no matter how many people arrive in between. Now apply that. Search as you type is debounce, because you only care about the final text: firing a request per keystroke is wasteful and the intermediate results are useless. Tracking scroll position is throttle, because you want regular samples along the way; waiting for the user to stop scrolling would defeat the purpose. The question is always: do I want the final value, or do I want a steady sample?"
+      },
+      "headline": "Debounce waits for silence and fires once; throttle fires at a fixed maximum rate while events keep coming.",
+      "points": [
+        {
+          "point": "Debounce: reset a timer on every call, run only after N ms of quiet. Ideal for search-as-you-type.",
+          "say": "Debounce works by restarting its timer on every call. Each new event cancels the pending one, so the function only runs once things go quiet for the specified interval. That fits search boxes, autosave, resize handlers, and validation: anywhere the intermediate states are noise and only the final state matters."
+        },
+        {
+          "point": "Throttle: run at most once per interval, dropping or coalescing calls in between. Ideal for scroll and mousemove.",
+          "say": "Throttle guarantees a maximum rate: at most one call per interval regardless of how many events arrive. It fits scroll position tracking, mousemove, drag handling, and analytics: cases where you want a steady stream of samples rather than one final answer, and where dropping the intermediate ones is fine."
+        },
+        {
+          "point": "Leading vs trailing edge matters: leading feels responsive, trailing guarantees the last value is not lost.",
+          "say": "Both take a leading or trailing edge option and the choice is user-visible. Leading edge fires on the first event, so the interface responds instantly. Trailing edge fires after the interval, so you are guaranteed not to lose the final value. Most production implementations do both: respond immediately, and also make sure the last event is not dropped."
+        },
+        {
+          "point": "Always expose a cancel/flush method: components unmount mid-timer and you must clear it.",
+          "say": "A production implementation exposes cancel, and usually flush. The reason is lifecycle: a component unmounts while a timer is pending, the callback fires, and it tries to update something that no longer exists. In React that used to produce a warning; now it just silently wastes work or throws. Cancel on teardown is not optional."
+        },
+        {
+          "point": "In React, wrap in useMemo/useRef: a debounced function recreated every render debounces nothing.",
+          "say": "And the classic React bug, which I have seen ship more than once: creating the debounced function inside the component body. Every render creates a brand new debounced function with a brand new timer, so nothing is ever actually debounced: each keystroke gets its own independent timer and they all fire. The function has to be stable across renders, via useMemo, useRef, or a custom hook."
+        },
+        {
+          "point": "For scroll and resize specifically, prefer requestAnimationFrame: it aligns with the paint cycle.",
+          "say": "One refinement worth knowing: for work that is purely visual and driven by scroll or resize, requestAnimationFrame beats both. It runs your callback right before the browser paints, so you get exactly one update per frame, perfectly aligned with rendering, instead of an arbitrary millisecond interval that drifts in and out of sync with the frame rate."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "function debounce(fn, wait) {\n  let t;\n  const d = (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), wait); };\n  d.cancel = () => clearTimeout(t);\n  return d;\n}\n\nfunction throttle(fn, interval) {\n  let last = 0, timer = null, lastArgs;\n  return (...args) => {\n    lastArgs = args;\n    const now = Date.now();\n    if (now - last >= interval) { last = now; fn(...args); }\n    else if (!timer) {\n      timer = setTimeout(() => {\n        last = Date.now(); timer = null; fn(...lastArgs);   // trailing edge\n      }, interval - (now - last));\n    }\n  };\n}",
+        "say": "Debounce is four lines and the whole trick is the clearTimeout on the first line of the handler: every call cancels the pending one. Interviewers do expect the cancel method, so include it. The throttle is more involved because it does both edges: if enough time has passed it fires immediately, and otherwise it schedules a trailing call for the remainder of the interval, storing the latest arguments so the final event is not lost. Notice it stores lastArgs on every call, which is what makes the trailing invocation use the newest data rather than the stale first one."
+      },
+      "tradeoff": {
+        "point": "Trade-off: debounce can starve forever under continuous input. Add a maxWait so it fires at least periodically.",
+        "say": "The trade-off people miss, and it is a real bug: with genuinely continuous input, a pure debounce may never fire at all. If someone types without pausing for thirty seconds, your autosave has saved nothing. Lodash solves this with a maxWait option, which forces an invocation after a maximum delay regardless of activity: effectively a hybrid of the two. Any time you debounce something the user would be upset to lose, you want that."
+      }
+    },
+    {
+      "n": 10,
+      "id": "javascript-10",
+      "tag": "Copying objects",
+      "question": "Shallow vs deep copy: what are the options in modern JavaScript and what does each one break?",
+      "intuition": {
+        "line": "The spread operator copies the box, not what is inside the boxes inside it.",
+        "say": "Here is the moment everyone has lived through. You spread an object thinking you made a copy, you change something in the copy, and the original changes too. That surprise is behind an enormous number of React bugs. The reason is worth being precise about. When you copy an object, what gets copied are its properties. If a property holds a number or a string, you get an independent copy of that value. But if it holds another object, what is stored in the property is a reference: an address. Copying the address gives you a second piece of paper with the same address on it, not a second house. Both objects now point at the very same nested object, and changing it through one is visible through the other. So the real question is never how do I copy this. It is: how deep do I need this copy to be, and what am I willing to lose on the way down? Because as we will see, every deep copy method destroys something."
+      },
+      "headline": "Spread and Object.assign are one level deep; structuredClone is the built-in deep copy, but it drops functions.",
+      "points": [
+        {
+          "point": "Spread and Object.assign copy one level: nested objects are still shared references.",
+          "say": "Spread syntax and Object dot assign copy exactly one level. Top-level primitives become independent; everything nested remains shared. This is the classic React state bug: you spread the state, mutate a nested field of the copy, and you have just mutated the original too. React then compares references, sees no change at the top level, and may not re-render, or worse, re-renders with data that was silently corrupted."
+        },
+        {
+          "point": "JSON.parse(JSON.stringify(x)) is deep but lossy: it destroys Date, Map, Set, undefined, functions and cycles.",
+          "say": "The old JSON round trip does copy deeply, and it destroys things on the way. Dates come back as strings, so any code calling a date method breaks. Map and Set become empty objects, not converted, emptied. Undefined values and functions disappear entirely from the result. NaN and Infinity become null. And a circular reference throws outright. It works for flat data made of strings and numbers, and it silently corrupts everything else."
+        },
+        {
+          "point": "structuredClone is the standard: handles cycles, Date, Map, Set, TypedArray, Blob, RegExp.",
+          "say": "structuredClone is the modern built-in and should be your default for deep copies. It is the same algorithm the browser uses to send data to a Web Worker, which is why it handles the hard cases properly: circular references, Dates that stay Dates, Map, Set, typed arrays, Blobs, RegExp. It is available in every modern browser and in Node seventeen and above, with no dependency."
+        },
+        {
+          "point": "structuredClone still throws on functions, DOM nodes, and class instances lose their prototype.",
+          "say": "But know its limits, because they are sharp. It throws if the object contains a function, a symbol, or a DOM node. And a class instance comes back as a plain object with its prototype stripped, so you get all the data and none of the methods, and any instanceof check afterwards fails. If you clone a domain entity, you get a lookalike, not the thing."
+        },
+        {
+          "point": "Deep copies are O(n): cloning large state on every update is a real performance cost.",
+          "say": "And remember that any deep copy is linear in the size of the structure. That sounds obvious, but people deep clone a large state tree on every keystroke without thinking about it, and then wonder why typing feels sluggish. It is not a theoretical cost; it shows up clearly in a profile."
+        },
+        {
+          "point": "Structural sharing (Immer, Immutable.js) copies only the changed path and reuses the rest.",
+          "say": "The technique that actually scales is structural sharing. Instead of copying everything, you copy only the nodes along the path you changed and reuse every untouched branch by reference. An update then costs the depth of the change rather than the size of the tree. That is what Immer does under the hood, and it is why Redux Toolkit can let you write mutable-looking code that produces correctly immutable results."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "const state = { user: { name: 'Agus', tags: ['a'] }, at: new Date() };\n\nconst shallow = { ...state };\nshallow.user.name = 'X';        // MUTATES the original\n\nconst lossy = JSON.parse(JSON.stringify(state));\ntypeof lossy.at;                 // 'string'  <- Date is gone\n\nconst deep = structuredClone(state);\ndeep.user.name = 'X';            // original is safe\ndeep.at instanceof Date;         // true",
+        "say": "Three attempts at copying the same object, and only one is correct. The spread gives you a new top-level object, but user is the same reference, so assigning to shallow dot user dot name changes the original: the comment is not a warning, it is what happens. The JSON round trip does isolate the nested object, and quietly turns your Date into a string, so the next code that calls a date method on it crashes somewhere unrelated. structuredClone gets both right: the nested object is independent and the Date is still a Date."
+      },
+      "tradeoff": {
+        "point": "Rule of thumb: shallow copy plus discipline beats deep copy. Deep copy is a fix for accidental sharing you did not design away.",
+        "say": "The rule of thumb I would leave you with: reaching for a deep copy is usually a smell. It is a patch for accidental sharing that you could have designed away. If state is flat and normalized, entities in lookup tables keyed by id, referenced by id rather than nested, then updates touch one small record and shallow copies are genuinely sufficient. The deep clone is what you reach for when the shape of the data got away from you, and it is worth asking whether fixing the shape is the better move."
+      }
+    }
+  ]
+}

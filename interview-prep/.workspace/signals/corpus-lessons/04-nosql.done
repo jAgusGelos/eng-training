@@ -1,0 +1,16 @@
+status: ok
+finished_at: 2026-07-31T01:25:09-03:00
+outputs:
+  - lessons/0401-familias-nosql-y-criterio.html
+  - lessons/0402-cap-pacelc-consistencia.html
+  - lessons/0403-embeber-referenciar-transacciones.html
+  - lessons/0404-indices-y-aggregation-mongo.html
+  - lessons/0405-sharding-replicacion-wide-column.html
+  - lessons/0406-redis-en-serio.html
+  - lessons/0407-especializados-dynamo-grafo-vector-busqueda.html
+  - reference/nosql.html
+  - assets/nosql-dtree.js
+  - research/manifest-nosql.json
+  - research/resources-nosql.md
+  - learning-records/nosql-0001-medir-antes-de-repetir.md
+notes: 7 lecciones (no 6) porque el corte sugerido metia 4 preguntas del corpus en la 0403 y pasaba los 20 min; parti modelado/transacciones (0403) de indices/aggregation (0404) y corri la numeracion, cubriendo las 20 preguntas. 6 datos del corpus estaban mal y estan corregidos con medicion al lado (sort de 32MB que en Mongo 7 es 100MB y ya no falla, allowDiskUseByDefault, el optimizer que ya sube el $match solo, w:1 que ya no es el default, transacciones 2.4x mas rapidas que 3 escrituras sueltas, HLL 14.1KB y 0.81% es error estandar no cota). Hallazgo propio: pgvector sufre el mismo post-filtrado ANN que los vector stores dedicados (pedi 5, volvieron 2, reproducido con EXPLAIN). Para el orquestador: cree assets/nosql-dtree.js propio porque decision-tree.js es compartido; si otra sesion hizo lo mismo conviene promoverlo a un registry generico. Containers (mongo/redis/postgres) bajados.

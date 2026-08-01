@@ -1,0 +1,759 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0806 · La infraestructura entre el usuario y vos</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/fundamentals-lab.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0806 · Fundamentals</p>
+    <h1>La infraestructura entre el usuario y vos</h1>
+    <p class="standfirst">CDN, balanceador, contrato de API, caché HTTP y rate limiting: las cinco
+      piezas que atraviesa un request antes de tocar tu código. Con headers reales de producción y
+      simulaciones propias para los números que no se pueden pedir prestados.</p>
+    <div class="meta-row">
+      <span>20 minutos</span>
+      <span>Corpus: <code>fundamentals-16</code> a <code>fundamentals-20</code></span>
+      <span>Medido en Node v25.1.0 y con <code>curl</code> 8.5.0</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">Por qué esta lección existe</h2>
+
+  <p>En un system design de cuarenta minutos vas a dibujar estas cinco cajas sí o sí. Dibujarlas
+    no te da puntos: todo el mundo las dibuja. Los puntos están en las preguntas de segundo nivel,
+    que son siempre las mismas cinco:</p>
+
+  <ul class="tight">
+    <li>¿Con qué algoritmo reparte el balanceador, y por qué ese?</li>
+    <li>¿Cómo invalidás la CDN cuando publicás algo mal?</li>
+    <li>¿Por qué REST y no GraphQL, o al revés?</li>
+    <li>¿Qué headers de caché ponés en cada tipo de respuesta?</li>
+    <li>¿El rate limit es por IP o por qué, y qué pasa con diez instancias?</li>
+  </ul>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer. Tenés un rate limit de 100 pedidos por minuto con
+      <em>fixed window</em>. Un cliente quiere pasarse. ¿Cuántos pedidos puede meterte, como
+      máximo, en un intervalo de 200 milisegundos? Y la segunda: si el límite es local a cada
+      instancia y tenés diez, ¿cuántos consigue en total?</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p><strong>200 en 200 milisegundos.</strong> Medido: 100 pedidos a las 00:00:59.900 y 100
+        más a las 00:01:00.100. Las dos ventanas son legales, y el cliente te metió el doble del
+        límite en un quinto de segundo. No es un bug de implementación: es cómo funciona
+        <em>fixed window</em>.</p>
+      <p>Y con diez instancias y límite local, <strong>1.000</strong>: cada una lleva su propia
+        cuenta y ninguna sabe de las otras.</p>
+    </div>
+  </div>
+
+  <h2 id="cdn">La CDN: el problema es la velocidad de la luz</h2>
+
+  <p>El argumento es físico y por eso no se discute: la luz en fibra hace unos 200.000 km/s, así
+    que Buenos Aires a Virginia son unos 8.500 km de ida, y con el ruteo real un round trip no baja
+    de 100 a 150 ms. Un servidor más rápido no arregla eso. Lo único que lo arregla es estar más
+    cerca.</p>
+
+  <p>Estos son headers reales, capturados con <code>curl -I</code> mientras escribía la lección:</p>
+
+  <pre><code><span class="c">$ curl -I https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js</span>
+HTTP/2 200
+cache-control: public, max-age=31536000, s-maxage=31536000, immutable
+etag: W/"29ff-qneuTEn1Jbwh3h0E8Ipdc5YsfM4"
+age: 1585389
+x-served-by: cache-fra-eddf8230020-FRA, cache-eze2230025-EZE
+x-cache: HIT, HIT
+vary: Accept-Encoding</code></pre>
+
+  <p>Leelo despacio, porque ahí está media lección. <code>max-age</code> de 31.536.000 es un año.
+    <code>immutable</code> le dice al browser que ni siquiera revalide. <code>age</code> de
+    1.585.389 segundos son <strong>18 días</strong> que esa respuesta lleva en la caché.
+    <code>x-cache: HIT, HIT</code> son dos niveles de caché y los dos acertaron. Y
+    <code>x-served-by</code> tiene el dato más lindo: <strong>EZE</strong>. Ese archivo me lo
+    sirvió un nodo en Ezeiza. Nunca cruzó el Atlántico.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Sitio</th><th><code>Cache-Control</code> real</th><th>Qué está diciendo</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>jsDelivr (asset con versión)</td>
+          <td><code>public, max-age=31536000, immutable</code></td>
+          <td>Un año, sin revalidar. Puede porque la URL tiene la versión adentro</td>
+        </tr>
+        <tr>
+          <td>unpkg (mismo archivo)</td>
+          <td><code>public, max-age=31536000</code></td>
+          <td>Lo mismo sin <code>immutable</code>: revalida al recargar</td>
+        </tr>
+        <tr>
+          <td>developer.mozilla.org</td>
+          <td><code>max-age=2592000, public</code></td>
+          <td>30 días para contenido que cambia poco</td>
+        </tr>
+        <tr>
+          <td>web.dev (artículo)</td>
+          <td><code>no-cache, must-revalidate</code> + <code>vary: Cookie</code></td>
+          <td>Guardala pero preguntá siempre, y la respuesta depende de la cookie</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout key">
+    <span class="label">La estrategia de invalidación que hay que saber decir</span>
+    <p><strong>La mejor invalidación es no necesitarla.</strong> Si el nombre del archivo incluye
+      el hash de su contenido (<code>app.4f2a9c.js</code>), una versión nueva es una
+      <em>URL nueva</em>, que nunca estuvo cacheada. Cacheás un año con <code>immutable</code> y
+      no invalidás jamás. Eso es lo que hace jsDelivr en el header de arriba.</p>
+    <p>El HTML es el que no puede hacer eso, porque su URL es fija. Ese va con
+      <code>max-age=0</code> más <code>s-maxage</code> corto, así el browser revalida y la CDN
+      absorbe la carga.</p>
+    <p>Y para lo que igual hay que invalidar (una API response, una página de producto que
+      cambió), la herramienta es <strong>purga por tag</strong>, no por URL. Le ponés a la
+      respuesta una etiqueta (<code>producto-1234</code>, <code>categoria-zapatos</code>) y cuando
+      el producto cambia purgás la etiqueta, que puede tocar cientos de URLs de una. Purgar por
+      URL de a una no escala en un catálogo.</p>
+  </div>
+
+  <p>Y el tradeoff, que es el que hay que nombrar sin que te lo pidan: cachear mal se propaga
+    <strong>globalmente</strong>. Una respuesta personalizada cacheada en el borde es la data de un
+    usuario servida a todo el mundo, en todos los continentes, hasta que expire. No es teórico: es
+    una clase de incidente recurrente. Por eso <code>private</code> o <code>no-store</code> en todo
+    lo que tenga usuario adentro, y <code>Vary</code> bien puesto.</p>
+
+  <h2 id="balanceador">El balanceador: la parte interesante es el health check</h2>
+
+  <p>Reparte tráfico entre instancias sanas, y eso te da escalado horizontal más disponibilidad.
+    Lo que se pregunta:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th></th><th>Capa 4 (TCP)</th><th>Capa 7 (HTTP)</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Qué entiende</strong></td><td>IP y puerto</td><td>Path, headers, cookies, método</td></tr>
+        <tr><td><strong>Puede rutear por</strong></td><td>Nada del contenido</td><td><code>/api/*</code> a un pool, <code>/img/*</code> a otro</td></tr>
+        <tr><td><strong>TLS</strong></td><td>Pasa a través</td><td>Lo termina, y por eso puede leer</td></tr>
+        <tr><td><strong>Costo</strong></td><td>Muy barato, muy rápido</td><td>Más CPU y más latencia</td></tr>
+        <tr><td><strong>Cuándo</strong></td><td>Volumen alto, protocolo cualquiera</td><td>Casi siempre, en una app web</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>El algoritmo importa más de lo que parece</h3>
+
+  <p>Simulé 50.000 pedidos sobre 5 instancias con la forma real del tráfico: el 95 % tarda 5 ms y
+    el 5 % tarda 500 ms. La utilización queda cerca del 60 %, o sea sin saturar.</p>
+
+  <div class="flab full" data-flab>
+    <script type="application/json">{
+      "titulo": "Round robin contra least connections",
+      "sub": "Simulación propia en Node v25.1.0: 50.000 pedidos, 5 instancias, uno cada 10 ms, 5 % de pedidos pesados de 500 ms. Es un modelo, no un balanceador real: sirve para el orden de magnitud.",
+      "unidad": "ms",
+      "nota": "Round robin le manda al siguiente sin mirar. Si a una instancia le tocó un pedido pesado, los siguientes que le caigan esperan detrás. <b>Least connections</b> mira quién tiene menos trabajo pendiente, y por eso el p99 baja de 2.655 a 395 ms: casi <b>siete veces</b>. La media casi no muestra la diferencia: hay que mirar la cola.",
+      "vistas": [
+        {
+          "nombre": "espera en cola",
+          "grupos": [
+            { "label": "media", "barras": [
+              { "n": "round robin", "v": 379.9, "tono": "slow" },
+              { "n": "least connections", "v": 41.7, "tono": "fast" }] },
+            { "label": "p50", "barras": [
+              { "n": "round robin", "v": 180, "tono": "slow" },
+              { "n": "least connections", "v": 0.5, "tono": "fast", "texto": "0" }] },
+            { "label": "p95", "barras": [
+              { "n": "round robin", "v": 1440, "tono": "slow" },
+              { "n": "least connections", "v": 250, "tono": "fast" }] },
+            { "label": "p99", "barras": [
+              { "n": "round robin", "v": 2655, "tono": "slow" },
+              { "n": "least connections", "v": 395, "tono": "fast" }] },
+            { "label": "peor caso", "barras": [
+              { "n": "round robin", "v": 4140, "tono": "slow" },
+              { "n": "least connections", "v": 605, "tono": "fast" }] }
+          ]
+        }
+      ]
+    }</script>
+  </div>
+
+  <h3>Hashing consistente: qué pasa cuando se cae un nodo</h3>
+
+  <p>Cuando el destino tiene que depender de la clave (una caché particionada, un sistema con
+    afinidad), el reparto ingenuo es <code>hash(clave) % N</code>. Funciona hasta que
+    <code>N</code> cambia:</p>
+
+  <div class="flab full" data-flab>
+    <script type="application/json">{
+      "titulo": "Se cae una instancia de diez: ¿cuántas claves se mudan?",
+      "sub": "100.000 claves, hash MD5, medido en Node v25.1.0. Lo ideal es que se muevan solo las de la instancia caída, o sea el 10 %.",
+      "unidad": "% de claves",
+      "nota": "Con <code>hash % N</code>, sacar un nodo de diez reubica <b>casi todas</b> las claves: si eso es una caché, la vaciaste entera y toda la carga cae sobre la base al mismo tiempo, en el peor momento posible, que es justo cuando acabás de perder una instancia.",
+      "vistas": [
+        {
+          "nombre": "claves reubicadas",
+          "grupos": [{
+            "label": "de 10 nodos a 9",
+            "barras": [
+              { "n": "hash % N", "v": 89.98, "tono": "slow", "texto": "89,98" },
+              { "n": "anillo consistente", "v": 10.35, "tono": "fast", "texto": "10,35" }
+            ]
+          }]
+        },
+        {
+          "nombre": "reparto del anillo",
+          "unidad": "claves por nodo",
+          "grupos": [
+            { "label": "150 réplicas virtuales por nodo (ideal: 10.000)", "barras": [
+              { "n": "nodo más vacío", "v": 8564, "tono": "fast", "texto": "8.564" },
+              { "n": "nodo más lleno", "v": 10628, "tono": "fast", "texto": "10.628" }] },
+            { "label": "1 sola réplica por nodo", "barras": [
+              { "n": "nodo más vacío", "v": 1171, "tono": "slow", "texto": "1.171" },
+              { "n": "nodo más lleno", "v": 36653, "tono": "slow", "texto": "36.653" }] }
+          ]
+        }
+      ]
+    }</script>
+  </div>
+
+  <p>Mirá la segunda vista, que es la parte que casi nunca se cuenta: el anillo consistente
+    <strong>solo</strong> reparte parejo si cada nodo aparece muchas veces en el círculo. Con una
+    réplica por nodo, el más lleno se lleva 36.653 claves y el más vacío 1.171. Con 150 réplicas
+    virtuales, entre 8.564 y 10.628 contra un ideal de 10.000. Las réplicas virtuales no son un
+    detalle de implementación: son lo que hace que la idea funcione.</p>
+
+  <h3>Liveness contra readiness, y por qué se separan</h3>
+
+  <pre><code><span class="c">// liveness: "¿estoy vivo?" -&gt; si falla, reinicíame</span>
+app.get('/healthz', (_, res) =&gt; res.send('ok'));
+
+<span class="c">// readiness: "¿me mandás tráfico?" -&gt; si falla, sacame del pool</span>
+app.get('/readyz', async (_, res) =&gt; {
+  try {
+    await Promise.all([db.query('SELECT 1'), redis.ping()]);
+    res.send('ready');
+  } catch { res.status(503).send('not ready'); }
+});</code></pre>
+
+  <p>Si los mezclás, pasa esto: la base se pone lenta, el health check profundo falla en las diez
+    instancias a la vez, el orquestador reinicia las diez, y ahora tenés la base lenta
+    <em>y</em> cero instancias. Un health check demasiado profundo convierte la degradación de una
+    dependencia en una caída total. Uno demasiado superficial te rutea tráfico a instancias rotas.
+    Separarlos es la respuesta.</p>
+
+  <p>Y las <strong>sticky sessions</strong>: resuelven el handshake de un WebSocket y rompen el
+    reparto parejo, porque una instancia se queda con los usuarios pesados y no la podés sacar sin
+    cortarles la sesión. Lo preferible es instancias sin estado y la sesión afuera, en Redis o en
+    un token firmado.</p>
+
+  <aside class="side">El propio balanceador es un punto único de falla y un salto de red más. Los
+    managed resuelven su redundancia solos; uno propio necesita su failover, típicamente por DNS o
+    con una IP flotante. Si no, eliminaste todos los puntos únicos de falla menos el que está
+    adelante de todos.</aside>
+
+  <h2 id="contrato">REST contra GraphQL: qué se paga y con qué</h2>
+
+  <p>Armé las dos versiones de la misma consulta (un pedido con sus ítems, su cliente y la ciudad
+    del cliente) y las medí:</p>
+
+  <div class="flab full" data-flab>
+    <script type="application/json">{
+      "titulo": "La misma pantalla, dos contratos",
+      "sub": "Servidor propio en Node v25.1.0, localhost, datos con la forma de una API real (muchos campos, pocos usados). Sin latencia de red, o sea el mejor caso posible para REST.",
+      "nota": "Los 1.936 bytes de REST son sobre todo campos que la UI no usa: notas internas, timestamps, documento, preferencias. Y son <b>cuatro</b> viajes: sobre una red real, con 100 ms de round trip, eso son 400 ms contra 100.",
+      "vistas": [
+        {
+          "nombre": "bytes transferidos",
+          "unidad": "bytes",
+          "grupos": [{
+            "label": "traer pedido + ítems + cliente + dirección",
+            "barras": [
+              { "n": "REST, 4 endpoints", "v": 1936, "tono": "slow", "texto": "1.936" },
+              { "n": "GraphQL, 1 query", "v": 199, "tono": "fast", "texto": "199" }
+            ]
+          }]
+        },
+        {
+          "nombre": "viajes y tiempo",
+          "unidad": "ms",
+          "grupos": [
+            { "label": "tiempo total en localhost", "barras": [
+              { "n": "REST (4 viajes)", "v": 33.91, "tono": "slow" },
+              { "n": "GraphQL (1 viaje)", "v": 6.56, "tono": "fast" }] }
+          ]
+        },
+        {
+          "nombre": "el N+1 de los resolvers",
+          "unidad": "consultas",
+          "grupos": [
+            { "label": "10 pedidos, cada uno con su cliente", "barras": [
+              { "n": "sin dataloader", "v": 10, "tono": "slow" },
+              { "n": "con dataloader", "v": 1, "tono": "fast" }] },
+            { "label": "30 pedidos", "barras": [
+              { "n": "sin dataloader", "v": 30, "tono": "slow" },
+              { "n": "con dataloader", "v": 1, "tono": "fast" }] }
+          ]
+        }
+      ]
+    }</script>
+  </div>
+
+  <p>Nueve veces menos bytes y un viaje en vez de cuatro. Si la discusión terminara ahí, GraphQL
+    ganaría siempre. No termina ahí, y antes de seguir hay una corrección que me tengo que hacer a
+    mí mismo:</p>
+
+  <div class="callout note">
+    <span class="label">El argumento de los cuatro viajes envejeció</span>
+    <p>«REST necesita cuatro round trips» viene de la época de HTTP/1.1, donde el browser abría
+      seis conexiones por origen y las encolaba. Con <strong>HTTP/2 y HTTP/3</strong> los cuatro
+      pedidos se multiplexan sobre una sola conexión y salen en paralelo, así que el costo real se
+      parece más a <em>un</em> round trip que a cuatro. Lo que no desaparece es el
+      <strong>over-fetching</strong>: los 1.936 bytes contra 199 siguen siendo 1.936 bytes.</p>
+    <p>Si en una entrevista te dicen «con HTTP/2 eso ya no importa», tienen razón en la mitad. La
+      respuesta buena es separar las dos cosas: la penalidad de <em>viajes</em> la resolvió el
+      protocolo; la de <em>bytes</em> y la de <em>cascadas</em> (cuando el pedido B necesita el
+      resultado de A para saber qué pedir) no.</p>
+  </div>
+
+  <pre><code><span class="c">// REST: freshness y validación, gratis, sin escribir nada</span>
+GET /api/pedidos/1                    -&gt; 200   887 bytes   ETag W/"U7/HOPrlytaL1OB6"
+GET /api/pedidos/1 (If-None-Match)    -&gt; 304     0 bytes
+
+<span class="c">// GraphQL: mismo dato, dos veces</span>
+POST /graphql                         -&gt; 200   199 bytes
+POST /graphql                         -&gt; 200   199 bytes   <span class="c">// sin ETag, sin caché compartida</span></code></pre>
+
+  <p>Eso es lo que GraphQL te cobra. Como todo va por <code>POST</code> a una sola URL, se cae
+    toda la infraestructura de caché que ya existe y es gratis: la del browser, la de la CDN, los
+    proxies, los pedidos condicionales. La reemplazás con caché normalizada del lado del cliente
+    (Apollo, urql), que funciona bien y es código tuyo que hay que mantener.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th></th><th>REST</th><th>GraphQL</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Contrato</strong></td><td>URLs, verbos y códigos de HTTP</td><td>Un schema tipado, un endpoint</td></tr>
+        <tr><td><strong>Caché HTTP</strong></td><td>Gratis y en todas las capas</td><td>La tenés que construir vos</td></tr>
+        <tr><td><strong>Over y under-fetching</strong></td><td>Estructural</td><td>Resuelto por diseño</td></tr>
+        <tr><td><strong>Complejidad</strong></td><td>Se acumula en versiones y endpoints</td><td>Se acumula en el servidor: N+1, límites de query, autorización por campo</td></tr>
+        <tr><td><strong>Autorización</strong></td><td>Por endpoint, fácil de auditar</td><td>Por campo, y hay muchos campos</td></tr>
+        <tr><td><strong>Observabilidad</strong></td><td>Por URL, y toda herramienta la entiende</td><td>Todo es <code>POST /graphql</code>: hay que instrumentar por operación</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout note">
+    <span class="label">Mi criterio, que es opinable</span>
+    <p>La pregunta no es cuál es mejor: es <strong>cuántos clientes distintos tenés y qué tan
+      distintas son sus necesidades</strong>. Con un solo cliente web que vos mismo controlás,
+      adoptar GraphQL es pagar el N+1, los límites de complejidad, la autorización por campo y la
+      caché a mano, a cambio de una flexibilidad que nadie está ejerciendo. Con web, iOS, Android y
+      tres integraciones de partners sobre un grafo rico de datos, la cuenta se da vuelta.</p>
+    <p>Y una salida intermedia que suele ganar y se propone poco: REST con
+      <strong>vistas por caso de uso</strong>. Un endpoint <code>/pantalla-checkout</code> que
+      devuelve solo lo que esa pantalla necesita, cacheable, un viaje, cero over-fetching.
+      Es «poco REST-ful» y resuelve el noventa por ciento del problema con el diez por ciento del
+      costo. Un purista te va a discutir esto, y la discusión vale la pena tenerla.</p>
+  </div>
+
+  <h2 id="cache">Caché HTTP: los tres modos</h2>
+
+  <dl>
+    <dt><strong>Frescura</strong> (<code>max-age</code>)</dt>
+    <dd>La caché responde sola, sin tocar la red. Es el único de los tres que te ahorra el
+      <strong>round trip</strong>.</dd>
+
+    <dt><strong>Validación</strong> (<code>ETag</code> o <code>Last-Modified</code>)</dt>
+    <dd>La caché pregunta «¿cambió?» y recibe un <code>304</code> chiquito si no. Ahorra bytes,
+      <strong>no</strong> ahorra el viaje.</dd>
+
+    <dt><strong><code>stale-while-revalidate</code></strong></dt>
+    <dd>Sirve la copia vieja al instante y refresca por atrás. El usuario nunca espera; a cambio,
+      puede ver algo desactualizado.</dd>
+  </dl>
+
+  <div class="callout trap">
+    <span class="label">Lo que medí y no esperaba</span>
+    <p>Pegué contra jsDelivr con y sin pedido condicional:</p>
+    <pre><code>sin condicional:  200   10.751 bytes   0,083 s
+con If-None-Match: 304        0 bytes   0,259 s</code></pre>
+    <p>El <code>304</code> transfirió <strong>cero bytes</strong> y tardó <strong>tres veces
+      más</strong>. Es una sola muestra sobre internet, así que el número exacto no dice mucho,
+      pero la forma sí: <strong>la validación te ahorra ancho de banda, no latencia</strong>.
+      Seguís pagando la ida y la vuelta completa.</p>
+    <p>De ahí sale por qué el orden de preferencia es frescura primero (que no pregunte),
+      <code>stale-while-revalidate</code> después (que no espere), y validación al final. Y por
+      qué la URL versionada le gana a todo: si la URL cambia cuando cambia el contenido, no hay
+      nada que revalidar nunca.</p>
+  </div>
+
+  <pre><code><span class="c"># asset con hash de contenido: nunca cambia, nunca se revalida</span>
+Cache-Control: public, max-age=31536000, immutable
+
+<span class="c"># HTML: el browser revalida, la CDN absorbe, nadie espera</span>
+Cache-Control: public, max-age=0, s-maxage=60, stale-while-revalidate=600
+
+<span class="c"># cualquier cosa con usuario adentro</span>
+Cache-Control: private, no-store
+
+<span class="c"># API pública que tolera un minuto de desfase</span>
+Cache-Control: public, max-age=60, stale-while-revalidate=300</code></pre>
+
+  <div class="callout key">
+    <span class="label">Los cuatro que se confunden siempre</span>
+    <ul class="tight">
+      <li><code>no-cache</code> <strong>no</strong> quiere decir «no guardes». Quiere decir
+        «guardala, pero preguntá antes de usarla». Es validación obligatoria.</li>
+      <li><code>no-store</code> es el que quiere decir «no la guardes en ningún lado».</li>
+      <li><code>private</code> es «solo el browser, ninguna caché compartida». Es lo que evita
+        que la CDN le sirva a todos el saldo de uno.</li>
+      <li><code>s-maxage</code> le habla solo a las cachés compartidas, así que la CDN y el
+        browser pueden tener TTLs distintos. Esa es la base del truco del HTML de arriba.</li>
+    </ul>
+    <p>Y <code>Vary</code>: si la respuesta cambia según un header, decilo. Sin
+      <code>Vary: Accept-Encoding</code> le mandás gzip a un cliente que no lo soporta; sin
+      <code>Vary: Origin</code> reflejando el origen, le servís a un origen la respuesta de otro.
+      web.dev usa <code>vary: Cookie</code>, que es el caso de contenido que depende de la sesión.</p>
+  </div>
+
+  <h2 id="ratelimit">Rate limiting: elegí por la ráfaga que querés permitir</h2>
+
+  <div class="flab full" data-flab>
+    <script type="application/json">{
+      "titulo": "Los tres algoritmos, con el mismo límite de 100 por minuto",
+      "sub": "Medido en Node v25.1.0. El escenario del borde: 100 pedidos a las 00:00:59.900 y 100 más a las 00:01:00.100.",
+      "nota": "<b>Fixed window</b> es una línea de código y te deja pasar el doble en el borde. <b>Sliding log</b> es exacto y te cuesta un timestamp por pedido por cliente. <b>Token bucket</b> es el default de producción: permite una ráfaga acotada (el tamaño del balde) y sostiene el promedio (la tasa de recarga).",
+      "vistas": [
+        {
+          "nombre": "el burst del borde",
+          "unidad": "pedidos aceptados",
+          "grupos": [{
+            "label": "en una ventana de 200 ms, con límite de 100 por minuto",
+            "barras": [
+              { "n": "fixed window", "v": 200, "tono": "slow" },
+              { "n": "sliding window log", "v": 100, "tono": "fast" }
+            ]
+          }]
+        },
+        {
+          "nombre": "memoria del estado",
+          "unidad": "MB",
+          "grupos": [{
+            "label": "10.000 clientes con 100 pedidos cada uno",
+            "barras": [
+              { "n": "sliding window log", "v": 9.16, "tono": "slow" },
+              { "n": "token bucket (2 números)", "v": 0.15, "tono": "fast" }
+            ]
+          }]
+        },
+        {
+          "nombre": "token bucket en acción",
+          "unidad": "pedidos aceptados",
+          "grupos": [
+            { "label": "ráfaga instantánea de 50 pedidos, balde de 10", "barras": [
+              { "n": "aceptados", "v": 10, "tono": "fast" },
+              { "n": "rechazados", "v": 40, "tono": "slow" }] },
+            { "label": "después: 100 pedidos repartidos en el minuto", "barras": [
+              { "n": "aceptados", "v": 99, "tono": "fast" },
+              { "n": "rechazados", "v": 1, "tono": "slow" }] }
+          ]
+        },
+        {
+          "nombre": "local contra distribuido",
+          "unidad": "pedidos que consigue el cliente",
+          "grupos": [{
+            "label": "límite local de 100 por instancia",
+            "barras": [
+              { "n": "1 instancia", "v": 100, "tono": "fast" },
+              { "n": "3 instancias", "v": 300, "tono": "slow" },
+              { "n": "10 instancias", "v": 1000, "tono": "slow", "texto": "1.000" },
+              { "n": "50 instancias", "v": 5000, "tono": "slow", "texto": "5.000" }
+            ]
+          }]
+        }
+      ]
+    }</script>
+  </div>
+
+  <h3>Por qué la clave no puede ser la IP</h3>
+
+  <p>Una oficina entera sale por una sola IP, así que un límite por IP le pega a quinientas
+    personas por el abuso de una. Y del otro lado, con IPv6 un atacante tiene un bloque /64 entero,
+    o sea 18 trillones de direcciones: un límite por IP es gratis de esquivar. La clave correcta es
+    la <strong>identidad</strong>: usuario, API key, cuenta. La IP queda como capa gruesa en el
+    borde, no como el control fino.</p>
+
+  <p>Y los límites van <strong>por endpoint</strong>. El login y la búsqueda son caros y abusables;
+    un <code>GET</code> de configuración no. Un límite único para toda la API te obliga a elegir
+    entre proteger el login o dejar trabajar a tus mejores clientes.</p>
+
+  <pre><code><span class="c">// Lo que devolvés al rechazar, que es lo que separa una API amable de una hostil</span>
+HTTP/1.1 429 Too Many Requests
+Retry-After: 30
+RateLimit: limit=100, remaining=0, reset=30
+
+<span class="c">// Sin esto, el cliente reintenta en loop y te empeora el problema.</span></code></pre>
+
+  <div class="callout note">
+    <span class="label">El tradeoff, y la decisión que se toma tarde</span>
+    <p>El estado local es rápido y gratis, y con diez instancias el cliente consigue diez veces el
+      límite. El estado compartido en Redis es exacto y te agrega una ida y vuelta a
+      <strong>cada</strong> pedido más una dependencia que puede caerse. A 5.000 req/s, un round
+      trip de 0,4 ms son 2 segundos de espera acumulada por cada segundo de reloj.</p>
+    <p>Y la pregunta que hay que contestar antes de que pase: <strong>si Redis se cae, ¿abrís o
+      cerrás?</strong> Fail open y el rate limiting deja de existir durante el incidente. Fail
+      closed y una caída de Redis te tira la API entera. Casi siempre la respuesta es fail open
+      para lecturas comunes y fail closed para lo caro, más un límite local generoso de respaldo.
+      Lo importante es que sea una decisión escrita y no lo que haya quedado por default.</p>
+  </div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz
+    data-note="Medido: con hash % N, sacar un nodo de diez reubica el 89,98 % de las claves. Con anillo consistente, el 10,35 %, que está muy cerca del ideal teórico del 10 %.">
+    <p class="quiz-kicker">Pregunta 1 de 4</p>
+    <p class="q">Tu caché distribuida usa <code>hash(clave) % N</code> sobre 10 nodos y se cae uno.
+      ¿Qué pasa?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El módulo cambia para casi todas las claves: medido, el 89,98 % cambia de nodo. La caché se vacía justo cuando perdiste capacidad.">
+        Se reubica casi el noventa por ciento</button>
+      <button class="opt"
+        data-explain="Eso pasaría con un anillo consistente, que fue lo que dio 10,35 % en la medición.">
+        Se reubica solo el diez por ciento</button>
+      <button class="opt"
+        data-explain="Las claves del nodo caído sí se pierden, y además se mueven casi todas las otras.">
+        No se mueve ninguna clave de lugar</button>
+      <button class="opt"
+        data-explain="El reparto no depende del tamaño de cada valor sino del resto de la división.">
+        Depende del tamaño de cada valor guardado</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 2 de 4</p>
+    <p class="q">Un asset con hash de contenido en el nombre (<code>app.4f2a9c.js</code>). ¿Qué
+      <code>Cache-Control</code> le ponés y por qué?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Si la URL cambia cuando cambia el contenido, no hay nada que invalidar nunca. Es lo que hace jsDelivr: max-age=31536000, immutable.">
+        Un año con immutable, nunca cambia</button>
+      <button class="opt"
+        data-explain="no-cache obliga a revalidar en cada carga: desperdiciás el hash que ya tenés en la URL.">
+        no-cache, para revalidar en cada carga</button>
+      <button class="opt"
+        data-explain="Cinco minutos te hace revalidar sin necesidad y no aprovecha el versionado.">
+        Cinco minutos, para poder corregir rápido</button>
+      <button class="opt"
+        data-explain="no-store le prohíbe guardarlo, que es lo contrario de lo que querés acá.">
+        no-store, así siempre baja lo último</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Medido contra jsDelivr: el 200 devolvió 10.751 bytes en 0,083 s y el 304 devolvió 0 bytes en 0,259 s. Es una sola muestra, pero la forma es la que importa.">
+    <p class="quiz-kicker">Pregunta 3 de 4</p>
+    <p class="q">¿Qué te ahorra un <code>304 Not Modified</code>?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El cuerpo no viaja, pero el pedido y la respuesta sí: seguís pagando la ida y la vuelta completa.">
+        Los bytes del cuerpo, no el viaje</button>
+      <button class="opt"
+        data-explain="El viaje se ahorra con freshness (max-age), que es cuando la caché ni pregunta.">
+        El viaje entero hasta el servidor origen</button>
+      <button class="opt"
+        data-explain="El trabajo del servidor depende de cómo calcules el ETag: puede ser mucho o poco.">
+        Todo el trabajo de cómputo del servidor</button>
+      <button class="opt"
+        data-explain="Sí hay un ahorro claro y medible: el cuerpo de la respuesta no se transfiere.">
+        Nada, es solo un ritual del protocolo</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 4 de 4</p>
+    <p class="q">Tenés rate limiting en memoria de cada instancia, con límite de 100 por minuto, y
+      escalás a 10 instancias. ¿Qué límite ve el cliente?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Cada instancia lleva su propia cuenta y no sabe de las otras: el cliente consigue 1.000. Por eso el estado compartido, o al menos un límite local mucho más bajo.">
+        Mil, porque cada instancia cuenta aparte</button>
+      <button class="opt"
+        data-explain="Serían 100 solo si el estado fuera compartido entre todas las instancias.">
+        Cien, porque el límite es global</button>
+      <button class="opt"
+        data-explain="El balanceador no lleva la cuenta a menos que vos pongas el límite ahí.">
+        Diez, porque el balanceador lo reparte</button>
+      <button class="opt"
+        data-explain="El valor es determinista: es el límite multiplicado por la cantidad de instancias.">
+        Depende de qué algoritmo hayas elegido</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>El camino del request</li>
+    <li>La CDN y la invalidación</li>
+    <li>El balanceador y el health check</li>
+    <li>El contrato de la API</li>
+    <li>Caché HTTP en tres modos</li>
+    <li>Rate limiting y la decisión que falta</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>El camino del request.</b> Antes de llegar a mi código, un pedido pasa por la CDN, por el
+      balanceador y por la capa de rate limiting, y en la vuelta pasa por la caché. Me gusta
+      recorrerlo en ese orden porque cada capa tiene un trabajo distinto y porque la regla general
+      es resolver lo más lejos posible del origen: lo que resuelve la CDN no cuesta nada, lo que
+      llega a la base cuesta todo.</p>
+
+    <p><b>La CDN y la invalidación.</b> El argumento de la CDN es físico: la latencia está acotada
+      por la velocidad de la luz y un servidor más rápido no la arregla, solo estar más cerca. Los
+      dos beneficios son latencia y descarga del origen: con 95 % de aciertos, mis servidores ven
+      el 5 % del tráfico. Sobre invalidación, lo que digo es que la mejor invalidación es no
+      necesitarla: si el nombre del archivo tiene el hash del contenido, una versión nueva es una
+      URL nueva y puedo cachear un año con <code>immutable</code>. Miré los headers reales de
+      jsDelivr y son eso: un año, <code>immutable</code>, y un <code>age</code> de dieciocho días.
+      Lo que no puede usar ese truco es el HTML, porque su URL es fija, y ese va con
+      <code>max-age=0</code> más un <code>s-maxage</code> corto para que la CDN absorba. Y para lo
+      que igual hay que purgar, purga por <em>tag</em> y no por URL, porque un cambio de producto
+      puede tocar cientos de URLs. El riesgo que nombro es que un error de caché se propaga
+      globalmente: una respuesta personalizada cacheada en el borde es la data de un usuario
+      servida a todo el mundo hasta que expire.</p>
+
+    <p><b>El balanceador y el health check.</b> Reparte entre instancias sanas y me da escalado
+      horizontal más disponibilidad. Capa cuatro trabaja sobre TCP, es rápido y no entiende nada
+      del contenido; capa siete entiende HTTP y puede rutear por path o por header, a cambio de
+      CPU y de terminar TLS. De los algoritmos, el que vale la pena defender es least connections
+      sobre round robin cuando los pedidos son desparejos: lo simulé con un cinco por ciento de
+      pedidos pesados y el p99 de espera bajó de 2.655 a 395 milisegundos, casi siete veces, cuando
+      la media casi no se movía. Si el destino tiene que depender de la clave, hashing consistente
+      y no módulo: medí que sacar un nodo de diez reubica el noventa por ciento de las claves con
+      módulo y el diez por ciento con anillo, y que el anillo solo reparte parejo si le ponés
+      muchas réplicas virtuales por nodo. Y la parte que más me gusta preguntar: separar liveness
+      de readiness. Liveness es «reinicíame», readiness es «no me mandes tráfico». Si los mezclás
+      con un check profundo, una base lenta hace fallar el check en todas las instancias a la vez y
+      el orquestador te reinicia el servicio entero.</p>
+
+    <p><b>El contrato de la API.</b> REST mapea recursos a URLs y usa los verbos y los códigos
+      como contrato, y por eso se lleva gratis toda la caché de HTTP, la de la CDN y los pedidos
+      condicionales. Sus debilidades son estructurales: over-fetching, under-fetching y muchos
+      viajes. Lo medí sobre una pantalla concreta: cuatro endpoints, 1.936 bytes, contra una query
+      de GraphQL de 199 bytes en un solo viaje. GraphQL resuelve eso y mueve la complejidad al
+      servidor: N plus one en los resolvers, que sin dataloader eran treinta consultas y con
+      dataloader una; límites de complejidad de query; y autorización por campo. Y pierde la caché
+      de HTTP, porque todo es un POST a una URL. Mi criterio para decidir es cuántos clientes
+      distintos tengo y qué tan distintas son sus necesidades: con un solo cliente web, GraphQL es
+      pagar todos los costos por una flexibilidad que nadie ejerce. La opción intermedia que suele
+      ganar es REST con endpoints por caso de uso, uno por pantalla, que es poco purista y resuelve
+      casi todo.</p>
+
+    <p><b>Caché HTTP en tres modos.</b> Frescura con <code>max-age</code>, que hace que la caché
+      responda sin tocar la red y es el único que ahorra el viaje. Validación con
+      <code>ETag</code> o <code>Last-Modified</code>, donde la caché pregunta y recibe un 304
+      chiquito. Y <code>stale-while-revalidate</code>, que sirve la copia vieja al instante y
+      refresca por atrás. Lo medí contra un CDN real y salió algo que me sorprendió: el 304
+      transfirió cero bytes y tardó tres veces más que el 200, porque el pedido igual va y vuelve.
+      La validación ahorra ancho de banda, no latencia. Después están los cuatro que se confunden:
+      <code>no-cache</code> no es «no guardes» sino «guardá pero revalidá siempre»,
+      <code>no-store</code> sí es no guardar, <code>private</code> saca a las cachés compartidas
+      del juego, y <code>s-maxage</code> le habla solo a la CDN, que es lo que permite tener TTLs
+      distintos para el browser y para el borde.</p>
+
+    <p><b>Rate limiting y la decisión que falta.</b> Elijo el algoritmo por la ráfaga que quiero
+      permitir. Fixed window es trivial y deja pasar el doble en el borde: lo medí, cien pedidos a
+      las 59,9 y cien a las 60,1 son doscientos en doscientos milisegundos. Sliding log es exacto y
+      cuesta un timestamp por pedido por cliente, que medí en nueve megabytes para diez mil
+      clientes. Token bucket es el default de producción porque permite una ráfaga acotada por el
+      tamaño del balde y sostiene el promedio por la tasa de recarga. La clave tiene que ser la
+      identidad y no la IP, porque una oficina entera sale por una IP y porque con IPv6 el atacante
+      tiene un bloque entero. Límites distintos por endpoint, y siempre 429 con
+      <code>Retry-After</code>. Y la decisión que se suele tomar tarde: si el estado está en
+      Redis y Redis se cae, ¿abrís o cerrás? Con estado local, diez instancias le dan al cliente
+      diez veces el límite, y con estado compartido pagás un round trip por pedido. Lo que
+      contesto es límite local generoso más límite distribuido preciso solo en los endpoints que
+      importan, y fail open documentado para lecturas.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>«ponemos un load balancer con round robin»</td>
+          <td>«least connections, porque con pedidos desparejos el p99 de espera bajó de 2.655 a
+            395 ms en mi simulación»</td>
+        </tr>
+        <tr>
+          <td>«la CDN cachea los assets»</td>
+          <td>«los assets van con hash en el nombre y <code>immutable</code>, así no hay que
+            invalidar nunca; el HTML va con <code>s-maxage</code> corto»</td>
+        </tr>
+        <tr>
+          <td>«invalidamos la CDN por URL»</td>
+          <td>«purga por tag: un cambio de producto puede tocar cientos de URLs»</td>
+        </tr>
+        <tr>
+          <td>«<code>no-cache</code> es para que no se cachee»</td>
+          <td>«<code>no-cache</code> es guardala y revalidá siempre. El que no guarda es
+            <code>no-store</code>»</td>
+        </tr>
+        <tr>
+          <td>«el <code>ETag</code> ahorra el pedido»</td>
+          <td>«ahorra los bytes del cuerpo. El pedido igual va y vuelve: medí un 304 más lento que
+            el 200»</td>
+        </tr>
+        <tr>
+          <td>«GraphQL es mejor porque no hay over-fetching»</td>
+          <td>«resuelve el over-fetching y paga con N+1, autorización por campo y caché a mano.
+            Depende de cuántos clientes tengas»</td>
+        </tr>
+        <tr>
+          <td>«limitamos a 100 requests por IP»</td>
+          <td>«por identidad: una oficina es una IP, y con IPv6 un atacante tiene un /64 entero»</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Caching">MDN · HTTP
+      Caching</a>. La elegí porque es la única de las cinco piezas que tiene una especificación
+      pública, y porque desarma con ejemplos las cuatro confusiones de siempre
+      (<code>no-cache</code> contra <code>no-store</code>, <code>private</code>,
+      <code>s-maxage</code>, <code>Vary</code>). Las otras cuatro piezas no tienen una fuente
+      canónica: son prácticas, y ahí la mejor referencia es la doc de tu proveedor.</p>
+    <p>Complementos que sí valen: la
+      <a href="https://cloud.google.com/architecture/framework/reliability">guía de confiabilidad
+      de Google Cloud</a> para health checks y degradación, el
+      <a href="https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/">artículo
+      de la Amazon Builders' Library sobre timeouts, reintentos y jitter</a>, y la
+      <a href="https://graphql.org/learn/best-practices/">sección de best practices de
+      graphql.org</a> para el N+1 y los límites de query.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Pedime un system design completo.</strong> Esta lección son las cinco cajas que vas
+      a dibujar siempre, así que lo que conviene practicar es el ejercicio entero: te doy un
+      enunciado tipo «diseñá un acortador de URLs» o «diseñá el feed de una app», arrancás por
+      requisitos funcionales y no funcionales, y yo te repregunto sobre estas capas hasta que se
+      caiga algo. También podés traerme el diagrama de un sistema del trabajo y le buscamos los
+      puntos únicos de falla juntos.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0805-seguridad-web.html">&larr; Lección 0805</a>
+    <a class="primary" href="../reference/fundamentals.html">Referencia: Fundamentals &rarr;</a>
+    <a href="0801-complejidad-de-verdad.html">Volver a la 0801</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/fundamentals-lab.js"></script>

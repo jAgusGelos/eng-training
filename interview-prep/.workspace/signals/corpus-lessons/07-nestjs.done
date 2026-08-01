@@ -1,0 +1,17 @@
+status: ok
+finished_at: 2026-07-31T01:19:13-03:00
+outputs:
+  - lessons/0701-modulos-y-contenedor-di.html
+  - lessons/0702-providers-custom-y-scopes.html
+  - lessons/0703-ciclo-de-vida-request.html
+  - lessons/0704-validacion-config-modulos-dinamicos.html
+  - lessons/0705-persistencia-testing-estructura.html
+  - lessons/0706-fuera-del-request-y-performance.html
+  - reference/nestjs.html
+  - assets/nestjs-lifecycle.css
+  - assets/nestjs-lifecycle.js
+  - assets/nestjs-dtree.js
+  - research/manifest-nestjs.json
+  - research/resources-nestjs.md
+  - learning-records/nestjs-0001-lo-que-revelo-medirlo.md
+notes: 6 lecciones 0701-0706 mas la referencia, cubren los 20 ids del corpus. Datos del corpus corregidos con medicion propia sobre Nest 11.1.28 y Node v25.1.0, todos en el learning record. Los tres mas importantes. (1) nestjs-08. sin @Type y con whitelist el objeto anidado no pasa sin validar, llega vacio con 201, y con enableImplicitConversion el @Type ni hace falta. (2) nestjs-19. el 2x de Fastify no se sostiene a traves de Nest, medi 1,54x / 1,35x / 1,10x, y el ClassSerializerInterceptor global cuesta 4x, mas que el framework. (3) nestjs-03 omite los durable providers, que son la respuesta de la propia doc para multi-tenant. Dos componentes nuevos propios. assets/nestjs-lifecycle.{css,js} (recorrido del ciclo de vida con salida real de consola, y barras de medicion) y assets/nestjs-dtree.js (6 arboles de decision). Pedido para el orquestador. nestjs-dtree.js duplica el motor de assets/decision-tree.js porque ese esta en la lista de intocables, conviene unificarlos al final. Y la 0706 quedo en 21 minutos, uno por encima de la banda, decision consciente explicada en el manifest. No se toco ningun asset compartido ni se levanto ningun container.

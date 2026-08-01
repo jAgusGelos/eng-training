@@ -1,0 +1,367 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0906 · ECS: lo mínimo que hay que saber decir</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0906 · AWS</p>
+    <h1>ECS: lo mínimo que hay que saber decir</h1>
+    <p class="standfirst">Cuatro sustantivos que se confunden todo el tiempo, dos niveles de
+      escalado que no son el mismo, y un deployment que se revierte solo si sabés prenderlo. Con
+      eso alcanza para la parte de contenedores de una entrevista de backend.</p>
+    <div class="meta-row">
+      <span>16 minutos</span>
+      <span>Sin corpus previo: tema nuevo</span>
+      <span>Requiere: <a href="0901-serverless-contra-servidor.html">lección 0901</a></span>
+    </div>
+  </header>
+
+  <h2 id="gancho">Los cuatro sustantivos</h2>
+
+  <p>La mitad de las respuestas flojas sobre ECS son de vocabulario: se mezclan task definition con
+    task, y service con cluster. Ordenarlos toma quince segundos y ya cambia el tono de la
+    conversación.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Concepto</th><th>Qué es</th><th>Analogía honesta</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Task definition</strong></td>
+          <td>Un JSON versionado: qué imagen, cuánta CPU y memoria, puertos, variables, logs, rol
+            de IAM</td>
+          <td>La clase</td></tr>
+        <tr><td><strong>Task</strong></td>
+          <td>Una ejecución concreta de esa definición: uno o más contenedores que arrancan
+            juntos</td>
+          <td>La instancia</td></tr>
+        <tr><td><strong>Service</strong></td>
+          <td>Mantiene N tasks corriendo, las reemplaza si mueren, las registra en el load balancer
+            y maneja el deployment</td>
+          <td>El supervisor</td></tr>
+        <tr><td><strong>Cluster</strong></td>
+          <td>Agrupación lógica donde corren tasks y services, con sus capacity providers</td>
+          <td>El espacio de nombres</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>De ahí sale una distinción que preguntan seguido: una task suelta sirve para trabajo que
+    arranca, hace algo y termina, tipo una migración o un job. Un service es para algo que tiene
+    que seguir vivo. Si te preguntan dónde correrías un batch nocturno, la respuesta es una task
+    disparada por EventBridge Scheduler, no un service con una task que duerme.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer. Desplegás una versión nueva con un bug que impide arrancar el
+      contenedor. Con la configuración por defecto de un service de ECS, ¿qué pasa? ¿Se cae el
+      servicio, se queda con la versión vieja, o entra en un loop?</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>Depende de una opción que está apagada por defecto en la API. Si no la prendiste, el
+        comportamiento es el peor de los tres.</p>
+    </div>
+  </div>
+
+  <h2 id="fargate">Fargate contra EC2</h2>
+
+  <p>El launch type define quién pone las máquinas. Con <strong>EC2</strong> mantenés vos un Auto
+    Scaling Group de instancias: elegís tipo, parcheás la AMI, y te preocupás por cómo empaquetar
+    tasks adentro. Con <strong>Fargate</strong> declarás CPU y memoria por task y AWS pone la
+    infraestructura. Cada task de Fargate tiene su propio límite de aislamiento y no comparte
+    kernel ni ENI con otra.</p>
+
+  <p>Las combinaciones de CPU y memoria no son libres, y esto sí lo preguntan:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>CPU</th><th>Memoria permitida</th></tr></thead>
+      <tbody>
+        <tr><td>256 (0,25 vCPU)</td><td>512 MiB, 1 GB, 2 GB</td></tr>
+        <tr><td>512 (0,5 vCPU)</td><td>1 a 4 GB, de a 1</td></tr>
+        <tr><td>1024 (1 vCPU)</td><td>2 a 8 GB, de a 1</td></tr>
+        <tr><td>2048 (2 vCPU)</td><td>4 a 16 GB, de a 1</td></tr>
+        <tr><td>4096 (4 vCPU)</td><td>8 a 30 GB, de a 1</td></tr>
+        <tr><td>8192 (8 vCPU)</td><td>16 a 60 GB, de a 4</td></tr>
+        <tr><td>16384 (16 vCPU)</td><td>32 a 120 GB, de a 8</td></tr>
+        <tr><td>32768 (32 vCPU)</td><td>60, 120 o 244 GB</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Lo que se lee ahí: no podés pedir 1 vCPU con 16 GB. La memoria está atada a la CPU en tramos,
+    igual que en Lambda pero con menos granularidad. Y el techo de una sola task son 32 vCPU con
+    244 GB, bastante más arriba de los 10 GB de Lambda.</p>
+
+  <p>El tercer capacity provider es <strong>Fargate Spot</strong>: capacidad sobrante con un buen
+    descuento, y AWS te avisa dos minutos antes de sacarte la task. Sirve para consumidores de cola
+    y batch, donde perder una task es reintentarla. No lo pongas para una API de cara al usuario
+    sin una porción de capacidad on-demand atrás.</p>
+
+  <div class="callout key">
+    <span class="label">Una opinión que se puede discutir</span>
+    <p>Fargate sale más caro por vCPU-hora que administrar EC2, y casi siempre lo elijo igual. La
+      diferencia de precio se recupera rápido contra el costo real de empaquetar tasks en
+      instancias (que en la práctica termina con 40% de la capacidad ociosa), parchear AMIs y
+      operar un cluster autoscaling que tiene sus propios modos de falla. La excepción de verdad
+      es escala grande y estable: ahí las instancias reservadas ganan por un margen que ya justifica
+      el trabajo. Si te preguntan por qué Fargate, esa es la respuesta honesta, y es más fuerte que
+      "porque es serverless".</p>
+  </div>
+
+  <h2 id="escalado">Dos escalados, no uno</h2>
+
+  <pre><code>Service auto scaling   -&gt;  cuántas TASKS corren
+                           (target tracking sobre CPU, memoria,
+                            o requests por target del ALB)
+
+Cluster auto scaling   -&gt;  cuántas INSTANCIAS hay para alojarlas
+                           (solo con capacity provider de EC2)</code></pre>
+
+  <p>Con Fargate solo existe el primero, porque no hay instancias tuyas. Con EC2 necesitás los dos
+    y ahí aparece el modo de falla clásico: el service quiere subir a veinte tasks, no hay lugar en
+    las instancias, y las tasks quedan en <code>PROVISIONING</code> esperando que el cluster escale.
+    Ese desfasaje es la razón principal por la que la gente termina migrando a Fargate.</p>
+
+  <p>La métrica de escalado que mejor funciona para una API no es la CPU: es
+    <code>ALBRequestCountPerTarget</code>. La CPU es un indicador indirecto y llega tarde, sobre
+    todo con cargas I/O-bound, que es justo el caso de la
+    <a href="0901-serverless-contra-servidor.html">lección 0901</a> donde el proceso está esperando
+    a la base sin quemar CPU.</p>
+
+  <h2 id="deploy">El deployment y el circuit breaker</h2>
+
+  <p>El deployment por defecto es rolling: ECS levanta tasks nuevas, espera a que pasen los health
+    checks, y va bajando las viejas. Lo gobiernan dos porcentajes:
+    <code>minimumHealthyPercent</code>, cuánta capacidad no puede bajar durante el despliegue, y
+    <code>maximumPercent</code>, cuánto puede excederse mientras conviven las dos versiones.</p>
+
+  <div class="callout note">
+    <span class="label">La respuesta del recall</span>
+    <p>Sin <strong>deployment circuit breaker</strong>, una versión que no arranca deja al service
+      intentando indefinidamente: levanta una task, falla, la reemplaza, falla otra vez. El
+      deployment queda colgado en <code>IN_PROGRESS</code> y hay que revertirlo a mano.</p>
+    <p>Con el circuit breaker prendido, ECS cuenta los fallos en dos etapas: primero las tasks que
+      no llegan a <code>RUNNING</code>, y después las que llegan pero no pasan los health checks
+      del load balancer, de Cloud Map o del contenedor. Al alcanzar el umbral marca el deployment
+      como <code>FAILED</code>, y con <code>rollback</code> activado vuelve al último deployment en
+      estado <code>COMPLETED</code>.</p>
+    <p>El umbral por defecto es el 50% del desired count, con piso de 3 y techo de 200. Con
+      <code>desiredCount</code> de 1 el umbral es 3; con 25, es 13; con 400, se corta en 200. Y hay
+      un detalle que sorprende: si nunca hubo un deployment en <code>COMPLETED</code>, no hay a
+      dónde volver y el deployment se estanca sin lanzar nada. O sea que en un servicio nuevo, el
+      circuit breaker te avisa pero no te salva.</p>
+  </div>
+
+  <p>Para enterarte sin mirar la consola, la regla de EventBridge con
+    <code>eventName: SERVICE_DEPLOYMENT_FAILED</code>. Es el enganche natural con la
+    <a href="0904-eventbridge-enrutar.html">lección 0904</a>: ECS publica sus cambios de estado al
+    bus, así que la alarma de deploy fallido se arma con lo mismo que ya vimos.</p>
+
+  <h2 id="detalles">Tres detalles que dejan bien parado</h2>
+
+  <p><strong>Networking.</strong> Fargate usa siempre el modo <code>awsvpc</code>, así que cada
+    task tiene su propia ENI con IP privada y su security group. Por eso el target group del load
+    balancer tiene que ser de tipo <code>ip</code> y no <code>instance</code>. Es un detalle chico
+    que solo sabe quien lo configuró.</p>
+
+  <p><strong>Almacenamiento.</strong> Nada de lo que escribas en el contenedor sobrevive a la task.
+    Si hace falta persistencia, van volúmenes de EFS o de EBS. Y el límite de descriptores de
+    archivo en Fargate viene en 65.535 por defecto, que se ajusta con <code>ulimits</code> si
+    manejás muchas conexiones abiertas.</p>
+
+  <p><strong>Arranque lento por imagen pesada.</strong> Si la imagen es grande, la task tarda en
+    arrancar porque se baja entera antes de largar el contenedor. Fargate en plataforma 1.4.0
+    soporta <strong>SOCI</strong>, que hace lazy loading: arranca con unos pocos segundos de pull y
+    baja el resto en segundo plano. AWS lo recomienda para imágenes de más de 250 MiB comprimidas.
+    Es una buena respuesta a "¿cómo acelerarías el arranque de las tasks?", donde casi todos
+    contestan solamente "achicando la imagen".</p>
+
+  <h2 id="quiz">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Desplegás una versión que no arranca, sin deployment circuit breaker configurado.
+      ¿Qué hace el service?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Sin circuit breaker el service reintenta indefinidamente: levanta una task, falla, la reemplaza. El deployment queda en IN_PROGRESS hasta que alguien lo revierte a mano.">
+        Reintenta sin parar y queda el deploy colgado</button>
+      <button class="opt"
+        data-explain="El rollback automático es justamente lo que aporta el circuit breaker con la opción rollback activada.">
+        Vuelve solo a la versión anterior que funcionaba</button>
+      <button class="opt"
+        data-explain="Las tasks viejas se mantienen según minimumHealthyPercent, así que el servicio no se queda sin capacidad.">
+        Baja las tasks y deja el servicio caído</button>
+      <button class="opt"
+        data-explain="ECS no frena solo el despliegue sin el circuit breaker: sigue intentando levantar tasks nuevas.">
+        Frena el despliegue y avisa por una alarma</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Con Fargate el segundo nivel no existe, porque no hay instancias tuyas que escalar. Es una de las razones más fuertes para elegirlo.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Tu service en ECS sobre EC2 quiere subir de diez a veinte tasks y quedan todas en
+      <code>PROVISIONING</code>. ¿Cuál es la causa más probable?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Son dos escalados distintos: el service escala tasks, el cluster escala instancias. Si no hay lugar en las instancias, las tasks esperan a que el segundo reaccione.">
+        No hay capacidad de instancias en el cluster</button>
+      <button class="opt"
+        data-explain="Una task definition inválida no dejaría ni registrar el service, y fallaría de otra forma.">
+        La task definition tiene un error de sintaxis</button>
+      <button class="opt"
+        data-explain="Un health check que falla mueve la task a RUNNING primero y después la reemplaza, no la deja en PROVISIONING.">
+        El health check del balanceador ya está fallando</button>
+      <button class="opt"
+        data-explain="El límite de concurrencia es un concepto de Lambda; en ECS no existe ese parámetro.">
+        Se alcanzó el límite de concurrencia del service</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Tenés que correr un job nocturno que procesa un archivo y termina. ¿Cómo lo
+      armás?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Una task suelta es exactamente eso: arranca, hace el trabajo y termina. El disparo va con EventBridge Scheduler, que es el cron administrado.">
+        Una task suelta disparada por el EventBridge Scheduler</button>
+      <button class="opt"
+        data-explain="Un service mantiene tasks vivas de forma permanente: si la task termina, la reemplaza, y vas a pagar por nada todo el día.">
+        Un service con una sola task siempre encendida</button>
+      <button class="opt"
+        data-explain="Meter un crontab adentro del contenedor esconde la programación donde nadie la ve y te obliga a mantenerlo prendido.">
+        Un contenedor con un crontab adentro corriendo siempre</button>
+      <button class="opt"
+        data-explain="Si el trabajo pasa de quince minutos, Lambda clásica no llega; y para un job de archivo la task es más simple.">
+        Una función Lambda con timeout de quince minutos</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <h3>"Contame cómo desplegarías un servicio en ECS"</h3>
+
+  <ol class="beat-index">
+    <li>Los cuatro sustantivos, ordenados</li>
+    <li>Fargate o EC2</li>
+    <li>Los dos escalados</li>
+    <li>Cómo despliego</li>
+    <li>Qué miro cuando algo va mal</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Los cuatro sustantivos, ordenados.</b> La task definition es el JSON versionado con la
+      imagen, la CPU, la memoria, los puertos y el rol; la task es una ejecución concreta de esa
+      definición; el service mantiene N tasks vivas, las reemplaza si mueren y las registra en el
+      balanceador; y el cluster es la agrupación lógica con sus capacity providers. De ahí sale una
+      decisión práctica: para algo que arranca y termina, como una migración o un job nocturno,
+      corro una task suelta y no un service, y la disparo con EventBridge Scheduler.</p>
+
+    <p><b>Fargate o EC2.</b> Con EC2 mantengo yo un Auto Scaling Group y me hago cargo de las AMIs
+      y del empaquetado; con Fargate declaro CPU y memoria por task y no hay instancias mías. Uso
+      Fargate por defecto. Es más caro por vCPU-hora, pero la diferencia se paga sola contra la
+      capacidad ociosa del empaquetado y el trabajo de operar el cluster. La excepción es escala
+      grande y estable, donde las instancias reservadas ya justifican la operación. Un detalle
+      concreto: las combinaciones de CPU y memoria son fijas, no podés pedir una vCPU con dieciséis
+      gigas, y el techo de una task son treinta y dos vCPU con doscientos cuarenta y cuatro gigas.
+      Para consumidores de cola uso Fargate Spot, que avisa dos minutos antes de sacarte la task.</p>
+
+    <p><b>Los dos escalados.</b> Son dos y se confunden: el service auto scaling decide cuántas
+      tasks corren, y el cluster auto scaling decide cuántas instancias hay para alojarlas, que
+      solo existe con EC2. El modo de falla típico ahí es un service que quiere veinte tasks y las
+      deja en <code>PROVISIONING</code> porque el cluster todavía no levantó máquinas. Para una API
+      escalo por <code>ALBRequestCountPerTarget</code> antes que por CPU, porque con carga
+      I/O-bound la CPU es un indicador indirecto que llega tarde.</p>
+
+    <p><b>Cómo despliego.</b> Rolling update, con <code>minimumHealthyPercent</code> y
+      <code>maximumPercent</code> definidos según cuánta capacidad de más tolero durante la
+      convivencia de versiones. Y siempre con el deployment circuit breaker prendido y el rollback
+      activado: sin eso, una versión que no arranca deja al service reintentando para siempre y hay
+      que revertir a mano. El circuit breaker cuenta fallos en dos etapas, tasks que no llegan a
+      <code>RUNNING</code> y tasks que no pasan health checks, y al llegar al umbral marca el
+      deployment como fallido y vuelve al último que estuvo completo. Una limitación honesta: si
+      nunca hubo un deployment completo, no hay a dónde volver, así que en un servicio nuevo te
+      avisa pero no te salva.</p>
+
+    <p><b>Qué miro cuando algo va mal.</b> Los eventos de deployment que ECS publica a EventBridge,
+      con una regla sobre <code>SERVICE_DEPLOYMENT_FAILED</code> para enterarme sin mirar la
+      consola. Si el problema es arranque lento, primero miro el tamaño de la imagen y después
+      evalúo SOCI, que hace lazy loading y arranca sin esperar el pull completo. Y si el problema
+      es de red, lo primero es que Fargate usa <code>awsvpc</code>, así que el target group tiene
+      que ser de tipo <code>ip</code>: es el error de configuración más común cuando alguien viene
+      del modo bridge.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"Levanto un cluster con una task"</td>
+          <td>El cluster agrupa; el service mantiene las tasks vivas; la task definition es el
+            molde.</td>
+        </tr>
+        <tr>
+          <td>"ECS escala solo"</td>
+          <td>Son dos escalados: tasks (service auto scaling) e instancias (cluster auto scaling,
+            solo EC2).</td>
+        </tr>
+        <tr>
+          <td>"Le pongo 1 vCPU y 16 GB"</td>
+          <td>Las combinaciones son fijas. Con 1 vCPU el máximo son 8 GB.</td>
+        </tr>
+        <tr>
+          <td>"Si el deploy falla, ECS vuelve atrás"</td>
+          <td>Solo con el circuit breaker prendido y <code>rollback</code> activado. Por defecto
+            reintenta para siempre.</td>
+        </tr>
+        <tr>
+          <td>"Escalo por CPU"</td>
+          <td>Para una API, requests por target del ALB. La CPU llega tarde con carga
+            I/O-bound.</td>
+        </tr>
+        <tr>
+          <td>"El target group apunta a las instancias"</td>
+          <td>Con <code>awsvpc</code> cada task tiene su ENI: el target group va de tipo
+            <code>ip</code>.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-circuit-breaker.html">AWS
+      · How the Amazon ECS deployment circuit breaker detects failures</a>. La elijo porque es la
+      página que explica el comportamiento que más se pregunta ("¿qué pasa si el deploy falla?") con
+      el detalle de las dos etapas y el cálculo del umbral, incluyendo el caso incómodo de que sin
+      un deployment previo completo no hay rollback posible.</p>
+    <p>Para las combinaciones de CPU y memoria y el modo de red,
+      <a href="https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-tasks-services.html">Amazon
+      ECS task definition differences for Fargate</a>. Para capacity providers y Fargate Spot,
+      <a href="https://docs.aws.amazon.com/AmazonECS/latest/developerguide/AWS_Fargate.html">Architect
+      for AWS Fargate</a>.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Soy tu profesor en esta sesión.</strong> Pedime que te tome las seis preguntas de
+      AWS seguidas en inglés, como una ronda completa de entrevista de plataforma. O seguimos por
+      lo que quedó afuera: cómo se conectan los servicios entre sí (Service Connect contra Cloud
+      Map contra un ALB interno), o qué cambia si el equipo usa EKS en vez de ECS.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0905-elegir-la-pieza.html">&larr; Lección 0905: elegir la pieza</a>
+    <a class="primary" href="../reference/aws.html">Referencia: AWS &rarr;</a>
+    <a href="../index.html#aws">Volver al bloque de AWS</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>

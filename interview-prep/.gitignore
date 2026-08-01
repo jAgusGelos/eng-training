@@ -1,0 +1,6 @@
+# Generated artifacts — all reproducible from content/*.json via scripts/
+audio/
+out/
+video/public/audio
+
+# Keep in git: content/, scripts/, video/src/, README.md

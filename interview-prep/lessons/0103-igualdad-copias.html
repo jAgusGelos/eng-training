@@ -1,0 +1,530 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0103 · Igualdad, copias e inmutabilidad</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/javascript-lab.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0103 · JavaScript</p>
+    <h1>Igualdad, copias e inmutabilidad</h1>
+    <p class="standfirst">Tres preguntas de entrevista que son la misma pregunta: qué significa
+      que dos cosas sean "la misma" en JavaScript. De ahí sale <code>==</code>, sale por qué el
+      spread no alcanza, y sale por qué React no te re-renderiza.</p>
+    <div class="meta-row">
+      <span>19 minutos</span>
+      <span>Corpus: <code>javascript-06</code>, <code>javascript-10</code>,
+        <code>javascript-18</code></span>
+      <span>Todo medido en Node v25.1.0</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">Las tres preguntas son una sola</h2>
+
+  <p>Te van a preguntar por <code>==</code> contra <code>===</code>. Después, en otra entrevista,
+    por shallow contra deep copy. Y en otra, por qué la inmutabilidad importa en React. Las tres
+    se contestan mejor si ves que abajo hay una sola idea: <strong>en JavaScript hay dos formas de
+    ser igual, por valor y por identidad, y los objetos solo tienen la segunda</strong>.</p>
+
+  <p>Con eso, <code>{a: 1} === {a: 1}</code> siendo <code>false</code> deja de ser una rareza y
+    pasa a ser la premisa. Copiar existe porque no hay igualdad estructural. La inmutabilidad
+    funciona porque la comparación por identidad es de costo constante. Y <code>==</code> es un
+    intento viejo de tapar la diferencia entre tipos que salió más caro que el problema que
+    resolvía.</p>
+
+  <div class="callout key">
+    <span class="label">Con qué salís de esta lección</span>
+    <p>Podés explicar el algoritmo de <code>==</code> en cinco reglas en vez de recitar trampas
+      sueltas, defender el único uso que tiene, elegir entre cuatro formas de copiar sabiendo qué
+      rompe cada una, y explicar en dos oraciones por qué la inmutabilidad hace barato detectar
+      cambios.</p>
+  </div>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer, contestá estas tres en voz alta. ¿Cuánto da
+      <code>null &gt;= 0</code>? ¿Y <code>null == 0</code>? ¿Qué le pasa a un <code>Map</code> que
+      pasa por <code>JSON.parse(JSON.stringify(...))</code>?</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>Las dos primeras dan distinto, y esa asimetría no es un capricho: son dos algoritmos
+        diferentes de la spec. La tercera es la que más caro sale en producción, porque no falla:
+        te devuelve algo, y ese algo está vacío.</p>
+    </div>
+  </div>
+
+  <h2 id="niveles">Los tres niveles de igualdad que da el lenguaje</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Operador</th><th>Qué hace</th><th>Los casos raros</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><code>===</code></td>
+          <td>Compara tipo y valor. Si los tipos difieren, es <code>false</code> y no convierte
+            nada</td>
+          <td><code>NaN === NaN</code> es <code>false</code>. <code>0 === -0</code> es
+            <code>true</code></td>
+        </tr>
+        <tr>
+          <td><code>==</code></td>
+          <td>Corre el algoritmo de igualdad laxa, que <strong>convierte</strong> antes de
+            comparar</td>
+          <td>Toda la lista de abajo</td>
+        </tr>
+        <tr>
+          <td><code>Object.is</code></td>
+          <td><code>===</code> con dos parches</td>
+          <td><code>NaN</code> es igual a <code>NaN</code>, y <code>0</code> deja de ser igual
+            a <code>-0</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Falta un cuarto nivel y el lenguaje no lo tiene: igualdad <strong>estructural</strong>, o sea
+    "estos dos objetos tienen el mismo contenido". Para eso hace falta un deep equal escrito a
+    mano, el de una librería, o el truco de comparar dos <code>JSON.stringify</code>, que depende
+    del orden de las claves y por eso miente. Que ese nivel no exista es el motivo por el que
+    después necesitás copiar.</p>
+
+  <h2 id="doble-igual">Qué hace <code>==</code> de verdad</h2>
+
+  <p>Memorizar trampas sueltas no sirve, porque en la entrevista te van a tirar una que no tenías
+    en la lista. Lo que sirve es el algoritmo. La spec lo llama
+    <a href="https://tc39.es/ecma262/multipage/abstract-operations.html#sec-islooselyequal">IsLooselyEqual</a>
+    y en la práctica se reduce a cinco reglas:</p>
+
+  <ol>
+    <li>Mismo tipo: se comporta igual que <code>===</code>.</li>
+    <li><code>null</code> y <code>undefined</code> son iguales entre sí, y no son iguales a nada
+      más. Ni a <code>0</code>, ni a <code>''</code>, ni a <code>false</code>.</li>
+    <li>Número contra string: el string se convierte a número.</li>
+    <li>Un booleano en cualquier lado: <strong>se convierte a número primero</strong>, y recién
+      después se aplica el resto. Por eso <code>true == 1</code> es cierto y
+      <code>true == 2</code> es falso.</li>
+    <li>Objeto contra primitivo: el objeto pasa por <code>ToPrimitive</code>
+      (<code>Symbol.toPrimitive</code>, después <code>valueOf</code>, después
+      <code>toString</code>) y se vuelve a empezar.</li>
+  </ol>
+
+  <p>Con esas cinco, las trampas se desarman solas. La más famosa:</p>
+
+  <pre><code>[] == ![]
+<span class="c">// ![] es false, porque todo objeto es truthy   →  [] == false</span>
+<span class="c">// regla 4: false se vuelve 0                   →  [] == 0</span>
+<span class="c">// regla 5: [].toString() es ''                 →  '' == 0</span>
+<span class="c">// regla 3: Number('') es 0                     →  0 == 0  →  true</span></code></pre>
+
+  <div class="callout trap">
+    <span class="label">La que más se pregunta con mala fe</span>
+    <pre><code>null == 0    <span class="c">// false</span>
+null &gt;= 0    <span class="c">// true</span>
+null &gt; 0     <span class="c">// false</span></code></pre>
+    <p>No es una inconsistencia del motor: son dos algoritmos distintos. La igualdad laxa tiene
+      una regla explícita que dice que <code>null</code> solo es igual a <code>undefined</code>.
+      Los comparadores relacionales (<code>&lt;</code>, <code>&gt;</code>, <code>&lt;=</code>,
+      <code>&gt;=</code>) usan otro camino, que convierte los dos lados a número, y
+      <code>Number(null)</code> es 0. Entonces <code>0 &gt;= 0</code> da <code>true</code>.</p>
+    <p>Si te la tiran, esa explicación de dos oraciones vale más que acertar el valor.</p>
+  </div>
+
+  <h3>El único uso que defiendo</h3>
+
+  <pre><code>if (valor == null) { … }   <span class="c">// true si es null O undefined, y nada más</span></code></pre>
+
+  <p>Es idiomático, lo entiende todo el mundo, y la alternativa estricta
+    (<code>valor === null || valor === undefined</code>) dice lo mismo con el triple de caracteres.
+    Muchos linters lo permiten explícitamente con
+    <code>eqeqeq: ["error", "always", { "null": "ignore" }]</code>. Fuera de ese caso uso
+    <code>===</code> sin excepción, y no por purismo: por no tener que razonar cinco reglas cada
+    vez que leo una condición.</p>
+
+  <h3>Los falsy, y el bug que generan</h3>
+
+  <p>Son ocho y conviene tenerlos en la punta de la lengua, porque el bug de abajo sale de ahí:
+    <code>false</code>, <code>0</code>, <code>-0</code>, <code>0n</code>, <code>''</code>,
+    <code>null</code>, <code>undefined</code>, <code>NaN</code>. Todo lo demás es truthy,
+    incluidos <code>'0'</code>, <code>'false'</code>, <code>[]</code> y <code>{}</code>.</p>
+
+  <pre><code>const config = { reintentos: 0, titulo: '' };
+
+config.reintentos || 3    <span class="c">// 3    ← se comió el cero</span>
+config.reintentos ?? 3    <span class="c">// 0    ← correcto</span>
+config.titulo || 'sin título'   <span class="c">// 'sin título'  ← se comió el string vacío</span>
+config.titulo ?? 'sin título'   <span class="c">// ''            ← correcto</span></code></pre>
+
+  <p>Con cantidades, precios, coordenadas o cualquier campo de texto opcional,
+    <code>||</code> como default es un bug esperando su turno. <code>??</code> pregunta solo por
+    <code>null</code> o <code>undefined</code>, que casi siempre es lo que querías decir.</p>
+
+  <h2 id="copias">De la identidad a las copias</h2>
+
+  <p>Como <code>===</code> sobre objetos compara identidad, dos objetos con el mismo contenido son
+    distintos, y el mismo objeto referenciado desde dos lados es uno solo. Ahí empieza el problema
+    de copiar.</p>
+
+  <pre><code>const copia = { ...original };
+copia.nombre = 'b';        <span class="c">// no toca al original</span>
+copia.anidado.n = 999;     <span class="c">// SÍ toca al original</span>
+original.anidado === copia.anidado;   <span class="c">// true</span></code></pre>
+
+  <p>El spread y <code>Object.assign</code> copian <strong>un nivel</strong>. Los valores
+    primitivos se copian; los objetos anidados se comparten. Para estructuras planas alcanza y es
+    lo más barato que hay. Para estructuras anidadas, no.</p>
+
+  <h3>Las cuatro opciones, con lo que rompe cada una</h3>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Opción</th><th>Profundidad</th><th>Qué rompe</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>{...x}</code> / <code>Object.assign</code></td>
+          <td>Un nivel</td>
+          <td>Nada, si asumís que es superficial. El bug es creer que es profunda</td>
+        </tr>
+        <tr>
+          <td><code>JSON.parse(JSON.stringify(x))</code></td>
+          <td>Profunda</td>
+          <td>Mucho, y <strong>en silencio</strong>. Ver abajo</td>
+        </tr>
+        <tr>
+          <td><code>structuredClone(x)</code></td>
+          <td>Profunda</td>
+          <td>Tira con funciones y nodos del DOM. Las instancias de clase pierden el prototipo</td>
+        </tr>
+        <tr>
+          <td>Structural sharing (Immer)</td>
+          <td>Solo el camino tocado</td>
+          <td>Nada, y es lo más rápido. Agrega una dependencia y una capa de proxies</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout trap">
+    <span class="label">Qué pierde el round-trip de JSON, medido</span>
+    <pre><code>const rico = { fecha: new Date(), mapa: new Map([['k','v']]),
+               conjunto: new Set([1,2]), indefinido: undefined,
+               fn: () =&gt; 1, regex: /abc/g, infinito: Infinity, nan: NaN };
+
+JSON.stringify(rico);
+<span class="c">// {"fecha":"2026-07-31T12:00:00.000Z","mapa":{},"conjunto":{},</span>
+<span class="c">//  "regex":{},"infinito":null,"nan":null}</span></code></pre>
+    <ul class="tight">
+      <li>La <code>Date</code> vuelve como <strong>string</strong>.</li>
+      <li>El <code>Map</code>, el <code>Set</code> y la regex vuelven como <code>{}</code>. Sin
+        error, sin warning, vacíos.</li>
+      <li><code>undefined</code> y las funciones <strong>desaparecen</strong> como claves.</li>
+      <li><code>Infinity</code> y <code>NaN</code> se vuelven <code>null</code>.</li>
+      <li>Un <code>BigInt</code> tira <code>TypeError</code>, y una referencia circular también.</li>
+    </ul>
+    <p>Es la opción que más se usa y la que más caro sale, porque falla sin avisar. Un
+      <code>Map</code> vacío en producción es de esas cosas que se descubren tres semanas después.</p>
+  </div>
+
+  <p><code>structuredClone</code> es el reemplazo estándar y arregla casi todo lo de arriba. Lo
+    verifiqué línea por línea:</p>
+
+  <pre><code>const clon = structuredClone(rico);
+clon.fecha instanceof Date;      <span class="c">// true</span>
+[...clon.mapa];                  <span class="c">// [["k","v"]]   el Map sobrevive</span>
+[...clon.conjunto];              <span class="c">// [1,2]</span>
+clon.regex;                      <span class="c">// /abc/g</span>
+clon.infinito;                   <span class="c">// Infinity, y NaN sigue siendo NaN</span>
+'indefinido' in clon;            <span class="c">// true, la clave no se pierde</span>
+clonCiclo.self === clonCiclo;    <span class="c">// true, los ciclos se preservan</span>
+
+structuredClone({ fn: () =&gt; 1 });
+<span class="c">// DOMException: () =&gt; 1 could not be cloned.</span>
+
+const u = structuredClone(new Usuario('agus'));
+u instanceof Usuario;            <span class="c">// false</span>
+u.saludar();                     <span class="c">// TypeError: u.saludar is not a function</span></code></pre>
+
+  <p>Lo último es lo que más muerde: <code>structuredClone</code> copia los datos propios y
+    <strong>descarta el prototipo</strong>. Si tu estado tiene instancias de clase, el clon te
+    vuelve como objeto plano y los métodos no están.</p>
+
+  <div class="callout note">
+    <span class="label">Lo que medí y no esperaba</span>
+    <p>Tenía asumido que <code>structuredClone</code>, por ser nativo, iba a ganarle al round-trip
+      de JSON. Sobre un estado de 50.000 objetos, en Node v25.1.0:</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Estrategia</th><th>Por copia</th><th>Contra la mejor</th></tr></thead>
+        <tbody>
+          <tr><td>Spread de un nivel</td><td>menos de 0,01 ms</td><td>referencia</td></tr>
+          <tr><td>Structural sharing (copiar solo el camino)</td><td><strong>0,53 ms</strong></td>
+            <td>1x</td></tr>
+          <tr><td><code>JSON.parse(JSON.stringify(…))</code></td><td>19,81 ms</td><td>37x</td></tr>
+          <tr><td><code>structuredClone</code></td><td><strong>40,08 ms</strong></td><td>76x</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>El nativo salió <strong>el doble de lento</strong> que pasar por texto. Tiene una
+      explicación razonable, que es que hace mucho más trabajo: mantiene un mapa de referencias
+      vistas para resolver ciclos y preservar identidad compartida, y soporta muchos más tipos.
+      Igual me sorprendió, y lo dejo dicho porque el consejo "usá <code>structuredClone</code> que
+      es nativo y por lo tanto rápido" es un no sequitur bastante extendido. Es más
+      <em>correcto</em>, que es mejor razón.</p>
+  </div>
+
+  <h2 id="inmutabilidad">Por qué la inmutabilidad hace barato detectar cambios</h2>
+
+  <p>Si nunca mutás y siempre creás objetos nuevos, entonces <strong>"cambió la referencia"
+    equivale a "cambió el contenido"</strong>. Detectar un cambio pasa a costar una comparación
+    de punteros en vez de recorrer el árbol entero. Eso es lo que le permite a React cortar un
+    subárbol de re-render con un <code>===</code>, y es lo que hace posible
+    <code>useMemo</code>, <code>React.memo</code> y los selectores de Redux.</p>
+
+  <p>La contracara es el bug número uno con estado en React:</p>
+
+  <pre><code>state.items.push(nuevo);
+setState(state);       <span class="c">// no re-renderiza: es la misma referencia</span>
+
+setState({ ...state, items: [...state.items, nuevo] });   <span class="c">// sí</span></code></pre>
+
+  <p>Y la técnica que hace que eso no sea caro es <strong>structural sharing</strong>: copiás
+    solamente el camino desde la raíz hasta lo que cambió, y todas las ramas que no tocaste se
+    reusan por referencia. Los 0,53 ms de la tabla de arriba son eso: cambiar un item de 50.000
+    copiando el array y un solo objeto. Immer te da eso con sintaxis de mutación, grabando lo que
+    tocás sobre un draft que es un <code>Proxy</code> y produciendo el próximo estado.</p>
+
+  <h3><code>Object.freeze</code>: de un nivel, y su costo real</h3>
+
+  <pre><code>const congelado = Object.freeze({ a: 1, anidado: { b: 2 } });
+congelado.a = 9;               <span class="c">// TypeError en strict, silencioso en sloppy</span>
+congelado.anidado.b = 999;     <span class="c">// pasa sin problema</span>
+Object.isFrozen(congelado.anidado);   <span class="c">// false</span></code></pre>
+
+  <p>Y sobre el costo, que suele contarse mal. Medido acá: <strong>leer</strong> de un objeto
+    congelado no es más lento (2,27 ms contra 2,35 ms para diez millones de lecturas, dentro del
+    ruido). Congelar sí cuesta: 5,35 ms para 50.000 objetos en superficie, 10,15 ms en profundidad,
+    cuando crearlos costaba 3,37 ms. Y el número grande está en otro lado: escribir un millón de
+    veces sobre un objeto congelado en strict mode tardó <strong>3.789 ms</strong> contra
+    <strong>0,42 ms</strong> sobre uno libre, porque cada escritura construye y tira una excepción.</p>
+
+  <p>Traducido: si tu código no muta, congelar en producción te cuesta el tiempo de congelar y
+    nada más. Si tu código muta sin querer, el freeze te cobra carísimo cada intento, que es lo
+    que querés en desarrollo y no en producción. De ahí la práctica de congelar solo cuando
+    <code>NODE_ENV !== 'production'</code>.</p>
+
+  <h2 id="drill">Comprometete con una respuesta</h2>
+
+  <p>Trece ítems, casi todos de una línea. Este es el bloque que conviene repetir hasta que
+    salgan sin pensar, porque son los que se preguntan tal cual.</p>
+
+  <div class="jslab full" data-jslab="coercion">
+    <div class="jslab-fallback">Este bloque necesita JavaScript activado. Las respuestas están
+      en el cuerpo de la lección.</div>
+  </div>
+
+  <h2 id="quiz">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">¿Por qué <code>null &gt;= 0</code> es <code>true</code> pero
+      <code>null == 0</code> es <code>false</code>?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="La igualdad laxa tiene una regla que dice que null solo iguala a undefined. Los relacionales usan otro algoritmo, que convierte los dos lados a número, y Number(null) es 0.">
+        Son algoritmos distintos y el relacional convierte números</button>
+      <button class="opt"
+        data-explain="Es raro pero está especificado a propósito, no es un accidente heredado.">
+        Es un bug histórico que nunca quisieron arreglar</button>
+      <button class="opt"
+        data-explain="null es falsy, y de todas formas los relacionales no miran truthiness.">
+        Porque null es truthy en comparaciones de orden</button>
+      <button class="opt"
+        data-explain="Lo convierte a cero solo en el camino relacional, y ese es el punto.">
+        Porque el motor lo trata como cero entero</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Si tu estado tiene instancias de clase, ninguna estrategia de copia genérica te las va a devolver enteras. O guardás datos planos, o te escribís el revivir a mano.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Pasás una instancia de clase por <code>structuredClone</code>. ¿Qué te vuelve?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Medido: instanceof da false, constructor.name es Object, y llamar a un método tira TypeError. Copia los datos propios y descarta el prototipo.">
+        Un objeto plano, sin prototipo ni métodos</button>
+      <button class="opt"
+        data-explain="El algoritmo de clonado estructurado no preserva la cadena de prototipos.">
+        La misma instancia, con todo su prototipo</button>
+      <button class="opt"
+        data-explain="Tira solo con funciones y nodos del DOM; con una instancia común no.">
+        Un error, porque las clases no clonan</button>
+      <button class="opt"
+        data-explain="La copia es profunda de verdad: lo que se pierde es el prototipo.">
+        Una copia superficial, con el prototipo intacto</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">En React hacés <code>state.items.push(x)</code> y después
+      <code>setState(state)</code>. No re-renderiza. ¿Por qué?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="React compara con Object.is, que sobre objetos es identidad. Mutaste adentro, así que el puntero es el mismo y para React no pasó nada.">
+        La referencia no cambió y compara por identidad</button>
+      <button class="opt"
+        data-explain="Es cierto que push devuelve el largo, pero el problema es la referencia.">
+        Porque push devuelve un número, no el array</button>
+      <button class="opt"
+        data-explain="Congelar ayuda a detectar el error en desarrollo, pero no es el requisito.">
+        Porque el estado tiene que estar siempre congelado</button>
+      <button class="opt"
+        data-explain="Un deep equal sí lo detectaría, y por eso mismo React no lo hace: es caro.">
+        Porque falta un deep equal en la comparación</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Los dos tipos de igualdad</li>
+    <li>Qué hace <code>==</code> de verdad</li>
+    <li>El único uso que defiendo</li>
+    <li>Por qué esto lleva a copiar</li>
+    <li>Las opciones y qué rompe cada una</li>
+    <li>La inmutabilidad y su costo</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Los dos tipos de igualdad.</b> Arranco por acá porque ordena todo lo demás. Los
+      primitivos se comparan por valor y los objetos por identidad: <code>{a:1} === {a:1}</code> es
+      falso porque son dos objetos distintos con el mismo contenido. El lenguaje te da tres
+      operadores: <code>===</code>, que compara tipo y valor sin convertir nada; <code>==</code>,
+      que convierte antes de comparar; y <code>Object.is</code>, que es <code>===</code> con dos
+      parches, junta los dos <code>NaN</code> y separa el cero positivo del negativo. El nivel que
+      no existe es la igualdad estructural, y eso se paga después.</p>
+
+    <p><b>Qué hace <code>==</code> de verdad.</b> Corre el algoritmo de igualdad laxa, que en la
+      práctica son cinco reglas. Mismo tipo, se comporta como <code>===</code>. <code>null</code>
+      y <code>undefined</code> son iguales entre sí y a nada más. Número contra string, el string
+      se convierte a número. Un booleano en cualquier lado se convierte a número primero, y por
+      eso <code>true == 1</code> es cierto pero <code>true == 2</code> es falso. Y objeto contra
+      primitivo, el objeto pasa por <code>ToPrimitive</code>. Con esas cinco desarmás
+      <code>[] == ![]</code> en cuatro pasos sin haberlo memorizado. La que más se pregunta con
+      mala fe es que <code>null &gt;= 0</code> da <code>true</code> mientras
+      <code>null == 0</code> da <code>false</code>: son dos algoritmos distintos, el relacional
+      convierte los dos lados a número y la igualdad laxa tiene la regla explícita de
+      <code>null</code>.</p>
+
+    <p><b>El único uso que defiendo.</b> <code>valor == null</code>, para chequear
+      <code>null</code> o <code>undefined</code> en una sola expresión. Es idiomático y varios
+      linters lo permiten explícitamente. Fuera de eso uso <code>===</code>, no por purismo sino
+      para no tener que razonar cinco reglas cada vez que leo una condición. Y de la lista de
+      falsy sale un bug que veo seguido: usar <code>||</code> para poner defaults se come el cero
+      y el string vacío, así que para eso va <code>??</code>.</p>
+
+    <p><b>Por qué esto lleva a copiar.</b> Si los objetos se comparan por identidad, entonces dos
+      referencias al mismo objeto son un solo objeto, y mutarlo desde un lado se ve desde el otro.
+      Copiar es la forma de romper ese compartir. El spread y <code>Object.assign</code> copian un
+      solo nivel: los primitivos se copian, los objetos anidados se siguen compartiendo. Ese es el
+      malentendido más común del tema.</p>
+
+    <p><b>Las opciones y qué rompe cada una.</b> El round-trip de JSON es profundo y es lo peor
+      que podés elegir, porque falla en silencio: la <code>Date</code> vuelve como string, el
+      <code>Map</code> y el <code>Set</code> vuelven como objetos vacíos, <code>undefined</code> y
+      las funciones desaparecen, <code>Infinity</code> y <code>NaN</code> se vuelven
+      <code>null</code>, y con un ciclo o un <code>BigInt</code> directamente tira.
+      <code>structuredClone</code> es el estándar y arregla casi todo eso, incluidos los ciclos,
+      pero tira con funciones y las instancias de clase pierden el prototipo. Un dato que medí y
+      me sorprendió: sobre un estado de cincuenta mil objetos, <code>structuredClone</code> tardó
+      cuarenta milisegundos contra veinte del round-trip de JSON, o sea que el nativo salió el
+      doble de lento. Es más correcto, no más rápido.</p>
+
+    <p><b>La inmutabilidad y su costo.</b> La razón de fondo es que si nunca mutás, "cambió la
+      referencia" equivale a "cambió el contenido", y detectar un cambio pasa a costar una
+      comparación de punteros en vez de recorrer el árbol. Eso es lo que le permite a React cortar
+      un subárbol con un <code>===</code>. El costo es alocación, y la técnica para que no duela
+      es structural sharing: copiar solo el camino que cambió y reusar el resto. Lo medí y da
+      medio milisegundo contra cuarenta de una copia profunda sobre la misma estructura. Y mi
+      regla de fondo: si necesito una copia profunda, casi siempre es una curita para un
+      compartir accidental que se podía haber diseñado distinto. Con estado normalizado, entidades
+      en un diccionario por id y referencias por id, la copia profunda deja de hacer falta.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"<code>==</code> compara valor y <code>===</code> compara valor y tipo"</td>
+          <td>Es correcto y suena a manual. <code>==</code> <strong>convierte</strong> antes de
+            comparar, y esa conversión tiene cinco reglas que conviene poder nombrar.</td>
+        </tr>
+        <tr>
+          <td>"<code>==</code> nunca se usa"</td>
+          <td><code>valor == null</code> es idiomático y varios linters lo permiten aparte.</td>
+        </tr>
+        <tr>
+          <td>"<code>null == 0</code> es <code>true</code> porque <code>null</code> es cero"</td>
+          <td>Es <code>false</code>. <code>null &gt;= 0</code> sí es <code>true</code>, porque
+            los relacionales usan otro algoritmo.</td>
+        </tr>
+        <tr>
+          <td>"El spread copia el objeto"</td>
+          <td>Copia <strong>un nivel</strong>. Lo anidado se sigue compartiendo.</td>
+        </tr>
+        <tr>
+          <td>"Uso <code>JSON.parse(JSON.stringify(x))</code> para clonar"</td>
+          <td>Rompe <code>Date</code>, <code>Map</code>, <code>Set</code>, regex,
+            <code>undefined</code>, funciones, <code>NaN</code> y ciclos, y no avisa.</td>
+        </tr>
+        <tr>
+          <td>"<code>structuredClone</code> es nativo, así que es más rápido"</td>
+          <td>Medido, salió el doble de lento que el round-trip de JSON. La razón para usarlo
+            es que es <strong>correcto</strong>.</td>
+        </tr>
+        <tr>
+          <td>"<code>Object.freeze</code> hace el objeto inmutable"</td>
+          <td>Un solo nivel. Lo anidado se muta igual.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Equality_comparisons_and_sameness">MDN
+      · Equality comparisons and sameness</a>. La elijo porque compara los <strong>cuatro</strong>
+      mecanismos (<code>==</code>, <code>===</code>, <code>Object.is</code> y el
+      <em>SameValueZero</em> que usan <code>includes</code> y las claves de <code>Map</code>) en
+      una sola tabla, y ese cuarto casi nunca se menciona aunque es el que explica por qué
+      <code>[NaN].includes(NaN)</code> da <code>true</code> mientras
+      <code>[NaN].indexOf(NaN)</code> da <code>-1</code>.</p>
+    <p>Cuando haya discusión, la que manda es la spec:
+      <a href="https://tc39.es/ecma262/multipage/abstract-operations.html#sec-islooselyequal">IsLooselyEqual</a>,
+      que son doce pasos numerados y se lee en tres minutos. Y para copias,
+      <a href="https://developer.mozilla.org/en-US/docs/Web/API/Window/structuredClone">MDN ·
+      structuredClone</a> tiene la lista completa de tipos soportados.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Soy tu profesor en esta sesión.</strong> Si querés te tomo esta como entrevista, en
+      inglés, con la rúbrica. O seguimos por donde quedó abierto: qué es <em>SameValueZero</em> y
+      dónde aparece, cómo se escribe un deep equal que no dependa del orden de las claves, o por
+      qué Immer necesita un <code>Proxy</code> para que la mutación sea mentira.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0102-prototypes-this.html">&larr; Lección 0102: prototypes y this</a>
+    <a class="primary" href="0104-promesas-concurrencia.html">Siguiente: promesas y concurrencia &rarr;</a>
+    <a href="../reference/javascript.html">Referencia: JavaScript</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/javascript-lab.js"></script>

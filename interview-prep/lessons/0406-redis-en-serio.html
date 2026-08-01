@@ -1,0 +1,599 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0406 · Redis en serio</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0406 · NoSQL</p>
+    <h1>Redis en serio</h1>
+    <p class="standfirst">Estructuras más allá del string, la pregunta que decide toda la
+      configuración, los modos de falla de un cache que nadie te cuenta hasta que te pasan, y por
+      qué un lock distribuido no garantiza exclusión mutua. Todo medido en Redis 7.4.10.</p>
+    <div class="meta-row">
+      <span>20 minutos</span>
+      <span>Corpus: <code>nosql-11</code>, <code>nosql-12</code>, <code>nosql-13</code>,
+        <code>nosql-16</code></span>
+      <span>Medido en Redis 7.4.10</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">Lo que Redis es, y no es un lugar donde tirar JSON</h2>
+
+  <p>Casi todo el mundo conoce Redis como un lugar donde poner blobs de JSON con un TTL, y eso lo
+    subestima bastante. Redis es el conjunto de estructuras de datos que ya conocés (hashes,
+    sorted sets, sets, listas) viviendo en un servidor que muchos procesos pueden compartir. Eso
+    cambia lo que podés construir.</p>
+
+  <p>La habilidad concreta es reconocer que un problema que estabas por resolver con código de
+    aplicación y una tabla ya es un comando de Redis, ejecutado de forma atómica porque Redis
+    corre los comandos en un solo thread.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer: nombrá tres estructuras de Redis que no sean string, y para
+      cada una decí un problema concreto que resuelve. En voz alta. Si te sale una sola, esa es
+      la medida del hueco.</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>La que más rinde nombrar es el <strong>sorted set</strong>, porque un leaderboard, una
+        cola de prioridad y un rate limiter de ventana deslizante son la misma estructura usada
+        de tres formas. Si en una entrevista podés mostrar el rate limiter, ya explicaste sorted
+        sets, atomicidad y TTL de una sola vez.</p>
+    </div>
+  </div>
+
+  <h2 id="estructuras">Las estructuras, y qué resuelve cada una</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Estructura</th><th>Qué resuelve</th><th>Comandos que la definen</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>Hash</strong></td>
+          <td>Leer o escribir un campo sin traer el objeto entero: evita el read-modify-write</td>
+          <td><code>HSET</code>, <code>HGET</code>, <code>HINCRBY</code></td>
+        </tr>
+        <tr>
+          <td><strong>Sorted set</strong></td>
+          <td>Leaderboards, colas de prioridad, ventanas deslizantes. Orden mantenido por vos</td>
+          <td><code>ZADD</code>, <code>ZRANGEBYSCORE</code>, <code>ZREVRANK</code></td>
+        </tr>
+        <tr>
+          <td><strong>Set</strong></td>
+          <td>Pertenencia y álgebra de conjuntos calculada en el servidor</td>
+          <td><code>SADD</code>, <code>SINTER</code>, <code>SDIFF</code></td>
+        </tr>
+        <tr>
+          <td><strong>Lista</strong></td>
+          <td>Deque con push y pop en las dos puntas. <code>BLPOP</code> bloquea sin polling</td>
+          <td><code>LPUSH</code>, <code>BLPOP</code></td>
+        </tr>
+        <tr>
+          <td><strong>Stream</strong></td>
+          <td>Log append-only con consumer groups, acks y replay. Kafka-lite</td>
+          <td><code>XADD</code>, <code>XREADGROUP</code>, <code>XACK</code></td>
+        </tr>
+        <tr>
+          <td><strong>HyperLogLog</strong></td>
+          <td>Contar únicos con memoria fija sin importar el volumen</td>
+          <td><code>PFADD</code>, <code>PFCOUNT</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>El hash contra el string de JSON, comprobado</h3>
+
+  <p>Dos requests concurrentes que cambian campos distintos del mismo objeto. Con un string de
+    JSON los dos leen, los dos modifican, los dos escriben, y el último pisa al primero:</p>
+
+  <pre><code>inicio:                     {"cart":0,"theme":"dark"}
+A pone cart=1, B pone theme=light
+resultado:                  {"cart":0,"theme":"light"}   <span class="c">← el cambio de A desapareció</span>
+
+<span class="c">-- lo mismo con un hash --</span>
+inicio:                     cart 0 theme dark
+HSET cart 1  /  HSET theme light
+resultado:                  cart 1 theme light           <span class="c">← sobreviven los dos</span></code></pre>
+
+  <h3>HyperLogLog, medido</h3>
+
+  <p>Alimenté un HLL y un set exacto con los mismos elementos distintos y comparé:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Elementos únicos</th><th><code>PFCOUNT</code></th><th>Error</th>
+                 <th>Memoria del HLL</th><th>Memoria del SET</th><th>Ratio</th></tr></thead>
+      <tbody>
+        <tr><td>1.000</td><td>1.002</td><td>0,200%</td><td>2,6 KB</td><td>47 KB</td><td>18x</td></tr>
+        <tr><td>100.000</td><td>98.488</td><td><strong>1,512%</strong></td><td>14,1 KB</td><td>5,3 MB</td><td>387x</td></tr>
+        <tr><td>1.000.000</td><td>999.050</td><td>0,095%</td><td><strong>14,1 KB</strong></td><td>46 MB</td><td>3.362x</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout note">
+    <span class="label">La corrección que salió de medirlo</span>
+    <p>La frase que se repite es "12 KB con menos de 1% de error". Los dos números merecen una
+      aclaración. La memoria que reporta <code>MEMORY USAGE</code> es 14,1 KB, no 12: los 12 KB
+      son el registro denso y el resto es overhead de la clave. Y el 0,81% que se cita es el
+      <strong>error estándar</strong>, o sea una desviación, no una cota: en mi corrida de 100.000
+      el error dio 1,512%, que está dentro de dos sigmas y es perfectamente esperable.</p>
+    <p>Decir "aproximadamente 0,8% de error estándar" en vez de "menos de 1% de error" es más
+      preciso y además te deja explicar por qué una medición puede pasarse, que es lo que un
+      entrevistador con criterio estadístico va a repreguntar.</p>
+  </div>
+
+  <h3>El rate limiter de ventana deslizante, corriendo</h3>
+
+  <p>Un sorted set por usuario. Sacar lo viejo, agregar este request, contar lo que queda:</p>
+
+  <pre><code><span class="c">-- Lua, así el conjunto entero es atómico</span>
+redis.call('ZREMRANGEBYSCORE', key, 0, now - window)
+local used = redis.call('ZCARD', key)
+if used &lt; limit then
+  redis.call('ZADD', key, now, id)
+  redis.call('PEXPIRE', key, window)
+  return {1, limit - used - 1}
+end
+return {0, 0}</code></pre>
+
+  <p>Salida real con un límite de 5 requests cada 2 segundos:</p>
+
+  <pre><code>request 1 -&gt; allowed=1  remaining=4
+request 2 -&gt; allowed=1  remaining=3
+request 3 -&gt; allowed=1  remaining=2
+request 4 -&gt; allowed=1  remaining=1
+request 5 -&gt; allowed=1  remaining=0
+request 6 -&gt; allowed=0  remaining=0
+request 7 -&gt; allowed=0  remaining=0
+<span class="c">... 2,1 segundos después, la ventana se corre ...</span>
+request 8 -&gt; allowed=1  remaining=4</code></pre>
+
+  <p>Es una ventana deslizante de verdad y no un bucket fijo, así que no tiene el problema del
+    doble tráfico en el borde de la ventana. Y el <code>PEXPIRE</code> hace que la clave se limpie
+    sola.</p>
+
+  <h2 id="cache-datastore">La pregunta que decide toda la configuración</h2>
+
+  <p>Casi todo incidente de Redis que vi sale de la misma confusión: no haber decidido si esta
+    instancia es un <strong>cache</strong> o un <strong>datastore</strong>. Las configuraciones
+    correctas son opuestas.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th></th><th>Si es un cache</th><th>Si es un datastore</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>Cuando se llena la memoria</strong></td>
+          <td>Debe desalojar. Perder datos está bien, para eso es un cache</td>
+          <td>Debe rechazar escrituras ruidosamente. Perder un job es peor que un error</td>
+        </tr>
+        <tr>
+          <td><strong><code>maxmemory-policy</code></strong></td>
+          <td><code>allkeys-lru</code> o <code>allkeys-lfu</code></td>
+          <td><code>noeviction</code></td>
+        </tr>
+        <tr>
+          <td><strong>Persistencia</strong></td>
+          <td>No hace falta</td>
+          <td><code>appendonly yes</code> con <code>appendfsync everysec</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>El detalle que causa el incidente: <strong>el default es el de datastore</strong>.
+    Lo verifiqué contra un Redis 7.4.10 recién levantado:</p>
+
+  <pre><code>maxmemory                -&gt; 0                        <span class="c">(sin límite)</span>
+maxmemory-policy         -&gt; noeviction               <span class="c">← el default</span>
+appendonly               -&gt; no
+save                     -&gt; 3600 1 300 100 60 10000  <span class="c">(RDB sí, por defecto)</span></code></pre>
+
+  <p>Entonces la gente despliega un cache con la política por defecto, la memoria se llena, y
+    Redis empieza a rechazar escrituras sentado arriba de gigabytes de datos viejos que nunca
+    tuvo permiso para desalojar. La variante peor es configurar <code>volatile-lru</code> y que
+    algún camino de código escriba claves sin TTL: no hay nada elegible para desalojar y el
+    resultado es el mismo.</p>
+
+  <h2 id="persistencia">RDB, AOF, y lo que cuesta cada uno</h2>
+
+  <dl>
+    <dt>RDB</dt>
+    <dd>Snapshot puntual: forkea el proceso y escribe un dump binario compacto. Restaura rápido y
+      el archivo es chico, así que sirve para backups. Si snapshoteás cada cinco minutos, un
+      crash te cuesta hasta cinco minutos de escrituras.</dd>
+
+    <dt>AOF</dt>
+    <dd>Appendea cada comando de escritura a un log que se reproduce al arrancar. Con el default
+      de flush por segundo perdés como mucho un segundo. El archivo es más grande y el arranque
+      es más lento porque reproduce en vez de cargar.</dd>
+  </dl>
+
+  <div class="callout key">
+    <span class="label">Lo que cuesta la durabilidad, medido</span>
+    <p><code>redis-benchmark -t set -n 100000 -c 50</code> sobre la misma instancia, cambiando
+      solo la configuración de persistencia:</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Configuración</th><th>Throughput</th><th>p50</th><th>Contra el default</th></tr></thead>
+        <tbody>
+          <tr><td><code>appendonly no</code> (solo RDB)</td><td>79.808 ops/s</td><td>0,351 ms</td><td>1,0x</td></tr>
+          <tr><td><code>appendfsync everysec</code></td><td>76.277 ops/s</td><td>0,431 ms</td><td>0,96x</td></tr>
+          <tr><td><code>appendfsync always</code></td><td><strong>4.184 ops/s</strong></td><td><strong>11,951 ms</strong></td><td><strong>0,05x</strong></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>El AOF con flush por segundo es prácticamente gratis: cuatro por ciento de throughput. El
+      flush en cada escritura cuesta <strong>19 veces</strong> el throughput y multiplica la
+      latencia p50 por 34. Ese es el número que hace que <code>everysec</code> sea el default
+      sensato y no una concesión.</p>
+  </div>
+
+  <p>El costo escondido es el fork. Sobre un dataset de 246 MB medí el fork en 8.016 microsegundos
+    con la base quieta y 11.457 con escrituras concurrentes, y el <code>BGSAVE</code> completo en
+    2 segundos. Con copy-on-write, mientras dura el snapshot la memoria puede crecer hacia el
+    doble si la carga escribe mucho, porque cada página modificada se copia. En una instancia
+    grande esa pausa es medible, y es una causa frecuente de picos de latencia que correlacionan
+    sospechosamente con tu schedule de <code>save</code>.</p>
+
+  <h2 id="cache">Los modos de falla de un cache</h2>
+
+  <p>Escribir un cache lleva cinco minutos: chequeás Redis, si no está vas a la base y guardás.
+    La ingeniería está en los modos de falla, y todos aparecen en el peor momento.</p>
+
+  <h3>El stampede, medido</h3>
+
+  <p>Simulé 30 requests concurrentes sobre una clave recién vencida, contando cuántos llegaban a
+    la base:</p>
+
+  <pre><code>cache-aside, sin guarda   -&gt; 30 consultas a la base
+cache-aside + lock NX     -&gt;  1 consulta a la base</code></pre>
+
+  <p>Treinta contra una. Un cache que existe para proteger tu base termina tirándola abajo, y el
+    arreglo es un lock de vida corta para que uno solo recompute mientras el resto espera
+    un momento o sirve lo viejo.</p>
+
+  <pre><code>async function getUser(id: string): Promise&lt;User | null&gt; {
+  const hit = await redis.get(`user:${id}`);
+  if (hit) return hit === 'NULL' ? null : JSON.parse(hit);
+
+  <span class="c">// guarda de stampede: solo uno recomputa</span>
+  const lock = await redis.set(`lock:user:${id}`, '1', 'NX', 'PX', 5000);
+  if (!lock) { await sleep(50); return getUser(id); }
+
+  try {
+    const user = await db.users.findById(id);
+    const ttl = 300 + Math.floor(Math.random() * 60);   <span class="c">// jitter</span>
+    <span class="c">// guarda de penetración: cachear el negativo, poco tiempo</span>
+    await redis.setex(`user:${id}`, user ? ttl : 30,
+                      user ? JSON.stringify(user) : 'NULL');
+    return user;
+  } finally {
+    await redis.del(`lock:user:${id}`);
+  }
+}</code></pre>
+
+  <p>Esa función sola cubre tres modos de falla: el lock evita el stampede, el jitter evita que
+    mil claves cargadas en el mismo deploy venzan todas en el mismo segundo una hora después, y
+    cachear el resultado nulo evita que pedidos repetidos de una clave inexistente lleguen a la
+    base cada vez, que además es un vector de denegación de servicio bastante barato.</p>
+
+  <div class="callout trap">
+    <span class="label">Una posición que da discusión</span>
+    <p>El consejo estándar es borrar la entrada de cache al escribir en vez de actualizarla, y
+      estoy de acuerdo con el motivo (dos escritores concurrentes pueden interleavear y dejar el
+      valor viejo escrito último, y ahí tu cache queda mal para siempre sin forma de notarlo).</p>
+    <p>Lo que me parece que falta decir es que borrar tampoco es seguro. Entre que borrás y que la
+      próxima lectura repuebla hay una ventana donde un lector puede haber leído el valor viejo de
+      la base y estar por escribirlo en el cache <em>después</em> de tu delete. Es una carrera más
+      difícil de reproducir y perfectamente real. La solución honesta es TTL corto además del
+      delete, para que la ventana tenga techo. Un cache sin TTL es un bug esperando fecha.</p>
+  </div>
+
+  <h2 id="locks">Idempotencia y locks distribuidos</h2>
+
+  <p>En un sistema distribuido la entrega al menos una vez es la norma: un timeout se reintenta
+    aunque el original haya funcionado, un broker reentrega porque se perdió el ack, un usuario
+    hace doble click. Tu handler va a correr más de una vez y ningún código de cliente prolijo
+    cambia eso.</p>
+
+  <p>Hay dos estrategias y una es bastante mejor. La débil es prevenir la concurrencia con un
+    lock, que suma latencia, suma una dependencia que puede caerse, y encima no garantiza
+    exclusión mutua. La fuerte es hacer la operación segura de correr dos veces.</p>
+
+  <pre><code><span class="c">-- idempotencia impuesta por la base, no por un chequeo en el código</span>
+INSERT INTO payments (idempotency_key, amount, status)
+VALUES ($1, $2, 'pending')
+ON CONFLICT (idempotency_key) DO NOTHING
+RETURNING id;
+<span class="c">-- sin fila devuelta = ya se procesó: buscá y devolvé el resultado original</span></code></pre>
+
+  <p>La unicidad tiene que imponerla una restricción de la base y no un select-then-insert en el
+    código, porque ese chequeo tiene una ventana de carrera y bajo concurrencia los dos requests
+    la pasan. Mejor todavía es la idempotencia natural: poner un valor a un estado específico es
+    idempotente, incrementar no. Diseñar las operaciones como transiciones declarativas
+    (<em>poner status en shipped</em>) en vez de como deltas elimina el problema sin ninguna
+    contabilidad.</p>
+
+  <h3>El bug del <code>DEL</code> pelado, reproducido</h3>
+
+  <p>Este es el error más común en locks de Redis hechos a mano. Lo corrí de las dos formas:</p>
+
+  <pre><code><span class="c">=== release con DEL pelado ===</span>
+A: SET lock:job tokenA NX PX 1000   -&gt; OK
+A: se queda pausado 1,2 s (GC, scheduler, red)
+lock después del vencimiento        -&gt; []
+B: SET lock:job tokenB NX PX 5000   -&gt; OK
+A: despierta, cree que lo tiene, DEL -&gt; deleted=1
+lock ahora                          -&gt; []   <span class="hl">B corre SIN lock y no lo sabe</span>
+
+<span class="c">=== release con el script Lua condicional ===</span>
+A: SET lock:job tokenA NX PX 1000   -&gt; OK
+B: SET lock:job tokenB NX PX 5000   -&gt; OK
+A: release condicional con tokenA   -&gt; deleted=0
+lock ahora                          -&gt; [tokenB]   <span class="hl">B conserva su lock</span></code></pre>
+
+  <pre><code><span class="c">// adquirir: SET con NX y expiry en un solo comando atómico</span>
+const token = crypto.randomUUID();
+const ok = await redis.set(`lock:${id}`, token, 'NX', 'PX', 10_000);
+
+<span class="c">// liberar SOLO si todavía es tuyo (Lua = atómico)</span>
+await redis.eval(
+  `if redis.call('get', KEYS[1]) == ARGV[1]
+   then return redis.call('del', KEYS[1]) else return 0 end`,
+  1, `lock:${id}`, token);</code></pre>
+
+  <div class="callout key">
+    <span class="label">El punto senior: el lock sigue sin garantizar nada</span>
+    <p>El release condicional evita que A robe el lock de B. <strong>No evita que A escriba en el
+      recurso mientras B también cree tenerlo.</strong> Un proceso puede quedar pausado (garbage
+      collection, demora de red, el scheduler del sistema operativo) más allá del vencimiento de
+      su lease y despertar convencido de que sigue siendo el dueño. Ningún lock distribuido puede
+      prevenir eso.</p>
+    <p>La única protección real es un <strong>fencing token</strong>: un número monotónicamente
+      creciente que el recurso de destino verifica, rechazando escrituras de un dueño vencido.
+      Sin eso, tu lock es una optimización, no una garantía. Poder decir esa frase, y decir por
+      qué, es lo que separa una respuesta correcta de una respuesta senior.</p>
+  </div>
+
+  <h2 id="single-thread">El single thread, y lo que se rompe con él</h2>
+
+  <p>Redis ejecuta los comandos en un solo thread. Eso te da atomicidad gratis, que es lo que hace
+    correcto al rate limiter de arriba. Y significa que un comando caro bloquea a todos los demás
+    clientes. Los tiempos de ejecución del servidor, sacados del <code>SLOWLOG</code> sobre una
+    base con un millón de claves:</p>
+
+  <pre><code>GET k:1                          4 us   =    0,00 ms
+SCAN 0 COUNT 1000              500 us   =    0,50 ms
+KEYS k:*                   343.778 us   =  343,78 ms   <span class="hl">86.000 veces un GET</span></code></pre>
+
+  <p>Y lo que le pasa al resto mientras tanto, midiendo latencia desde otro cliente:</p>
+
+  <pre><code>servidor tranquilo:   min 0 ms   max   2 ms   avg  0,09 ms
+con KEYS corriendo:   min 0 ms   max 352 ms   avg 18,58 ms</code></pre>
+
+  <p>Trescientos cincuenta y dos milisegundos de latencia máxima para un <code>GET</code> que
+    normalmente tarda cuatro microsegundos. Usá <code>SCAN</code> en vez de <code>KEYS</code>, y
+    mirá el <code>SLOWLOG</code> con regularidad.</p>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Configuraste Redis como cache y empieza a rechazar escrituras con la memoria
+      llena de datos viejos. ¿Qué pasó?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El default es noeviction, que es la política de datastore: Redis no tiene permiso para desalojar nada.">
+        La política de desalojo se quedó en <code>noeviction</code></button>
+      <button class="opt"
+        data-explain="El AOF afecta durabilidad y arranque, no qué pasa cuando se llena la memoria.">
+        El AOF creció y ocupó toda la memoria</button>
+      <button class="opt"
+        data-explain="El fork de un snapshot puede subir el uso de memoria, pero no causa el rechazo permanente.">
+        Un snapshot forkeó y te duplicó la memoria</button>
+      <button class="opt"
+        data-explain="El single thread causa latencia por comandos caros, no rechazo de escrituras.">
+        El thread único se bloqueó con un comando</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Medido acá: 30 requests concurrentes sobre una clave vencida generaron 30 consultas a la base sin guarda, y 1 sola con un lock NX.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">¿Por qué liberar un lock de Redis con <code>DEL</code> a secas está mal?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Si tu lock ya venció y otro lo tomó, tu DEL borra el lock ajeno: lo reproduje y devolvió deleted=1.">
+        Podés borrar el lock de otro</button>
+      <button class="opt"
+        data-explain="DEL es rápido y O(1) para una clave simple: el problema no es la performance.">
+        Es un comando bastante más lento</button>
+      <button class="opt"
+        data-explain="DEL es atómico como cualquier comando de Redis; el problema es que es incondicional.">
+        No llega a ser operación atómica</button>
+      <button class="opt"
+        data-explain="El TTL sigue funcionando igual; el problema aparece justo cuando el TTL ya venció.">
+        Anula el TTL de la clave</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">¿Qué garantiza de verdad un lock distribuido?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Es una optimización: un proceso pausado más allá de su lease puede escribir creyendo que aún lo tiene. Solo un fencing token protege.">
+        Nada por sí solo, necesita fencing tokens</button>
+      <button class="opt"
+        data-explain="No la garantiza: esa es la creencia que hace que la gente confíe de más en el lock.">
+        Exclusión mutua entre todos los procesos vivos</button>
+      <button class="opt"
+        data-explain="El orden de llegada no lo garantiza ningún lock basado en SET NX.">
+        Que se respete el orden de llegada</button>
+      <button class="opt"
+        data-explain="La liberación automática por TTL es lo que causa el problema, no lo que lo resuelve.">
+        Que siempre se libere al terminar todo</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Qué es Redis en realidad</li>
+    <li>Las estructuras que uso</li>
+    <li>Cache o datastore, primero</li>
+    <li>Persistencia y lo que cuesta</li>
+    <li>Los modos de falla del cache</li>
+    <li>Idempotencia antes que locks</li>
+    <li>El single thread</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Qué es Redis en realidad.</b> Lo describiría como un servidor de estructuras de datos y
+      no como un cache de strings. Son los hashes, sorted sets, sets y listas que ya conocés,
+      viviendo en un servidor que muchos procesos comparten, y eso cambia lo que podés construir.
+      La habilidad es reconocer que un problema que ibas a resolver con código de aplicación y una
+      tabla ya es un comando, ejecutado atómicamente porque Redis corre los comandos en un solo
+      thread.</p>
+
+    <p><b>Las estructuras que uso.</b> El sorted set es el que más rinde: leaderboard, cola de
+      prioridad y rate limiter de ventana deslizante son la misma estructura usada de tres formas,
+      con el orden mantenido por el servidor. El hash guarda un objeto por campos, así que evitás
+      el read-modify-write que te hace perder cambios cuando dos requests leen el mismo JSON,
+      modifican campos distintos y lo reescriben. Los sets te dan uniones e intersecciones
+      calculadas en el servidor. Los streams son un log append-only con consumer groups y acks,
+      que es semántica tipo Kafka sin operar Kafka. Y el HyperLogLog cuenta únicos con memoria
+      fija: lo medí y con un millón de elementos usaba 14 KB contra 46 MB de un set exacto, tres
+      mil veces menos, con un error del orden de un punto porcentual.</p>
+
+    <p><b>Cache o datastore, primero.</b> Esta es la pregunta que contestaría antes que cualquier
+      otra, porque la configuración correcta es opuesta en cada caso. Si es cache, quedarse sin
+      memoria tiene que significar desalojar, y va <code>allkeys-lru</code>. Si es datastore,
+      tiene que significar rechazar escrituras ruidosamente, porque perder un job en silencio es
+      mucho peor que un error, y va <code>noeviction</code>. El problema es que el default es el
+      de datastore: lo verifiqué en un Redis 7.4 recién levantado y <code>maxmemory-policy</code>
+      viene en <code>noeviction</code>. Entonces la gente despliega un cache con el default, la
+      memoria se llena, y Redis rechaza escrituras sentado arriba de gigas de datos viejos que
+      nunca tuvo permiso para desalojar.</p>
+
+    <p><b>Persistencia y lo que cuesta.</b> RDB es un snapshot puntual por fork, compacto y rápido
+      de restaurar, y perdés todo lo que pasó desde el último. AOF appendea cada comando y lo
+      reproduce al arrancar. Lo interesante es el costo, que medí: con flush por segundo el AOF
+      cuesta un cuatro por ciento de throughput, prácticamente nada. Con flush en cada escritura
+      pasa de 79.800 operaciones por segundo a 4.184, o sea diecinueve veces menos, con la latencia
+      p50 saltando de 0,35 a 11,95 milisegundos. Por eso <code>everysec</code> es el default
+      sensato. Y el costo escondido es el fork del snapshot: con copy-on-write la memoria puede
+      crecer hacia el doble mientras dura, y esa pausa es una causa clásica de picos de latencia
+      que correlacionan con el schedule de save.</p>
+
+    <p><b>Los modos de falla del cache.</b> Cache-aside es el default y es trivial de escribir; lo
+      difícil son las fallas. El stampede es el grande: una clave popular vence y todos los
+      requests concurrentes fallan al mismo tiempo y golpean la base juntos. Lo medí con treinta
+      requests concurrentes: sin guarda, treinta consultas a la base; con un lock NX de vida
+      corta, una sola. Después está el jitter en los TTL, porque mil claves cargadas en el mismo
+      deploy con una hora de vida vencen todas en el mismo segundo. Y la penetración, que son
+      pedidos repetidos de claves inexistentes que nunca cachean nada, y se arregla cacheando el
+      resultado nulo poco tiempo. Sobre borrar en vez de actualizar al escribir estoy de acuerdo,
+      con la aclaración de que borrar tampoco es seguro: hay una ventana donde un lector puede
+      escribir el valor viejo después de tu delete, así que el TTL corto va igual.</p>
+
+    <p><b>Idempotencia antes que locks.</b> En un sistema distribuido la entrega al menos una vez
+      es la norma, así que la operación va a correr más de una vez y no lo podés prevenir.
+      Prefiero hacerla segura de repetir antes que intentar impedir la concurrencia. El mecanismo
+      es la idempotency key con la unicidad impuesta por una restricción de la base, nunca por un
+      chequeo en el código, porque ese chequeo tiene una ventana de carrera. Mejor todavía es la
+      idempotencia natural: poner un estado es idempotente, incrementar no. Si igual necesito un
+      lock, en Redis es <code>SET</code> con <code>NX</code> y expiry en un comando, y la
+      liberación tiene que ser condicional con un script Lua que verifique el token. El
+      <code>DEL</code> pelado es el bug clásico y lo reproduje: tu lock vence, otro lo toma, vos
+      terminás y borrás el de él. Y el punto que cierra: ningún lock distribuido garantiza
+      exclusión mutua, porque un proceso puede quedar pausado más allá de su lease y despertar
+      creyendo que lo tiene. La única protección real es un fencing token que el recurso verifica.
+      Sin eso, el lock es una optimización.</p>
+
+    <p><b>El single thread.</b> Redis ejecuta comandos en un solo thread, lo que da atomicidad
+      gratis y significa que un comando caro bloquea a todos. Lo medí sobre un millón de claves:
+      un <code>GET</code> tarda 4 microsegundos y un <code>KEYS</code> tarda 343 milisegundos, o
+      sea ochenta y seis mil veces más, y durante ese rato la latencia máxima que ve otro cliente
+      pasó de 2 a 352 milisegundos. Por eso <code>SCAN</code> en vez de <code>KEYS</code>, y mirar
+      el <code>SLOWLOG</code> como rutina.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"Redis es un cache clave-valor"</td>
+          <td>"Redis es un servidor de estructuras de datos compartidas, con atomicidad por el
+            thread único"</td>
+        </tr>
+        <tr>
+          <td>"Guardo el objeto como JSON en un string"</td>
+          <td>"Uso un hash, así dos requests que tocan campos distintos no se pisan"</td>
+        </tr>
+        <tr>
+          <td>"Redis persiste, así que el dato está seguro"</td>
+          <td>"La persistencia reduce la pérdida, no da garantías de base de datos. Redis tiene la
+            copia rápida, no la única"</td>
+        </tr>
+        <tr>
+          <td>"Uso un lock distribuido para garantizar que corre una sola vez"</td>
+          <td>"Hago la operación idempotente. Un lock sin fencing token es una optimización, no una
+            garantía"</td>
+        </tr>
+        <tr>
+          <td>"Corro <code>KEYS</code> para ver qué hay"</td>
+          <td>"<code>SCAN</code>. Medí <code>KEYS</code> sobre un millón de claves en 343 ms
+            bloqueando a todos los clientes"</td>
+        </tr>
+        <tr>
+          <td>"Le pongo el TTL y listo"</td>
+          <td>"TTL con jitter, guarda de stampede, y cacheo el negativo. Si no, los tres modos de
+            falla me esperan"</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html">Martin
+      Kleppmann · How to do distributed locking</a>. Es la fuente para la parte de locks y la
+      elegí por encima de la doc de Redis porque la doc te explica cómo usar el lock y este
+      artículo te explica <em>qué no garantiza</em>, que es la parte que se pregunta. De ahí sale
+      el concepto de fencing token con el diagrama del proceso pausado por GC.</p>
+    <p>Para las estructuras y la operación, la doc oficial:
+      <a href="https://redis.io/docs/latest/develop/data-types/">Data types</a>,
+      <a href="https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/">Persistence</a>
+      (de donde salen los detalles de fork y copy-on-write) y
+      <a href="https://redis.io/docs/latest/develop/reference/eviction/">Key eviction</a>, que
+      documenta cada política de <code>maxmemory-policy</code> y confirma que el default es
+      <code>noeviction</code>.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Pedime el ejercicio del incidente.</strong> Te describo un síntoma real de
+      producción (la latencia p99 se disparó a las tres de la mañana, Redis rechaza escrituras con
+      memoria disponible, dos workers procesaron el mismo job) y tenés que hacerme las preguntas
+      de diagnóstico en orden hasta llegar a la causa. Es el formato en que aparece esto en una
+      entrevista de nivel staff: no te preguntan qué es un stampede, te cuentan un incidente y
+      esperan que lo nombres vos.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0405-sharding-replicacion-wide-column.html">&larr; Lección 0405</a>
+    <a class="primary" href="0407-especializados-dynamo-grafo-vector-busqueda.html">Siguiente: los especializados &rarr;</a>
+    <a href="../reference/nosql.html">Referencia: NoSQL</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>

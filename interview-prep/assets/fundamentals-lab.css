@@ -1,0 +1,323 @@
+/* ============================================================================
+   fundamentals-lab.css · componentes propios del tema Fundamentals.
+
+   Tres piezas, todas alimentadas por un <script type="application/json">
+   adentro del propio contenedor. Sin datos hardcodeados en el JS.
+
+     .flab   (data-flab)   tabla de mediciones con barras comparativas
+     .ftree  (data-ftree)  árbol de decisión genérico, definido en la página
+     .fseq   (data-fseq)   recorrido paso a paso con anterior/siguiente
+
+   Hereda todos los tokens de course.css. No redefine ninguno.
+   ========================================================================= */
+
+/* --- 1. flab: mediciones ------------------------------------------------ */
+
+.flab {
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--paper-sunk);
+  padding: 1.15rem 1.25rem 1.25rem;
+  margin: 1.75rem 0;
+}
+
+.flab-head { margin-bottom: 0.9rem; }
+
+.flab-title {
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  margin: 0 0 0.3rem;
+}
+
+.flab-sub {
+  font-size: 0.95rem;
+  color: var(--ink-soft);
+  margin: 0;
+  line-height: 1.45;
+}
+
+.flab-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0 0 1rem;
+}
+
+.flab-tab {
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--rule-hard);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.flab-tab:hover { color: var(--ink); border-color: var(--accent); }
+
+.flab-tab.is-on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper);
+}
+
+.flab-group { margin-bottom: 0.95rem; }
+.flab-group:last-child { margin-bottom: 0; }
+
+.flab-group-label {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--ink-faint);
+  margin: 0 0 0.35rem;
+}
+
+.flab-bar-row {
+  display: grid;
+  grid-template-columns: 10.5rem 1fr auto;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.28rem;
+}
+
+.flab-bar-name {
+  font-family: var(--sans);
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.flab-bar-track {
+  height: 0.85rem;
+  background: color-mix(in srgb, var(--rule) 55%, transparent);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.flab-bar-fill {
+  height: 100%;
+  background: var(--cool);
+  border-radius: 2px;
+  min-width: 2px;
+  transition: width 0.25s ease;
+}
+
+.flab-bar-row.is-slow .flab-bar-fill { background: var(--bad); }
+.flab-bar-row.is-fast .flab-bar-fill { background: var(--good); }
+
+.flab-bar-value {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  color: var(--ink);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.flab-foot {
+  margin: 1rem 0 0;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--rule);
+  font-size: 0.85rem;
+  color: var(--ink-faint);
+  line-height: 1.45;
+}
+
+.flab-foot code { font-size: 0.85em; }
+
+@media (max-width: 40rem) {
+  .flab-bar-row { grid-template-columns: 1fr; gap: 0.15rem; }
+  .flab-bar-name { text-align: left; }
+}
+
+/* --- 2. ftree: árbol de decisión ---------------------------------------- */
+
+.ftree {
+  border: 1px solid var(--rule-hard);
+  border-radius: var(--radius);
+  background: var(--paper-sunk);
+  padding: 1.15rem 1.25rem 1.25rem;
+  margin: 1.75rem 0;
+}
+
+.ftree-head {
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  margin: 0 0 0.8rem;
+}
+
+.ftree-path {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  color: var(--ink-faint);
+  margin: 0 0 0.8rem;
+  line-height: 1.7;
+}
+
+.ftree-path span::after { content: " › "; color: var(--rule-hard); }
+.ftree-path span:last-child::after { content: ""; }
+
+.ftree-q {
+  font-size: 1.06rem;
+  font-weight: 600;
+  margin: 0 0 0.8rem;
+  line-height: 1.35;
+}
+
+.ftree-opts { display: grid; gap: 0.5rem; }
+
+.ftree-opt {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font-family: var(--sans);
+  font-size: 0.92rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--rule-hard);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  line-height: 1.35;
+}
+
+.ftree-opt:hover { border-color: var(--accent); background: var(--accent-soft); }
+
+.ftree-opt small {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--ink-faint);
+  margin-top: 0.15rem;
+}
+
+.ftree-verdict {
+  border-left: 3px solid var(--good);
+  background: var(--good-soft);
+  padding: 0.9rem 1rem;
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+.ftree-verdict.warn { border-left-color: var(--warn); background: var(--warn-soft); }
+.ftree-verdict.bad  { border-left-color: var(--bad);  background: var(--bad-soft); }
+
+.ftree-verdict h4 { margin: 0 0 0.4rem; color: var(--ink); }
+.ftree-verdict p { margin: 0 0 0.6rem; font-size: 0.96rem; }
+.ftree-verdict p:last-child { margin-bottom: 0; }
+
+.ftree-reset {
+  margin-top: 0.9rem;
+  font-family: var(--sans);
+  font-size: 0.8rem;
+  padding: 0.35rem 0.75rem;
+  border: 1px solid var(--rule-hard);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.ftree-reset:hover { color: var(--ink); border-color: var(--accent); }
+
+/* --- 3. fseq: recorrido paso a paso ------------------------------------- */
+
+.fseq {
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--paper-sunk);
+  padding: 1.15rem 1.25rem 1.25rem;
+  margin: 1.75rem 0;
+}
+
+.fseq-head {
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  margin: 0 0 0.75rem;
+}
+
+.fseq-stage {
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  line-height: 1.75;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: 0.8rem 0.9rem;
+  margin-bottom: 0.75rem;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.fseq-line { display: block; }
+.fseq-line em { font-style: normal; color: var(--ink-faint); }
+.fseq-line b  { font-weight: 700; color: var(--accent); }
+.fseq-line .ok  { color: var(--good); }
+.fseq-line .no  { color: var(--bad); }
+.fseq-line .mid { color: var(--cool); }
+
+.fseq-note {
+  font-size: 0.95rem;
+  line-height: 1.5;
+  margin: 0 0 0.85rem;
+  min-height: 3.1rem;
+}
+
+.fseq-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.fseq-btn {
+  font-family: var(--sans);
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 0.38rem 0.85rem;
+  border: 1px solid var(--rule-hard);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.fseq-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.fseq-btn:disabled { opacity: 0.35; cursor: default; }
+
+.fseq-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper);
+}
+
+.fseq-counter {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- 4. Impresión ------------------------------------------------------- */
+
+@media print {
+  .flab, .ftree, .fseq {
+    background: #fff;
+    border: 1px solid #bbb;
+    page-break-inside: avoid;
+  }
+  .flab-tabs, .fseq-controls, .ftree-reset { display: none; }
+  .flab-bar-fill { background: #888 !important; }
+  .fseq-stage { background: #fff; }
+}

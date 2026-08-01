@@ -1,0 +1,522 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Referencia · NoSQL</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Referencia</p>
+    <h1>NoSQL</h1>
+    <p class="standfirst">Hoja de consulta de las siete lecciones del tema. Los criterios de
+      decisión primero, los números medidos después, y al final el diccionario de comandos.
+      Todo número que aparece acá se midió en esta máquina.</p>
+    <div class="meta-row">
+      <span>De las lecciones
+        <a href="../lessons/0401-familias-nosql-y-criterio.html">0401</a> a
+        <a href="../lessons/0407-especializados-dynamo-grafo-vector-busqueda.html">0407</a></span>
+      <span>MongoDB 7.0.39 · Redis 7.4.10 · PostgreSQL 16.14</span>
+      <span>Pensada para imprimir</span>
+    </div>
+  </header>
+
+  <h2 id="decidir">1. Elegir el store</h2>
+
+  <p><strong>La pregunta invertida:</strong> no "cuál base es mejor para esto", sino
+    <strong>qué cosa específica descarta a un solo Postgres</strong>. Si no la podés nombrar y
+    medir, no tenés un argumento.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Familia</th><th>Resigna</th><th>Da</th><th>Encaja en</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Clave-valor</strong><br><small>Redis, DynamoDB</small></td>
+            <td>Todo salvo acceso por clave</td>
+            <td>Tiempo constante, sharding trivial</td>
+            <td>Sesiones, cache, contadores, feature flags</td></tr>
+        <tr><td><strong>Documento</strong><br><small>MongoDB</small></td>
+            <td>Los joins</td>
+            <td>Modelo igual al objeto de la aplicación</td>
+            <td>Agregados leídos y escritos como unidad</td></tr>
+        <tr><td><strong>Wide-column</strong><br><small>Cassandra, ScyllaDB</small></td>
+            <td>Consultas ad hoc</td>
+            <td>Escritura enorme, escala lineal, sin SPOF</td>
+            <td>Series de tiempo, eventos, mensajes</td></tr>
+        <tr><td><strong>Grafo</strong><br><small>Neo4j, Neptune</small></td>
+            <td>Simplicidad tabular</td>
+            <td>Costo por salto constante</td>
+            <td>Fraude, recomendaciones, jerarquías</td></tr>
+        <tr><td><strong>Búsqueda</strong><br><small>Elasticsearch</small></td>
+            <td>Ser fuente de verdad</td>
+            <td>Índice invertido, análisis, ranking</td>
+            <td>Buscadores, logs, donde el orden es el producto</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p><strong>Señales fuertes a favor de relacional:</strong> no poder enumerar las consultas hoy;
+    joins entre entidades; transacciones sobre varias tablas; restricciones reales en la base.
+    Postgres ya cubre <code>JSONB</code> + GIN, full text, geo, colas con
+    <code>SKIP LOCKED</code> y vectores con <code>pgvector</code>.</p>
+
+  <p><strong>El costo que decide:</strong> cada store suma backups probados, monitoreo, upgrades,
+    seguridad, expertise de guardia y el problema de dual write entre ellos. Se paga cada semana.</p>
+
+  <h2 id="consistencia">2. CAP, PACELC y consistencia</h2>
+
+  <pre><code>if (Partition)  =&gt;  Availability  or  Consistency
+Else            =&gt;  Latency       or  Consistency</code></pre>
+
+  <ul>
+    <li><strong>La C de CAP es linearizabilidad</strong> (toda lectura ve la última escritura),
+      no la C de ACID (que se cumplan las restricciones).</li>
+    <li><strong>Partition tolerance no se elige.</strong> La elección aplica solo durante una
+      partición; con red sana tenés las dos.</li>
+    <li><strong>CP:</strong> deja de servir antes que devolver algo viejo. etcd, ZooKeeper, un
+      replica set sin primario. <strong>AP:</strong> sigue respondiendo y reconcilia. Cassandra,
+      estilo Dynamo.</li>
+  </ul>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Garantía</th><th>Qué promete</th><th>El síntoma cuando falta</th>
+                 <th>Cómo se consigue</th></tr></thead>
+      <tbody>
+        <tr><td>Eventual</td><td>Converge si las escrituras paran</td><td>Cualquiera de los de abajo</td>
+            <td>Es el piso, no se "consigue"</td></tr>
+        <tr><td><strong>Read-your-writes</strong></td><td>Ves tus propios cambios</td>
+            <td>Posteás y al recargar no está</td>
+            <td>Leer del primario N segundos, o sesión causal</td></tr>
+        <tr><td><strong>Monotonic reads</strong></td><td>No ves el tiempo ir para atrás</td>
+            <td>Una lista parpadea, un contador baja</td>
+            <td>Pinnear la sesión a una réplica</td></tr>
+        <tr><td><strong>Causal</strong></td><td>Lo causalmente relacionado se ve en orden</td>
+            <td>Una respuesta aparece antes que el mensaje</td>
+            <td><code>startSession({causalConsistency: true})</code></td></tr>
+        <tr><td>Linearizable</td><td>Como si hubiera una sola copia</td><td>-</td>
+            <td>Quorum. Caro, y rara vez necesario</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout key">
+    <span class="label">Medido: el costo de la durabilidad</span>
+    <p>MongoDB 7.0.39, replica set de un nodo, <code>insertOne</code>, mejor de 3 corridas de 400:</p>
+    <pre><code>w:1, j:false                    470 us    1,0x
+w:1, j:true                   5.645 us   12,0x
+w:'majority'  (default 5.0+)  5.683 us   12,1x</code></pre>
+    <p><code>w</code> = cuántos nodos. <code>j</code> = si llegó al disco. Ejes independientes.
+      El default de un deployment moderno ya es <code>majority</code>.</p>
+  </div>
+
+  <h2 id="modelar">3. Modelar documentos</h2>
+
+  <p><strong>Las tres preguntas:</strong> ¿tiene vida propia? ¿crece sin techo? <strong>¿qué tiene
+    que cambiar junto?</strong> (la atomicidad en Mongo es por documento, así que la tercera es
+    una decisión transaccional y no de performance).</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Patrón</th><th>Cuándo</th><th>Qué cuesta</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Embeber</strong></td>
+            <td>Acotado, leído junto al padre, tiene que cambiar atómicamente</td>
+            <td>Duplicación si el dato es compartido</td></tr>
+        <tr><td><strong>Referenciar</strong></td>
+            <td>Sin techo, o compartido entre muchos padres</td>
+            <td>Un <code>$lookup</code> en la lectura común</td></tr>
+        <tr><td><strong>Extended reference</strong></td>
+            <td>Mostrás 2 o 3 campos del hijo</td>
+            <td>Esos campos necesitan estrategia de actualización y reconciliación</td></tr>
+        <tr><td><strong>Subset</strong></td>
+            <td>Array sin techo con un caso común acotado (últimos N)</td>
+            <td>Dos lugares donde vive el mismo dato</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p><strong>La excepción:</strong> el precio y el nombre dentro de una orden son un
+    <em>snapshot histórico</em>. Ahí duplicar es correcto: la orden guarda lo que se cobró, no el
+    producto.</p>
+
+  <div class="callout key">
+    <span class="label">Medido: el array que crece</span>
+    <pre><code>comentarios   doc      costo de un $push
+      1.000   480 KB       5.081 us   1,0x
+      5.000   2,4 MB      13.576 us   2,7x
+     12.000   5,8 MB      29.578 us   5,8x
+en colección aparte, indexada: 4.418 us, PLANO
+
+lecturas:  doc entero 44 ms | $slice:-10  7 ms | find indexado  0 ms
+límite duro: 16.777.216 bytes  (db.hello().maxBsonObjectSize)</code></pre>
+  </div>
+
+  <p><strong>Transacciones:</strong> existen desde 4.0 (replica set) y 4.2 (sharded), con snapshot
+    isolation. Usá <code>withTransaction</code>, que reintenta los
+    <code>TransientTransactionError</code>. <code>transactionLifetimeLimitSeconds</code> = 60.</p>
+
+  <p><strong>Corrección medida:</strong> el argumento contra las transacciones <em>no</em> es la
+    latencia. Las mismas 3 escrituras con <code>w:'majority'</code> salieron <strong>17.387 us
+    sueltas contra 7.373 us dentro de una transacción</strong> (2,4x más rápido: un commit en vez
+    de tres). El costo real es la contención de locks, el límite de 60 s, y la coordinación en un
+    cluster shardeado. El argumento de diseño: si el hot path las necesita todo el tiempo, esas
+    colecciones son un solo agregado partido por costumbre relacional.</p>
+
+  <h2 id="indices">4. Índices y aggregation</h2>
+
+  <p><strong>ESR: Equality, Sort, Range.</strong> Después de un rango, los campos siguientes solo
+    están ordenados dentro de cada valor, así que el índice deja de proveer el orden.</p>
+
+  <div class="callout key">
+    <span class="label">Medido: invertir dos campos del índice</span>
+    <pre><code>misma query, mismos 20 resultados, 300.000 documentos
+
+ESR   20 claves examinadas    0 ms   LIMIT <- FETCH <- IXSCAN
+ERS   29.400 claves          19 ms   FETCH <- SORT <- IXSCAN     1.470x</code></pre>
+  </div>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>En el plan</th><th>Significa</th><th>Arreglo</th></tr></thead>
+      <tbody>
+        <tr><td><code>COLLSCAN</code></td><td>Recorrió la colección entera</td>
+            <td>Índice sobre el campo del filtro</td></tr>
+        <tr><td>Etapa <code>SORT</code></td><td>El índice no da el orden pedido</td>
+            <td>Reordenar según ESR</td></tr>
+        <tr><td><code>usedDisk: true</code>, <code>spills &gt; 0</code></td>
+            <td>El sort no entró en 100 MB</td>
+            <td>Índice que ya venga ordenado, o filtrar antes</td></tr>
+        <tr><td><code>totalKeysExamined</code> ≫ <code>nReturned</code></td>
+            <td>El índice no cubre la parte selectiva</td>
+            <td>Agregar el campo que discrimina</td></tr>
+        <tr><td><code>totalDocsExamined</code> ≫ <code>nReturned</code></td>
+            <td>Va al documento y descarta</td>
+            <td>Índice que cubra la query</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p><strong>Correcciones medidas en Mongo 7:</strong></p>
+  <ul>
+    <li>El límite del sort bloqueante es <strong>100 MB</strong>
+      (<code>internalQueryMaxBlockingSortMemoryUsageBytes</code> = 104857600), no 32 MB.</li>
+    <li><strong>Ya no falla:</strong> vuelca a disco solo
+      (<code>allowDiskUseByDefault</code> = <code>true</code> desde 6.0). Solo falla con
+      <code>{allowDiskUse: false}</code> explícito. El síntoma pasó de error a lentitud silenciosa.</li>
+    <li><strong>El optimizer ya sube el <code>$match</code>.</strong> Escrito
+      <code>[$lookup, $unwind, $match, $group, $sort]</code>, ejecutado
+      <code>[$cursor, $lookup, $group, $sort]</code>. No puede subirlo cuando el predicado usa un
+      campo calculado por una etapa anterior. Prefiltro crudo: <strong>431 ms → 74 ms</strong>.</li>
+    <li><code>$lookup</code> con foreign field <strong>sin índice: 42.449 ms. Con índice: 100 ms
+      (424x)</strong>, con solo 2.160 documentos de entrada.</li>
+    <li>5 índices extra: inserts <strong>1,6x más lentos</strong> (782 → 1.239 ms por 50.000).</li>
+  </ul>
+
+  <h2 id="distribuir">5. Sharding y replicación</h2>
+
+  <p><strong>Los tres requisitos de una shard key:</strong> cardinalidad alta, distribución pareja,
+    y <strong>alineación con las consultas</strong> (el que se olvida). Una query sin la shard key
+    es scatter-gather y sale peor que no shardear.</p>
+
+  <div class="callout key">
+    <span class="label">Medido: cardinalidad no es lo mismo que distribución</span>
+    <pre><code>candidata                 valores   bucket más grande
+status                          4   75.000 = 25,0%
+tenantId                      200  120.000 = 40,0%   <- skew
+createdAt (día)                 4   86.400 = 28,8%
+tenantId + día                800   34.560 = 11,5%   <- compuesta
+customerId                 50.000        6 =  0,0%
+
+De los 10.000 documentos más nuevos: los 10.000 en un solo bucket de día.</code></pre>
+  </div>
+
+  <p><strong>Anti-patrones:</strong> clave monotónica (timestamp, autoincremental, ObjectId) →
+    todas las escrituras al mismo shard. Cardinalidad baja (booleano) → dos chunks. Hashear
+    arregla distribución y rompe range queries.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th></th><th>Write concern</th><th>Read preference</th></tr></thead>
+      <tbody>
+        <tr><td>Contesta</td><td>¿Cuántas copias antes del OK?</td><td>¿De qué copia leo?</td></tr>
+        <tr><td>Controla</td><td>Durabilidad</td><td>Frescura y reparto de carga</td></tr>
+        <tr><td>Si elegís mal</td><td>Con <code>w:1</code>, un failover borra una escritura
+            confirmada</td><td>Con <code>secondary</code>, no ve lo que acaba de escribir</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <ul>
+    <li><strong>Cantidad impar de votantes:</strong> con par, el set puede partirse en dos mitades
+      sin mayoría y no elegir a nadie.</li>
+    <li><strong><code>wtimeout</code> no revierte.</strong> La escritura puede aplicarse igual. Por
+      eso las escrituras van idempotentes.</li>
+    <li><strong>Las réplicas escalan lecturas, no escrituras.</strong> Un solo primario siempre.</li>
+  </ul>
+
+  <p><strong>Cassandra:</strong> enumerás las consultas y hacés <em>una tabla por consulta</em>.
+    Duplicar es el diseño, no una concesión. <code>PRIMARY KEY ((partition), clustering...)</code>.
+    Señales de modelo malo: <code>ALLOW FILTERING</code>, particiones sin bucket temporal
+    (guía: ~100 MB), y cargas tipo cola (cada delete escribe un <strong>tombstone</strong>).
+    <code>R + W &gt; N</code> da consistencia fuerte.</p>
+
+  <h2 id="redis">6. Redis</h2>
+
+  <p><strong>La pregunta que decide todo: ¿cache o datastore?</strong> Las configuraciones son
+    opuestas y <strong>el default es el de datastore</strong>.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th></th><th>Cache</th><th>Datastore</th><th>Default de fábrica</th></tr></thead>
+      <tbody>
+        <tr><td><code>maxmemory-policy</code></td><td><code>allkeys-lru</code> / <code>-lfu</code></td>
+            <td><code>noeviction</code></td><td><code>noeviction</code></td></tr>
+        <tr><td><code>appendonly</code></td><td>No hace falta</td><td><code>yes</code></td>
+            <td><code>no</code></td></tr>
+        <tr><td><code>appendfsync</code></td><td>-</td><td><code>everysec</code></td>
+            <td><code>everysec</code></td></tr>
+        <tr><td><code>maxmemory</code></td><td>Ponelo</td><td>Ponelo</td><td><code>0</code> (sin límite)</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p><strong>El outage clásico:</strong> cache con el default <code>noeviction</code> (o con
+    <code>volatile-lru</code> y claves sin TTL): la memoria se llena, no hay nada elegible para
+    desalojar, y Redis rechaza escrituras sentado sobre gigabytes de datos viejos.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Estructura</th><th>Resuelve</th><th>Comandos</th></tr></thead>
+      <tbody>
+        <tr><td>Hash</td><td>Un campo sin traer el objeto: evita el read-modify-write</td>
+            <td><code>HSET</code> <code>HGET</code> <code>HINCRBY</code></td></tr>
+        <tr><td><strong>Sorted set</strong></td><td>Leaderboard, cola de prioridad, ventana deslizante</td>
+            <td><code>ZADD</code> <code>ZRANGEBYSCORE</code> <code>ZREVRANK</code></td></tr>
+        <tr><td>Set</td><td>Pertenencia y álgebra de conjuntos en el servidor</td>
+            <td><code>SADD</code> <code>SINTER</code> <code>SDIFF</code></td></tr>
+        <tr><td>Lista</td><td>Deque, <code>BLPOP</code> bloquea sin polling</td>
+            <td><code>LPUSH</code> <code>BLPOP</code></td></tr>
+        <tr><td>Stream</td><td>Log append-only con consumer groups y acks</td>
+            <td><code>XADD</code> <code>XREADGROUP</code> <code>XACK</code></td></tr>
+        <tr><td>HyperLogLog</td><td>Únicos con memoria fija</td>
+            <td><code>PFADD</code> <code>PFCOUNT</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout key">
+    <span class="label">Medido en Redis 7.4.10</span>
+    <pre><code>DURABILIDAD (redis-benchmark, SET, 100k, 50 clientes)
+  appendonly no          79.808 ops/s   p50 0,351 ms   1,00x
+  appendfsync everysec   76.277 ops/s   p50 0,431 ms   0,96x
+  appendfsync always      4.184 ops/s   p50 11,95 ms   0,05x   <- 19x menos
+
+SINGLE THREAD (1.000.000 de claves, tiempos del SLOWLOG)
+  GET k:1                      4 us
+  SCAN 0 COUNT 1000          500 us
+  KEYS k:*               343.778 us   = 343,78 ms   <- 86.000x un GET
+  latencia de otros clientes: idle max 2 ms  ->  con KEYS max 352 ms
+
+HYPERLOGLOG vs SET exacto
+  1.000 únicos     2,6 KB  vs    47 KB   error 0,200%
+  100.000 únicos  14,1 KB  vs   5,3 MB   error 1,512%
+  1.000.000       14,1 KB  vs    46 MB   error 0,095%
+  (0,81% es el error ESTÁNDAR, no una cota: una medición puede pasarse)
+
+FORK del snapshot: 8.016 us idle / 11.457 us bajo carga (dataset de 246 MB)
+
+CACHE STAMPEDE: 30 requests sobre una clave vencida
+  sin guarda   -> 30 consultas a la base
+  con lock NX  ->  1 consulta a la base</code></pre>
+  </div>
+
+  <p><strong>Los tres modos de falla del cache:</strong> <em>stampede</em> (lock NX de vida corta),
+    <em>TTL sincronizados</em> (jitter del 10 al 20%), <em>penetración</em> (cachear el negativo
+    con TTL corto, o Bloom filter). Y borrar en vez de actualizar al escribir, con TTL corto igual,
+    porque borrar tampoco cierra la ventana de carrera.</p>
+
+  <pre><code><span class="c">// lock: adquirir y liberar</span>
+SET lock:job &lt;token&gt; NX PX 10000
+
+<span class="c">// liberar SOLO si sigue siendo tuyo (Lua = atómico)</span>
+if redis.call('get', KEYS[1]) == ARGV[1]
+then return redis.call('del', KEYS[1]) else return 0 end</code></pre>
+
+  <div class="callout trap">
+    <span class="label">Reproducido: el bug del DEL pelado</span>
+    <pre><code>A: SET lock tokenA NX PX 1000  -> OK
+A: pausado 1,2 s (GC / red / scheduler)
+B: SET lock tokenB NX PX 5000  -> OK
+A: DEL lock                    -> deleted=1   <- borró el lock de B
+   con el Lua condicional      -> deleted=0   <- B conserva el suyo</code></pre>
+    <p>El release condicional evita el robo del lock. <strong>No evita que A escriba mientras B
+      también cree tenerlo.</strong> La única protección real es un <strong>fencing token</strong>
+      monotónico que el recurso de destino verifica. Sin eso, el lock es una optimización, no una
+      garantía.</p>
+  </div>
+
+  <p><strong>Idempotencia antes que locks.</strong> La unicidad la impone una restricción de la
+    base (<code>ON CONFLICT DO NOTHING</code>), nunca un select-then-insert. Mejor todavía:
+    operaciones declarativas (<em>poner status en shipped</em>) en vez de deltas
+    (<em>incrementar</em>).</p>
+
+  <h2 id="especializados">7. Los especializados</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Tema</th><th>La idea</th><th>El límite que hay que decir</th></tr></thead>
+      <tbody>
+        <tr><td><strong>DynamoDB</strong></td>
+            <td>Partition key hasheada + sort key ordenada. Single-table design co-loca entidades
+              relacionadas: el join es física, no cómputo</td>
+            <td>Hot partition (techo por partición, no por tabla). Los GSI son eventualmente
+              consistentes. El modelo es rígido: un patrón nuevo puede ser una migración</td></tr>
+        <tr><td><strong>Grafo</strong></td>
+            <td>Index-free adjacency: seguir una relación es dereferenciar un puntero, costo por
+              salto constante</td>
+            <td>Para 1 o 2 saltos con profundidad conocida, Postgres indexado alcanza y es más
+              simple. Justificalo con traversal variable, no con "hay relaciones"</td></tr>
+        <tr><td><strong>Vectorial</strong></td>
+            <td>Embedding = punto en N dimensiones; similitud = cercanía. Coseno para texto.
+              HNSW / IVFFlat son <em>aproximados</em></td>
+            <td>El recall es un parámetro, no una garantía. Lock-in del modelo: cambiarlo obliga a
+              re-embeber todo el corpus</td></tr>
+        <tr><td><strong>Búsqueda</strong></td>
+            <td>Índice invertido + cadena de análisis (stemming, stop words, sinónimos) + BM25.
+              El ranking es el producto</td>
+            <td>Near real time (~1 s de refresh), no real time. <strong>Nunca es la fuente de
+              verdad</strong>: es un índice derivado reconstruible</td></tr>
+        <tr><td><strong>Outbox</strong></td>
+            <td>El evento va a una tabla en la misma transacción que el cambio de negocio. Un
+              relay lo publica después</td>
+            <td>Entrega <strong>at-least-once</strong>, nunca exactly-once. Los consumidores van
+              idempotentes (patrón inbox). Relays paralelos reordenan si no particionás</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout key">
+    <span class="label">Medido en PostgreSQL 16.14</span>
+    <pre><code>OUTBOX: atomicidad
+  transacción exitosa       -> 1 orden, 1 evento
+  segunda inserción falla   -> 1 orden, 1 evento  (la nueva no existe, su evento tampoco)
+
+RELAY con FOR UPDATE SKIP LOCKED, dos en paralelo sobre 1.000 pendientes
+  relay A: ids  2, 3, 4, 5...      relay B: ids 102, 103, 104...
+  reclamados 200 | pendientes 800 | ids distintos 200   <- cero solapamiento
+
+PGVECTOR: 50.000 vectores de 384 dimensiones
+  índice HNSW: 8,2 s de build, 98 MB (la tabla pesa 79 MB)
+  top-5 filtrado por tenant, hnsw.ef_search = 40 (default):
+     Limit (actual rows=2)          <- pedí 5, volvieron 2, SIN error
+       Rows Removed by Filter: 38
+  había 574 candidatos válidos. Con ef_search = 1000 -> 5 filas correctas.</code></pre>
+    <p>pgvector <strong>tiene</strong> el mismo post-filtrado que los vector stores dedicados. Lo
+      que te da de más es el <code>EXPLAIN</code> para verlo y la opción de caer a un scan exacto.</p>
+  </div>
+
+  <pre><code><span class="c">-- outbox: una transacción, un sistema</span>
+BEGIN;
+  INSERT INTO orders (id, customer_id, total) VALUES ($1, $2, $3);
+  INSERT INTO outbox (aggregate_id, type, payload) VALUES ($1, 'OrderPlaced', $4);
+COMMIT;
+
+<span class="c">-- el relay reclama un lote sin bloquear a los otros</span>
+UPDATE outbox SET sent_at = now()
+WHERE id IN (SELECT id FROM outbox WHERE sent_at IS NULL
+             ORDER BY created_at LIMIT 100 FOR UPDATE SKIP LOCKED)
+RETURNING *;
+
+<span class="c">-- inbox: deduplicación del lado del consumidor</span>
+INSERT INTO processed (message_id) VALUES ($1) ON CONFLICT DO NOTHING;</code></pre>
+
+  <h2 id="comandos">8. Diccionario de comandos</h2>
+
+  <h3>MongoDB</h3>
+  <pre><code>db.version()                                        <span class="c">// versión</span>
+db.hello().maxBsonObjectSize                        <span class="c">// 16777216</span>
+db.adminCommand({getDefaultRWConcern: 1})           <span class="c">// default de w</span>
+db.adminCommand({getParameter: 1, &lt;nombre&gt;: 1})     <span class="c">// cualquier parámetro</span>
+
+db.col.find(q).sort(s).explain('executionStats')    <span class="c">// el plan real</span>
+db.col.find(q).hint('nombreDelIndice')              <span class="c">// forzar un índice</span>
+db.col.aggregate(pipeline)                          <span class="c">// pipeline</span>
+db.col.explain().aggregate(pipeline)                <span class="c">// pipeline COMO SE EJECUTA</span>
+
+db.col.createIndex({a:1, b:1, c:-1, d:1})           <span class="c">// ESR</span>
+db.col.createIndex({createdAt:1}, {expireAfterSeconds: 3600})   <span class="c">// TTL</span>
+db.col.aggregate([{$indexStats:{}}])                <span class="c">// auditar uso de índices</span>
+
+rs.status()  /  rs.printSecondaryReplicationInfo()  <span class="c">// lag de replicación</span>
+sh.shardCollection('db.col', {tenantId:1, createdAt:1})</code></pre>
+
+  <h3>Redis</h3>
+  <pre><code>CONFIG GET maxmemory-policy | appendonly | appendfsync | save
+INFO memory | stats | persistence | replication
+SLOWLOG GET 10          <span class="c">// tiempos de ejecución del servidor, en microsegundos</span>
+MEMORY USAGE &lt;clave&gt;    <span class="c">// bytes reales de una clave</span>
+OBJECT ENCODING &lt;clave&gt; <span class="c">// listpack, skiplist, hashtable...</span>
+redis-cli --latency     <span class="c">// min/max/avg desde otro cliente</span>
+SCAN 0 COUNT 1000       <span class="c">// NUNCA KEYS en producción</span></code></pre>
+
+  <h3>PostgreSQL (lo que reemplaza a un store extra)</h3>
+  <pre><code>CREATE INDEX ON docs USING gin (body jsonb_path_ops);   <span class="c">// documento</span>
+SELECT * FROM docs WHERE body @&gt; '{"paid": true}';
+
+SELECT * FROM jobs WHERE state='ready'                  <span class="c">// cola</span>
+ORDER BY priority DESC LIMIT 10 FOR UPDATE SKIP LOCKED;
+
+CREATE EXTENSION vector;                                <span class="c">// vectores</span>
+CREATE INDEX ON chunks USING hnsw (embedding vector_cosine_ops);
+SET hnsw.ef_search = 200;   <span class="c">// subilo si filtrás y volvés con menos filas</span>
+<span class="c">// &lt;=&gt; coseno   &lt;#&gt; producto interno   &lt;-&gt; L2</span></code></pre>
+
+  <h2 id="frases">9. Las frases que cambian la respuesta</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr><td>"NoSQL escala y SQL no"</td>
+            <td>"Lo que cambia es qué consultas son posibles. ¿Qué descarta específicamente a un
+              Postgres?"</td></tr>
+        <tr><td>"CAP dice que elegís dos de tres"</td>
+            <td>"Durante una partición elegís entre responder o ser correcto. Y PACELC nombra el
+              trade de todos los días"</td></tr>
+        <tr><td>"No embebo por el límite de 16 MB"</td>
+            <td>"No embebo porque el documento se reescribe entero en cada append: a 5,8 MB medí
+              5,8x más lento"</td></tr>
+        <tr><td>"Tengo un índice con todos los campos"</td>
+            <td>"Lo tengo en orden ESR. Sin eso aparece una etapa SORT y se leen 1.470 veces más
+              claves"</td></tr>
+        <tr><td>"Hay que poner el <code>$match</code> primero"</td>
+            <td>"El optimizer ya lo sube. No puede si el predicado usa un campo calculado, y ahí
+              lo pongo yo"</td></tr>
+        <tr><td>"Agrego réplicas para aguantar más carga"</td>
+            <td>"Las réplicas escalan lecturas. Para escrituras es máquina más grande o
+              sharding"</td></tr>
+        <tr><td>"Redis es un cache clave-valor"</td>
+            <td>"Es un servidor de estructuras compartidas, con atomicidad por el thread único"</td></tr>
+        <tr><td>"Uso un lock para garantizar una sola ejecución"</td>
+            <td>"Hago la operación idempotente. Un lock sin fencing token es una optimización, no
+              una garantía"</td></tr>
+        <tr><td>"Con pgvector el filtrado por metadata está resuelto"</td>
+            <td>"Tiene el mismo post-filtrado: pedí 5 y volvieron 2. Lo que gana es que lo ves en
+              el <code>EXPLAIN</code>"</td></tr>
+        <tr><td>"El outbox entrega el evento una sola vez"</td>
+            <td>"At-least-once. Los consumidores van idempotentes, y para eso está el patrón
+              inbox"</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="../lessons/0401-familias-nosql-y-criterio.html">&larr; Lección 0401</a>
+    <a class="primary" href="../lessons/0407-especializados-dynamo-grafo-vector-busqueda.html">Lección 0407 &rarr;</a>
+    <a href="glosario.html">Glosario</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>

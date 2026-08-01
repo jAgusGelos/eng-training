@@ -1,0 +1,66 @@
+{
+  "tema": "typescript",
+  "rango": "02xx",
+  "lecciones": [
+    {
+      "file": "lessons/0201-tipado-estructural-varianza.html",
+      "titulo": "Tipado estructural: por qué compila lo que compila",
+      "resumen": "Cómo decide TypeScript que un tipo es asignable a otro, el excess property check, y los dos agujeros de varianza que deja abiertos a propósito.",
+      "minutos": 16,
+      "corpus": ["typescript-01", "typescript-09"]
+    },
+    {
+      "file": "lessons/0202-any-unknown-never-narrowing.html",
+      "titulo": "any, unknown, never, y cómo se recupera un tipo",
+      "resumen": "Los tres bordes del sistema de tipos, el narrowing con predicados y assertion functions, y los límites reales del control flow analysis, medidos.",
+      "minutos": 17,
+      "corpus": ["typescript-02", "typescript-08"]
+    },
+    {
+      "file": "lessons/0203-type-interface-derivar.html",
+      "titulo": "type contra interface, y derivar en vez de duplicar",
+      "resumen": "Las dos diferencias que cambian lo que podés hacer, module augmentation con su trampa, y por qué Omit no valida sus claves.",
+      "minutos": 16,
+      "corpus": ["typescript-03", "typescript-10", "typescript-11"]
+    },
+    {
+      "file": "lessons/0204-genericos-condicionales-mapped.html",
+      "titulo": "El sistema de tipos es un lenguaje",
+      "resumen": "Genéricos que infieren bien, condicionales y distribución, mapped types con key remapping, y template literals con el costo de compilación medido.",
+      "minutos": 18,
+      "corpus": ["typescript-04", "typescript-05", "typescript-06", "typescript-17"]
+    },
+    {
+      "file": "lessons/0205-modelar-dominio.html",
+      "titulo": "Modelar el dominio: que lo ilegal no se pueda escribir",
+      "resumen": "Uniones discriminadas con el argumento aritmético, as const y el widening, satisfies contra la anotación, y branded types con sus dos límites.",
+      "minutos": 17,
+      "corpus": ["typescript-07", "typescript-12", "typescript-13", "typescript-18"]
+    },
+    {
+      "file": "lessons/0206-borde-runtime.html",
+      "titulo": "El borde con el runtime",
+      "resumen": "Lo único que TypeScript sí emite (enums y decorators), los flags de tsconfig que importan, los archivos de declaración, y parse don't validate con Zod.",
+      "minutos": 20,
+      "corpus": ["typescript-14", "typescript-15", "typescript-16", "typescript-19", "typescript-20"]
+    }
+  ],
+  "referencia": "reference/typescript.html",
+  "componentes_nuevos": [
+    {
+      "archivos": ["assets/typescript-lab.css", "assets/typescript-lab.js"],
+      "activador": "data-tslab",
+      "que_hace": "Banco de pruebas del compilador: un snippet en varias variantes, con la salida REAL de tsc al lado de cada una y una nota al pie. Al imprimir muestra todas las variantes en vez de solo la activa.",
+      "reusable": true,
+      "nota": "A diferencia de decision-tree.js, el contenido NO vive en el JS: cada lección lo declara en un bloque <script type=\"application/json\"> adentro del propio div. O sea que sirve para cualquier tema sin tocar el archivo, y no genera conflictos entre sesiones. Si te sirve, promovelo a assets/compiler-lab.* y renombrá el atributo."
+    },
+    {
+      "archivos": ["assets/typescript-dtree.js"],
+      "activador": "data-ts-dtree",
+      "que_hace": "Cuatro árboles de decisión del tema: ts-type-interface, ts-enum, ts-modelado, ts-unknown.",
+      "reusable": false,
+      "nota": "Reusa las clases CSS .dtree de course.css sin agregar estilos nuevos. Está separado de assets/decision-tree.js solo porque ese archivo tiene los árboles hardcodeados adentro y no se podía tocar durante el trabajo en paralelo. Si consolidás, lo natural es mover estos cuatro árboles al TREES de decision-tree.js y borrar este archivo y el atributo data-ts-dtree."
+    }
+  ],
+  "notas_para_el_orquestador": "1) Son SEIS lecciones, no cinco. El prompt pedía cinco pero también decía que los 12 a 20 minutos por lección no son negociables; con cinco, dos de ellas quedaban en 25 minutos o más. El corte está explicado en el learning record. Los rangos siguen dentro de 02xx. 2) Dos cambios respecto de la agrupación sugerida: varianza (typescript-09) se movió de la lección de genéricos a la de tipado estructural, porque las dos contestan '¿cuándo A es asignable a B?'; y template literal types (typescript-17) se movió de la lección de modelado a la de programación en el nivel de tipos, con condicionales y mapped. 3) Encontré cinco datos incorrectos en content/typescript-a.json y typescript-b.json, todos corregidos en las lecciones y listados en el learning record. Si el corpus se vuelve a usar para generar video o PDF, esos cinco puntos habría que arreglarlos en el JSON. 4) No hace falta ninguna edición en assets compartidos: los dos componentes nuevos son archivos propios con prefijo typescript-*."
+}

@@ -1,0 +1,606 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0104 · Promesas, fallo parcial y concurrencia en Node</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/javascript-lab.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0104 · JavaScript</p>
+    <h1>Promesas, fallo parcial y concurrencia en Node</h1>
+    <p class="standfirst">Los cuatro combinadores los sabe recitar cualquiera. Lo que decide la
+      entrevista es lo que falta después: cancelación, concurrencia acotada, y saber qué es
+      concurrente de verdad en Node y qué es un pool de cuatro hilos.</p>
+    <div class="meta-row">
+      <span>20 minutos</span>
+      <span>Corpus: <code>javascript-07</code>, <code>javascript-08</code>,
+        <code>javascript-19</code></span>
+      <span>Requiere: lecciones <a href="0001-fases-event-loop-node.html">01</a> y
+        <a href="0002-await-en-for-microtasks.html">02</a></span>
+    </div>
+  </header>
+
+  <h2 id="gancho">Dónde se corta la respuesta de todo el mundo</h2>
+
+  <p>La pregunta "compará <code>all</code>, <code>allSettled</code>, <code>race</code> y
+    <code>any</code>" tiene una respuesta de manual que se aprende en diez minutos, y por eso no
+    discrimina nada. Lo que discrimina son las dos cosas que casi ninguna respuesta trae:
+    <strong>cancelación</strong> y <strong>concurrencia acotada</strong>. Si mencionás
+    <code>AbortController</code> y un pool con límite, la conversación se mueve de golpe.</p>
+
+  <p>Y hay una segunda mitad que se pregunta aparte: si Node es de un solo hilo, cómo atiende
+    miles de conexiones. La respuesta corta es que hay tres mecanismos distintos abajo, no uno, y
+    solo uno de los tres tiene el límite de cuatro que todo el mundo repite sin haberlo medido.</p>
+
+  <aside class="side">Esta lección da por sabidas las <a href="0001-fases-event-loop-node.html">seis
+    fases</a> y por qué <a href="0002-await-en-for-microtasks.html">un <code>await</code> en un
+    <code>for</code> no cede el loop</a>. Si eso no está fresco, volvé a esas dos primero: acá se
+    usan sin volver a explicarse.</aside>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer. Uno: <code>Promise.all</code> rechaza a los 10 ms y otra
+      promesa del array tarda 60. ¿Qué le pasa a esa? Dos: lanzás ocho
+      <code>crypto.pbkdf2</code> juntos en Node. ¿Terminan los ocho juntos?</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>Las dos tienen respuesta medida más abajo, y las dos suelen contestarse mal en la
+        dirección optimista: que algo se cancela y que algo es paralelo.</p>
+    </div>
+  </div>
+
+  <h2 id="combinadores">Los cuatro combinadores, con los mismos insumos</h2>
+
+  <p>Corrí los cuatro sobre el mismo array: una que tarda 30 ms y sale bien, una que falla a los
+    10, y una que tarda 20 y sale bien.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Combinador</th><th>Cuándo se resuelve</th><th>Qué salió acá</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>Promise.all</code></td>
+          <td>Con todas listas, o al <strong>primer</strong> rechazo</td>
+          <td>Rechazó a los <strong>12 ms</strong> con el error de la que falló</td>
+        </tr>
+        <tr>
+          <td><code>Promise.allSettled</code></td>
+          <td>Cuando todas terminaron. <strong>Nunca rechaza</strong></td>
+          <td>Resolvió a los <strong>30 ms</strong> con
+            <code>['lenta', 'X rota', 'media']</code></td>
+        </tr>
+        <tr>
+          <td><code>Promise.race</code></td>
+          <td>Con la <strong>primera que termine</strong>, sea éxito o error</td>
+          <td>Rechazó con el error, porque la que falló fue la más rápida</td>
+        </tr>
+        <tr>
+          <td><code>Promise.any</code></td>
+          <td>Con el <strong>primer éxito</strong>. Ignora los rechazos</td>
+          <td>Resolvió con <code>'media'</code>, salteando la que falló</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Cuando todas fallan, <code>any</code> rechaza con un <code>AggregateError</code>, que trae
+    <code>error.errors</code> con el array de todos los motivos en orden. Es el único de los
+    cuatro que junta los errores en vez de quedarse con uno.</p>
+
+  <p>La forma de elegir, en una línea cada una: <strong><code>all</code></strong> cuando todas son
+    necesarias y sin una no hay respuesta. <strong><code>allSettled</code></strong> cuando podés
+    devolver algo parcial, que es el caso de un dashboard con seis widgets.
+    <strong><code>race</code></strong> para timeouts. <strong><code>any</code></strong> para
+    redundancia, tres réplicas y me sirve la primera que conteste.</p>
+
+  <h2 id="cancelacion">Lo que <code>all</code> no hace, medido</h2>
+
+  <pre><code>const lenta = sleep(60).then(() =&gt; marcar('la lenta TERMINÓ igual'));
+try {
+  await Promise.all([lenta, falla(10)]);
+} catch (e) { /* rechaza acá */ }
+
+<span class="c">// all rechazó a los     88 ms   (contando desde el arranque del script)</span>
+<span class="c">// la lenta TERMINÓ igual a los 137 ms</span></code></pre>
+
+  <p><strong>No existe la cancelación de promesas.</strong> Una promesa es un observador del
+    resultado de algo, no un handle de control sobre ese algo. Cuando <code>all</code> rechaza,
+    lo único que pasa es que vos dejás de escuchar: el fetch sigue viajando, el query sigue
+    corriendo, y el servidor sigue gastando.</p>
+
+  <div class="callout note">
+    <span class="label">Otro dato del corpus que no se sostuvo al correrlo</span>
+    <p>La tarjeta <code>javascript-07</code> dice que las promesas perdedoras de un
+      <code>Promise.all</code> "keep running, and their rejections can go unhandled". La primera
+      mitad la acabo de verificar. La segunda no pasa:</p>
+    <pre><code><span class="c">// dos promesas que rechazan, las dos adentro de all</span>
+await Promise.all([falla(10, 'A'), falla(40, 'B')]).catch(() =&gt; {});
+<span class="c">// unhandledRejection capturados: []   ← ninguno</span>
+
+<span class="c">// una promesa que armo y NO le paso a all</span>
+const arr = [falla(10, 'descartada'), falla(15, 'usada')];
+await Promise.all([arr[1]]).catch(() =&gt; {});
+<span class="c">// unhandledRejection capturados: ['descartada']   ← ahí sí</span></code></pre>
+    <p><code>Promise.all</code> se suscribe a <strong>todas</strong> las promesas del array, así
+      que ninguna queda huérfana por más que rechace tarde. El warning aparece cuando armás
+      promesas y no se las pasás: filtrar un array, quedarte con algunas, y dejar las otras
+      andando sin nadie escuchando. Ese es el patrón que rompe, y decirlo con esa precisión es
+      mejor que la versión general.</p>
+  </div>
+
+  <h3>La cancelación de verdad: <code>AbortController</code></h3>
+
+  <pre><code>const ac = new AbortController();
+setTimeout(() =&gt; ac.abort(new Error('timeout de 30 ms')), 30);
+
+await fetch(url, { signal: ac.signal });
+<span class="c">// medido con una operación propia: se cortó con "timeout de 30 ms"</span>
+
+<span class="c">// atajo para el caso más común, y existe en Node v25.1.0:</span>
+await fetch(url, { signal: AbortSignal.timeout(5000) });</code></pre>
+
+  <p>La diferencia con <code>Promise.race</code> contra un timer es la que importa: el
+    <code>race</code> te deja seguir, pero <strong>la operación de abajo sigue corriendo</strong>.
+    El <code>AbortController</code> le avisa a la operación que pare. Uno te desbloquea a vos, el
+    otro libera el recurso. Para escribir tu propia función cancelable, el patrón es escuchar
+    <code>signal</code>:</p>
+
+  <pre><code>function conCancelacion(ms, signal) {
+  return new Promise((res, rej) =&gt; {
+    if (signal.aborted) return rej(signal.reason);
+    const id = setTimeout(() =&gt; res('terminé'), ms);
+    signal.addEventListener('abort', () =&gt; {
+      clearTimeout(id);
+      rej(signal.reason);
+    }, { once: true });
+  });
+}</code></pre>
+
+  <h2 id="concurrencia">Concurrencia acotada: el otro que siempre falta</h2>
+
+  <p>Mapear cinco mil items a <code>Promise.all</code> abre cinco mil requests a la vez. Vas a
+    comer rate limits, agotar el pool de conexiones de la base, o que te tiren la conexión. La
+    versión secuencial tampoco sirve. Lo que querés está en el medio, y lo medí con diez tareas de
+    50 ms:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Estrategia</th><th>Tiempo</th><th>Cuándo</th></tr></thead>
+      <tbody>
+        <tr><td><code>for (const t of tareas) await t()</code></td><td><strong>501 ms</strong></td>
+          <td>Solo si cada llamada depende de la anterior, o si el orden importa</td></tr>
+        <tr><td><code>await Promise.all(tareas.map(f =&gt; f()))</code></td><td><strong>50 ms</strong></td>
+          <td>Pocas tareas y controladas. Sin backpressure</td></tr>
+        <tr><td>Pool de 3</td><td><strong>200 ms</strong></td>
+          <td>El default razonable para cualquier fan-out de tamaño desconocido</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>El pool son quince líneas y conviene poder escribirlo en el pizarrón:</p>
+
+  <pre><code>async function poolLimitado(tareas, limite) {
+  const resultados = new Array(tareas.length);
+  let siguiente = 0;
+
+  async function worker() {
+    while (siguiente &lt; tareas.length) {
+      const i = siguiente++;          <span class="c">// tomo mi índice y avanzo</span>
+      resultados[i] = await tareas[i]();
+    }
+  }
+
+  await Promise.all(Array.from({ length: limite }, worker));
+  return resultados;
+}</code></pre>
+
+  <p>La idea: en vez de lanzar N tareas, lanzás <em>limite</em> workers que se van sirviendo de
+    una cola compartida. Como JavaScript es de un solo hilo, el <code>siguiente++</code> no
+    necesita ningún lock. En producción esto es <code>p-limit</code>, pero saber escribirlo vale
+    más que saber el nombre del paquete.</p>
+
+  <div class="callout key">
+    <span class="label">El matiz que conviene decir antes de que te lo pidan</span>
+    <p>Secuencial <strong>a veces es correcto</strong>, y decirlo te separa de quien paraleliza
+      por reflejo: cuando cada llamada necesita el resultado de la anterior, cuando estás
+      aplicando cambios en un orden que importa, o cuando el otro lado te limita por rate y el
+      paralelismo solo te compra errores 429 más rápido.</p>
+  </div>
+
+  <h2 id="await">En qué se convierte un <code>async/await</code></h2>
+
+  <p>Una función <code>async</code> siempre devuelve una promesa, y un <code>throw</code> adentro
+    se convierte en un rechazo. <code>await</code> hace tres cosas: se suscribe a la promesa,
+    <strong>suspende</strong> la función guardando dónde estaba, y agenda la reanudación como
+    <strong>microtask</strong> cuando la promesa se asienta.</p>
+
+  <p>Sobre "en qué se transpila", conviene ser preciso porque la respuesta depende del target. Si
+    compilás a ES5 con Babel o TypeScript, se convierte en un generador más un driver que lo va
+    avanzando (eso es lo que hace <code>regenerator</code>), o directamente en una máquina de
+    estados con un <code>switch</code> sobre un contador de paso. En un motor moderno no se
+    transpila nada: V8 lo implementa nativamente suspendiendo el frame.</p>
+
+  <p>Lo que sí es observable, y lo medí:</p>
+
+  <pre><code>async function f() { await Promise.resolve(); log('await resumido'); }
+f();
+Promise.resolve().then(() =&gt; log('then 1'))
+                 .then(() =&gt; log('then 2'))
+                 .then(() =&gt; log('then 3'));
+
+<span class="c">// await resumido / then 1 / then 2 / then 3</span>
+<span class="c">// o sea: la reanudación cuesta UN tick de microtask</span></code></pre>
+
+  <p>Un tick, no tres. Antes de la optimización de V8 7.2, que llegó en Node 12, un
+    <code>await</code> costaba tres ticks porque envolvía el valor en una promesa nueva. Hoy, si
+    lo que await ás ya es una promesa nativa, es uno solo. Si es un <em>thenable</em> escrito a
+    mano, vuelven a ser dos, porque hace falta un job extra para resolverlo. Y sobre un valor que
+    no es promesa, <code>await 1</code>, igual cede un tick: nunca es sincrónico.</p>
+
+  <h2 id="node">Node de un solo hilo atendiendo miles de conexiones</h2>
+
+  <p>La respuesta que suena a memorizada es "porque es asincrónico". La que sirve nombra
+    <strong>tres mecanismos distintos</strong>, y solo uno de los tres tiene el famoso límite de
+    cuatro.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Qué</th><th>Quién lo hace</th><th>Concurrencia real</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Tu JavaScript</td><td>Un solo hilo, el main</td>
+          <td><strong>Uno</strong>. Nada corre en paralelo con tu código</td>
+        </tr>
+        <tr>
+          <td>Red: TCP, HTTP, sockets</td>
+          <td>El kernel, con <code>epoll</code> o <code>kqueue</code></td>
+          <td><strong>Miles</strong>, sin tocar ningún hilo extra</td>
+        </tr>
+        <tr>
+          <td><code>fs</code>, <code>dns.lookup</code>, <code>crypto</code>, <code>zlib</code></td>
+          <td>El thread pool de libuv</td>
+          <td><strong>Cuatro por defecto</strong> (<code>UV_THREADPOOL_SIZE</code>)</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Las dos filas de abajo las medí en esta máquina:</p>
+
+  <pre><code><span class="c">// 8 crypto.pbkdf2 lanzados juntos, pool por defecto</span>
+pbkdf2 #2 listo a los  153 ms      pbkdf2 #4 listo a los  309 ms
+pbkdf2 #3 listo a los  153 ms      pbkdf2 #6 listo a los  309 ms
+pbkdf2 #0 listo a los  157 ms      pbkdf2 #5 listo a los  311 ms
+pbkdf2 #1 listo a los  159 ms      pbkdf2 #7 listo a los  314 ms
+<span class="c">//  ^ cuatro                        ^ y los otros cuatro, una tanda después</span>
+
+<span class="c">// 200 conexiones TCP simultáneas</span>
+200 conexiones en 45 ms            <span class="c">// el pool ni se entera</span></code></pre>
+
+  <p>Dos tandas de cuatro, clavadas. Ese es el argumento visual de que el pool existe y de que es
+    chico. Y es la razón por la que un puñado de <code>bcrypt</code> lentos te puede frenar
+    lecturas de archivos y resoluciones de DNS que no tienen nada que ver: comparten los mismos
+    cuatro hilos.</p>
+
+  <div class="callout note">
+    <span class="label">Lo que intenté después y no fue tan limpio</span>
+    <p>Quise mostrar el efecto simétrico corriendo lo mismo con <code>UV_THREADPOOL_SIZE=8</code>
+      en esta máquina de 16 núcleos, esperando una sola tanda a los ~155 ms. No pasó: los ocho
+      terminaron desparramados entre 162 y 296 ms, y el total bajó de ~314 ms a ~290, apenas un
+      8%. La explicación más probable es que la máquina está ocupada, tiene otras siete sesiones
+      de este mismo curso corriendo al lado, así que ocho hilos de CPU pura se pisan entre ellos.</p>
+    <p>Lo dejo anotado porque el patrón limpio y reproducible es <strong>el de las dos tandas</strong>,
+      y porque subir <code>UV_THREADPOOL_SIZE</code> se recomienda con más liviandad de la que
+      merece: si el trabajo es CPU puro, más hilos que núcleos libres no te compra nada.</p>
+  </div>
+
+  <h3>Lo que sí rompe todo: CPU en el hilo principal</h3>
+
+  <p>El I/O escala. El cómputo no. Un <code>JSON.parse</code> de 500 ms, un sort grande o un
+    render de plantilla pesado frenan <strong>todas</strong> las requests en vuelo, no solo la
+    que lo pidió. Y la forma de saberlo antes de adivinar es medir el lag del event loop:</p>
+
+  <pre><code>const { monitorEventLoopDelay } = require('node:perf_hooks');
+const h = monitorEventLoopDelay({ resolution: 10 });
+h.enable();
+
+<span class="c">// medido:</span>
+<span class="c">// en reposo                      max =  10,2 ms</span>
+<span class="c">// tras 400 ms de CPU sincrónica  max = 408,9 ms</span></code></pre>
+
+  <p>Ese número es el que te dice si el problema es de bloqueo o de otra cosa, y es lo primero que
+    conviene instrumentar. La mayoría de los "necesitamos worker threads" que escuché terminaron
+    siendo un query sin índice o un <code>readFileSync</code> escondido en un módulo.</p>
+
+  <h3>Cuándo sí, y con qué</h3>
+
+  <pre><code><span class="c">// el mismo cálculo de 3e8 iteraciones, medido:</span>
+en el hilo principal -&gt; 437 ms | latidos de 10 ms durante el cálculo:  0
+en un worker         -&gt; 458 ms | latidos de 10 ms durante el cálculo: 45</code></pre>
+
+  <p>El worker tardó un poco <em>más</em> en el cálculo, por el costo de arrancarlo. Lo que cambió
+    es el segundo número: en el hilo principal el proceso no atendió absolutamente nada durante
+    437 ms; con el worker, siguió respondiendo 45 veces. Esa es toda la ganancia, y es la que
+    importa en un servidor.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th></th><th><code>worker_threads</code></th><th><code>cluster</code> / PM2</th></tr></thead>
+      <tbody>
+        <tr><td>Qué crea</td><td>Hilos dentro del mismo proceso</td><td>Procesos separados</td></tr>
+        <tr><td>Para qué</td><td><strong>Trabajo de CPU</strong> sin frenar el loop</td>
+          <td><strong>Throughput</strong>: usar todos los núcleos para atender más requests</td></tr>
+        <tr><td>Compartir datos</td><td><code>SharedArrayBuffer</code>, o transferir el buffer sin
+          copiar</td><td>Solo por IPC o por algo externo, tipo Redis</td></tr>
+        <tr><td>Costo de arranque</td><td>Decenas de ms. Conviene un pool</td>
+          <td>Un proceso Node entero</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Son problemas distintos y se confunden seguido. Si tu API está al 100% de un núcleo y quince
+    libres, querés <code>cluster</code>. Si una request puntual bloquea a todas las demás, querés
+    un worker. Y si el cálculo pesado es siempre el mismo, un pool de workers levantado al
+    arranque, porque crear uno por request te come la ganancia.</p>
+
+  <h2 id="drill">Comprometete con una respuesta</h2>
+
+  <div class="jslab full" data-jslab="async">
+    <div class="jslab-fallback">Este bloque necesita JavaScript activado. Las respuestas están
+      en el cuerpo de la lección.</div>
+  </div>
+
+  <h2 id="quiz">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q"><code>Promise.all</code> rechaza a los 10 ms por una promesa que falla. Otra del
+      mismo array tarda 60 ms. ¿Qué le pasa a esa?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Medido: all rechazó a los 12 ms y la lenta igual terminó a los 137. Una promesa observa un resultado, no controla la operación de abajo.">
+        Termina igual: las promesas no se cancelan</button>
+      <button class="opt"
+        data-explain="No hay ningún mecanismo de cancelación en el combinador ni en la promesa.">
+        Se aborta apenas rechaza la primera promesa</button>
+      <button class="opt"
+        data-explain="Se asienta normalmente, solo que ya nadie está escuchando su resultado.">
+        Queda colgada y nunca resuelve su valor</button>
+      <button class="opt"
+        data-explain="Con allSettled esperás a todas, pero tampoco cancela ninguna operación.">
+        Depende de si usás allSettled en cambio</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="El pool también atiende fs, dns.lookup y zlib. Por eso unos pocos bcrypt lentos frenan lecturas de archivos que no tienen nada que ver con ellos.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Lanzás ocho <code>crypto.pbkdf2</code> al mismo tiempo en Node, con la
+      configuración por defecto. ¿Cómo terminan?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Medido: cuatro a los ~155 ms y cuatro a los ~310 ms. El thread pool de libuv tiene cuatro hilos por defecto.">
+        En dos tandas de a cuatro</button>
+      <button class="opt"
+        data-explain="Eso pasaría si crypto usara el kernel como la red, y no es el caso.">
+        Los ocho casi al mismo tiempo</button>
+      <button class="opt"
+        data-explain="Serían ocho tandas de uno, y el pool tiene cuatro hilos disponibles.">
+        De a uno, en serie total</button>
+      <button class="opt"
+        data-explain="Serían cuatro tandas si el pool tuviera dos hilos, no cuatro.">
+        En cuatro tandas de a dos</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Tu API se puso lenta y sospechás que algo bloquea el hilo principal.
+      ¿Qué medís primero?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Medido: en reposo el max fue 10,2 ms; con 400 ms de CPU sincrónica, 408,9 ms. Es la señal directa de que hay bloqueo, y sale con monitorEventLoopDelay.">
+        El lag del event loop, con perf_hooks</button>
+      <button class="opt"
+        data-explain="El tamaño del pool importa para fs y crypto, no para CPU en el main.">
+        La cantidad de hilos del thread pool</button>
+      <button class="opt"
+        data-explain="La memoria te habla de fugas o de presión de GC, que es otro síntoma.">
+        El uso de memoria del heap viejo</button>
+      <button class="opt"
+        data-explain="La red la maneja el kernel y escala a miles sin frenar nada.">
+        La cantidad de conexiones TCP abiertas simultáneas</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">Las respuestas, de corrido</h2>
+
+  <p>Dos preguntas separadas, dos secuencias de beats.</p>
+
+  <h3>"Compará <code>all</code>, <code>allSettled</code>, <code>race</code> y <code>any</code>.
+    ¿Cómo manejás fallo parcial?"</h3>
+
+  <ol class="beat-index">
+    <li>Los cuatro, en una línea cada uno</li>
+    <li>Cómo elijo entre ellos</li>
+    <li>Lo que <code>all</code> no hace</li>
+    <li>Cancelación de verdad</li>
+    <li>Concurrencia acotada</li>
+    <li>Cuándo secuencial está bien</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Los cuatro, en una línea cada uno.</b> <code>all</code> resuelve con un array ordenado
+      cuando todas salieron bien, y rechaza apenas una falla. <code>allSettled</code> nunca
+      rechaza: espera a todas y te devuelve un objeto por entrada con su estado y su valor o su
+      motivo. <code>race</code> se asienta con la primera que termine, sea éxito o error.
+      <code>any</code> resuelve con el primer éxito e ignora los rechazos, y si fallan todas
+      rechaza con un <code>AggregateError</code> que trae la lista completa de errores.</p>
+
+    <p><b>Cómo elijo entre ellos.</b> <code>all</code> cuando todas son necesarias y sin una de
+      ellas no tengo respuesta que dar. <code>allSettled</code> cuando puedo devolver algo
+      parcial, que es el caso típico de un dashboard donde seis widgets pegan a seis servicios y
+      que se caiga uno no debería vaciar la pantalla. <code>race</code> para timeouts.
+      <code>any</code> para redundancia, tres réplicas y me sirve la primera que conteste.</p>
+
+    <p><b>Lo que <code>all</code> no hace.</b> No cancela nada. Lo verifiqué corriéndolo:
+      <code>all</code> rechazó a los doce milisegundos y la promesa lenta igual terminó su trabajo
+      después. No existe la cancelación de promesas, porque una promesa observa el resultado de
+      una operación y no es un handle de control sobre ella. Y una precisión: las perdedoras que
+      rechazan tarde no generan un unhandled rejection, porque <code>all</code> se suscribió a
+      todas. Eso pasa cuando armás promesas y no se las pasás, por ejemplo si filtrás un array y
+      le das solo una parte.</p>
+
+    <p><b>Cancelación de verdad.</b> Para eso está <code>AbortController</code>. Le pasás la
+      <code>signal</code> a la operación, y cuando llamás a <code>abort</code> la operación de
+      abajo se corta y libera el recurso. La diferencia con un <code>race</code> contra un timer
+      es que el <code>race</code> te desbloquea a vos pero deja el request viajando. Para el caso
+      común hay atajo, <code>AbortSignal.timeout</code>, y para escribir una función cancelable
+      propia alcanza con chequear <code>signal.aborted</code> y suscribirse al evento
+      <code>abort</code>.</p>
+
+    <p><b>Concurrencia acotada.</b> El riesgo real de un fan-out no es el fallo parcial, es
+      mapear cinco mil items a un <code>Promise.all</code> y abrir cinco mil requests. Comés rate
+      limits o agotás el pool de conexiones de la base. Lo medí con diez tareas de cincuenta
+      milisegundos: secuencial da quinientos, <code>Promise.all</code> da cincuenta, y un pool de
+      tres da doscientos, que es el punto razonable. El pool son quince líneas: en vez de lanzar N
+      tareas lanzás N workers que se sirven de una cola compartida, y como el hilo es uno solo no
+      necesitás ningún lock.</p>
+
+    <p><b>Cuándo secuencial está bien.</b> Lo digo antes de que me lo pregunten, porque
+      paralelizar por reflejo también es un error: cuando cada llamada necesita el resultado de la
+      anterior, cuando el orden importa porque estoy aplicando cambios, o cuando el otro lado me
+      limita por rate y el paralelismo solo me consigue errores más rápido.</p>
+  </div>
+
+  <h3>"Node es de un solo hilo. ¿Cómo atiende miles de conexiones? ¿Cuándo necesitás workers?"</h3>
+
+  <ol class="beat-index">
+    <li>Los tres mecanismos, separados</li>
+    <li>El límite que sí existe</li>
+    <li>Lo que rompe todo</li>
+    <li>Qué mido antes de decidir</li>
+    <li>Workers contra cluster</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Los tres mecanismos, separados.</b> Conviene no meterlos en la misma bolsa. Mi
+      JavaScript corre en un solo hilo y ahí no hay paralelismo de ningún tipo. El I/O de red lo
+      hace el kernel con <code>epoll</code> o <code>kqueue</code>, así que escala a miles de
+      conexiones sin gastar un hilo por conexión: lo medí, doscientas conexiones TCP simultáneas
+      en cuarenta y cinco milisegundos. Y todo lo que el sistema operativo no expone de forma
+      asincrónica, que es <code>fs</code>, <code>dns.lookup</code>, <code>crypto</code> y
+      <code>zlib</code>, lo hace un thread pool de libuv.</p>
+
+    <p><b>El límite que sí existe.</b> Ese pool tiene cuatro hilos por defecto y es el cuello de
+      botella que la gente no ve. Lo medí lanzando ocho <code>pbkdf2</code> juntos: cuatro
+      terminaron a los ciento cincuenta y cinco milisegundos y los otros cuatro a los trescientos
+      diez, dos tandas clavadas. Y como el pool es compartido, unos pocos <code>bcrypt</code>
+      lentos te frenan lecturas de archivos y resoluciones de DNS que no tienen nada que ver. Se
+      sube con <code>UV_THREADPOOL_SIZE</code>, aunque si el trabajo es CPU puro más hilos que
+      núcleos libres no compra gran cosa.</p>
+
+    <p><b>Lo que rompe todo.</b> El I/O escala, el cómputo no. Cualquier cosa sincrónica y pesada
+      en el hilo principal, un <code>JSON.parse</code> grande, un sort, un
+      <code>readFileSync</code>, frena todas las requests en vuelo y no solo la que lo pidió. Ahí
+      no hay pool que ayude, porque el problema está en el hilo donde corre mi código.</p>
+
+    <p><b>Qué mido antes de decidir.</b> El lag del event loop, con
+      <code>monitorEventLoopDelay</code> de <code>perf_hooks</code>. Lo medí acá: en reposo el
+      máximo fue diez milisegundos, y con cuatrocientos milisegundos de CPU sincrónica saltó a
+      cuatrocientos nueve. Es la señal directa de bloqueo. Y digo esto porque la mayoría de los
+      "necesitamos worker threads" que vi terminaron siendo un query sin índice o una llamada
+      sincrónica escondida.</p>
+
+    <p><b>Workers contra cluster.</b> Resuelven problemas distintos.
+      <code>worker_threads</code> crea hilos dentro del proceso y sirve para sacar el cómputo del
+      hilo principal: lo medí con un cálculo de cuatrocientos milisegundos y el worker tardó
+      apenas más, pero durante ese tiempo el proceso siguió atendiendo cuarenta y cinco latidos
+      contra cero. <code>cluster</code> o PM2 forkean procesos y sirven para throughput, para usar
+      todos los núcleos atendiendo más requests. Si estoy al cien por ciento de un núcleo con
+      quince libres, quiero cluster. Si una request puntual bloquea a las demás, quiero un worker,
+      y con un pool armado al arranque, porque crear uno por request se come la ganancia.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"<code>Promise.all</code> cancela las otras cuando una falla"</td>
+          <td>No cancela nada. Las promesas no se cancelan; vos dejás de escuchar. Para cortar la
+            operación está <code>AbortController</code>.</td>
+        </tr>
+        <tr>
+          <td>"Las perdedoras de un <code>all</code> generan unhandled rejections"</td>
+          <td><code>all</code> se suscribe a todas. El warning aparece con las promesas que
+            armaste y <strong>no</strong> le pasaste.</td>
+        </tr>
+        <tr>
+          <td>"<code>race</code> me sirve para quedarme con la más rápida"</td>
+          <td>Se queda con la primera que <strong>se asiente</strong>, incluso si es un error.
+            Para el primer éxito es <code>any</code>.</td>
+        </tr>
+        <tr>
+          <td>"Paralelizo con <code>Promise.all</code>"</td>
+          <td>Con concurrencia acotada. <code>all</code> sin límite sobre una lista grande es un
+            ataque de denegación de servicio contra tu propio backend.</td>
+        </tr>
+        <tr>
+          <td>"Node es asincrónico, por eso escala"</td>
+          <td>Tres mecanismos distintos: un hilo para tu JS, el kernel para la red, y un pool de
+            <strong>cuatro</strong> para <code>fs</code>, DNS, crypto y zlib.</td>
+        </tr>
+        <tr>
+          <td>"Si va lento, metemos worker threads"</td>
+          <td>Primero medir el <strong>lag del event loop</strong>. Casi siempre es un query o
+            una llamada sincrónica.</td>
+        </tr>
+        <tr>
+          <td>Usar <code>cluster</code> y <code>worker_threads</code> como sinónimos</td>
+          <td>Cluster es throughput con procesos. Workers son CPU dentro de un proceso.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop">Node.js ·
+      Don't Block the Event Loop (or the Worker Pool)</a>. La elijo sobre la doc de
+      <code>Promise</code> porque es la única que trata las <strong>dos</strong> mitades de esta
+      lección en el mismo texto: el hilo de JavaScript y el pool de cuatro, con la explicación de
+      por qué una tarea lenta en el pool afecta a operaciones que no tienen nada que ver.</p>
+    <p>Para los combinadores, la tabla de
+      <a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise">MDN
+      · Promise</a> los compara con sus condiciones de asentamiento. Para cancelación,
+      <a href="https://developer.mozilla.org/en-US/docs/Web/API/AbortController">MDN ·
+      AbortController</a>. Y la API completa de hilos está en
+      <a href="https://nodejs.org/api/worker_threads.html">Node · worker_threads</a>.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Soy tu profesor en esta sesión.</strong> Pedime que te tome las dos preguntas
+      seguidas, en inglés, con la rúbrica del curso: es la combinación que más aparece en
+      entrevistas de backend. O seguimos por lo que quedó afuera: cómo se hace backpressure con
+      streams, qué es <code>SharedArrayBuffer</code> y por qué necesita <code>Atomics</code>, o
+      cómo se arma un pool de workers reutilizable.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0103-igualdad-copias.html">&larr; Lección 0103: igualdad y copias</a>
+    <a class="primary" href="0105-frecuencia-iteradores.html">Siguiente: frecuencia e iteradores &rarr;</a>
+    <a href="../reference/javascript.html">Referencia: JavaScript</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/javascript-lab.js"></script>

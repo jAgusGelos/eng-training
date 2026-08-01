@@ -1,0 +1,586 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 56 · Operar: migrar, medir, proteger y elegir</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/databases-viz.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 56 · Databases</p>
+    <h1>Operar: migrar, medir, proteger y elegir</h1>
+    <p class="standfirst">Las cuatro preguntas que aparecen cuando la conversación deja el
+      diseño y baja a la realidad. Se contestan mejor con criterios que con listas, y las cuatro
+      tienen una versión honesta que casi nunca es la más impresionante.</p>
+    <div class="meta-row">
+      <span>20 minutos</span>
+      <span>Corpus: <code>databases-16</code>, <code>databases-17</code>,
+        <code>databases-18</code>, <code>databases-20</code></span>
+      <span>Privilegios e inyección ejecutados en PostgreSQL 16.13</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">La pregunta que suena a examen y evalúa madurez</h2>
+
+  <p>"¿Cómo migrarías de una base a otra sin downtime?" tiene una respuesta canónica de cinco
+    fases que se puede recitar. Recitarla bien te deja en el promedio.</p>
+
+  <p>Lo que sube la nota es agregar, sin que te lo pidan, que a veces la respuesta correcta es
+    una ventana de mantenimiento de treinta minutos un domingo. Lo mismo pasa con las otras tres
+    preguntas de esta lección: hay una respuesta impresionante y una honesta, y saber cuándo
+    cada una es la buena es lo que se está midiendo.</p>
+
+  <div class="callout key">
+    <span class="label">Con qué salís de esta lección</span>
+    <p>Podés recorrer las cinco fases de una migración y decir cuál se saltea todo el mundo.
+      Sabés qué se alerta y qué se pone en un dashboard, con el criterio detrás. Podés decir con
+      precisión qué <em>no</em> protege el cifrado en reposo. Y tenés un proceso para elegir base
+      que no termina en "depende".</p>
+  </div>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer, contestá dos. Una: tenés encryption at rest activado y
+      alguien explota una SQL injection en tu app, ¿qué te protege el cifrado? Dos: ¿paginarías
+      a alguien a las 3 de la mañana porque la CPU de la base está al 92 %?</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>La primera: nada. El cifrado en reposo protege contra discos robados y hardware dado de
+        baja. Contra una inyección, una app comprometida o una credencial filtrada no hace
+        absolutamente nada, porque la base descifra de forma transparente para cualquier conexión
+        autorizada. Decir ese límite con precisión es una señal fuerte, porque en documentos de
+        compliance esto se exagera todo el tiempo.</p>
+      <p>La segunda: no. CPU al 92 % con buena latencia es una máquina bien aprovechada, no un
+        incidente.</p>
+    </div>
+  </div>
+
+  <h2 id="migrar">Migrar sin downtime</h2>
+
+  <ol class="beat-index">
+    <li>Escritura doble, con el viejo como autoritativo</li>
+    <li>Backfill del histórico en lotes</li>
+    <li>Verificación continua en paralelo</li>
+    <li>Mover lecturas detrás de un flag</li>
+    <li>Cambiar la autoridad, y esperar</li>
+  </ol>
+
+  <p><strong>Fase 1, escritura doble.</strong> Cada write va a los dos sistemas, con el viejo
+    todavía como fuente de verdad. Las escrituras al nuevo son best-effort: si fallan, logueás y
+    alertás, pero no le fallás el request al usuario, porque el sistema nuevo todavía no se
+    ganó tu confianza.</p>
+
+  <p><strong>Fase 2, backfill.</strong> Traés la historia en lotes, con throttling para no
+    saturar ninguno de los dos. Como la escritura doble ya se hace cargo de lo nuevo, el
+    backfill solo tiene que alcanzar el pasado, y los dos convergen en el medio sin perseguir un
+    blanco móvil.</p>
+
+  <p><strong>Fase 3, verificación continua.</strong> Esta es la que se saltea, y es la que hace
+    que la migración funcione. Leés de los dos sistemas, comparás y logueás cada diferencia
+    <em>sin cambiar el comportamiento</em>. Acá es donde aparecen las diferencias de encoding de
+    caracteres, el manejo de zonas horarias, la semántica de los nulls y el redondeo. Vas a
+    encontrar bugs reales: ese es el punto.</p>
+
+  <pre><code>async function get(id) {
+  const oldRow = await oldDb.orders.find(id);
+  if (flags.shadowRead) {
+    <span class="c">// void: la comparación corre en background y nunca bloquea al usuario</span>
+    void newDb.orders.find(id).then((n) =&gt; {
+      if (!deepEqual(normalize(n), normalize(oldRow)))
+        metrics.increment('migration.mismatch');
+    });
+  }
+  return flags.readFromNew ? newDb.orders.find(id) : oldRow;
+}</code></pre>
+
+  <p>Corrés eso durante días o semanas mirando la métrica de mismatch hasta que sea genuinamente
+    cero. Si te salteás este paso, vas a descubrir las diferencias con usuarios reales.</p>
+
+  <p><strong>Fase 4, mover lecturas.</strong> Detrás de un feature flag: 1 %, 10 %, 50 %, 100 %,
+    mirando errores y latencia en cada escalón. La propiedad crítica es que el rollback es
+    instantáneo, porque el sistema viejo sigue completamente al día gracias a la escritura
+    doble. Nunca estás comprometido.</p>
+
+  <p><strong>Fase 5, cambiar la autoridad</strong> al sistema nuevo, y seguir escribiendo al
+    viejo un tiempo más como seguro. Recién después de un período largo y limpio se corta la
+    escritura doble, y esa eliminación merece ser su propio deploy deliberado.</p>
+
+  <p>Un refinamiento que vale mencionar: en vez de escribir doble desde el código de aplicación,
+    podés usar change data capture y streamear el WAL de la base vieja hacia el nuevo store, con
+    Debezium por ejemplo. Eso evita tocar cada camino de escritura y, más importante, te
+    garantiza que no te olvidaste ninguno, que es un riesgo real en un codebase grande con
+    muchos escritores.</p>
+
+  <div class="callout trap">
+    <span class="label">La respuesta honesta que sube la nota</span>
+    <p>Todo esto lleva semanas y te deja el codebase cargado de lógica de escritura doble y
+      feature flags mientras tanto. Para un sistema interno chico, una ventana de mantenimiento
+      de treinta minutos un domingo, bien comunicada, es genuinamente más simple y de menor
+      riesgo.</p>
+    <p>Saber cuándo la maquinaria de zero-downtime vale la pena, en vez de aplicarla por reflejo
+      porque suena más profesional, es el criterio senior que la pregunta busca. Decilo vos
+      antes de que te lo pregunten.</p>
+  </div>
+
+  <h2 id="metricas">Qué mido y qué alerto</h2>
+
+  <p>La filosofía primero, porque ordena todo el resto: <strong>alertá sobre síntomas,
+    poné las causas en un dashboard</strong>. Paginá por latencia visible para el usuario, tasa
+    de error y saturación. No pagines por CPU alta, porque CPU al 90 % con buena latencia es
+    una máquina bien utilizada. Alertar sobre causas entrena a la gente a ignorar alertas, que
+    es peor que no tenerlas.</p>
+
+  <p>Lo que miro, con el porqué de cada uno:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Métrica</th><th>Por qué importa</th><th>¿Alerta?</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>Latencia p50, p95, p99</td>
+          <td>Un promedio de 20 ms convive perfecto con 1 % de usuarios esperando 4 segundos</td>
+          <td><strong>Sí</strong></td>
+        </tr>
+        <tr>
+          <td>Saturación de conexiones</td>
+          <td>Todo bien al 80 %, y al 100 % la app no conecta y se cae entera</td>
+          <td><strong>Sí</strong>, bastante antes del techo</td>
+        </tr>
+        <tr>
+          <td>Tasa de error</td>
+          <td>Es el síntoma que el usuario ve</td>
+          <td><strong>Sí</strong></td>
+        </tr>
+        <tr>
+          <td>Lag de replicación en bytes</td>
+          <td>Decide si las lecturas de réplica sirven y cuánto perdés en un failover</td>
+          <td>Sí, si servís lecturas desde réplicas</td>
+        </tr>
+        <tr>
+          <td>Cache hit ratio</td>
+          <td>Bajo ~99 % en OLTP significa que el working set dejó de entrar en RAM</td>
+          <td>Dashboard</td>
+        </tr>
+        <tr>
+          <td>Dead tuples y autovacuum</td>
+          <td>Bloat que degrada de a poco</td>
+          <td>Dashboard</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Sobre percentiles: nunca promedios. El p99 es donde viven tus peores experiencias, y en un
+    servicio con tráfico ese uno por ciento es mucha gente real pasándola mal.</p>
+
+  <h3>Las cuatro de Postgres que causan incidentes</h3>
+
+  <p>Estas cuatro explican una porción desproporcionada de los incidentes reales de Postgres, y
+    las cuatro son triviales de monitorear:</p>
+
+  <pre><code><span class="c">-- 1. transaction ID wraparound: ignoralo y Postgres SE APAGA</span>
+SELECT datname, age(datfrozenxid) AS xid_age
+FROM pg_database ORDER BY xid_age DESC;   <span class="c">-- alertá bastante antes de 1.500M</span>
+
+<span class="c">-- 2. sesiones idle in transaction: bloquean vacuum indefinidamente</span>
+SELECT pid, now() - state_change AS idle_for, query
+FROM pg_stat_activity
+WHERE state = 'idle in transaction' ORDER BY idle_for DESC;
+
+<span class="c">-- 3. replication slots inactivos: llenan el disco en silencio</span>
+SELECT slot_name, active, wal_status FROM pg_replication_slots WHERE NOT active;
+
+<span class="c">-- 4. cadenas de bloqueo: quién espera a quién, ahora mismo</span>
+SELECT blocked.pid, blocked.query AS blocked_query, blocking.pid AS blocking_pid
+FROM pg_stat_activity blocked
+JOIN pg_stat_activity blocking ON blocking.pid = ANY(pg_blocking_pids(blocked.pid))
+WHERE blocked.wait_event_type = 'Lock';</code></pre>
+
+  <p>La primera es la que nadie configura hasta que le pasa, y el modo de falla es severo: si la
+    edad del transaction id se acerca al límite de wraparound, Postgres se niega a aceptar
+    escrituras nuevas para proteger la integridad. Es una caída total con una recuperación lenta
+    e inevitable que puede llevar horas, y se previene por completo con una sola alerta.</p>
+
+  <p>La segunda, <code>idle in transaction</code>, es el patrón más dañino que existe: una
+    conexión que abrió una transacción y se quedó quieta, casi siempre porque el código hizo un
+    <code>await</code> de una llamada de red adentro. Sostiene locks y bloquea vacuum
+    indefinidamente. Se mata solo configurando
+    <code>idle_in_transaction_session_timeout</code>.</p>
+
+  <p>Y antes de mirar cualquier plan de ejecución, <code>pg_stat_statements</code> ordenado por
+    <code>total_exec_time</code>. Lo medí en la <a href="0501-escalar-una-base.html">lección
+    51</a> y el resultado vale repetirlo: el lookup de 0,006 ms llamado 300.000 veces consumió
+    1873 ms contra los 913 ms del reporte pesado. Ordenar por media te manda al lugar
+    equivocado.</p>
+
+  <div class="callout note">
+    <span class="label">El costo que se olvida al agregar una alerta</span>
+    <p>La atención es un recurso finito. Cada alerta compite por ella, y una alerta ruidosa que
+      suena todas las semanas sin requerir acción entrena al equipo entero a descartar ese
+      canal, incluida la que importa a las tres de la mañana.</p>
+    <p>Mi regla: si una alerta no tiene una acción clara asociada, es un panel de dashboard, no
+      una página.</p>
+  </div>
+
+  <h2 id="seguridad">Proteger: profundidad, no un control</h2>
+
+  <h3>Privilegio mínimo, medido</h3>
+
+  <p>El usuario de la aplicación no debería ser superuser, ni dueño de las tablas, ni tener
+    permisos de DDL. Así, una inyección que se te cuela no puede tirar tablas ni leer otros
+    esquemas: pasa a ser un incidente mucho más chico, y el blast radius es lo que sí podés
+    controlar.</p>
+
+  <pre><code>CREATE ROLE app_user LOGIN PASSWORD :'pw';
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA app TO app_user;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA app TO app_user;
+<span class="c">-- deliberadamente NO otorgados: CREATE, DROP, TRUNCATE</span></code></pre>
+
+  <p>Lo probé con el rol así configurado y esto devolvió Postgres:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Intento del rol de la app</th><th>Respuesta</th></tr></thead>
+      <tbody>
+        <tr><td><code>SELECT / INSERT / UPDATE / DELETE</code></td><td>Funcionan normalmente</td></tr>
+        <tr><td><code>DROP TABLE customers</code></td><td><code>ERROR: must be owner of table customers</code></td></tr>
+        <tr><td><code>TRUNCATE customers</code></td><td><code>ERROR: permission denied for table customers</code></td></tr>
+        <tr><td><code>CREATE TABLE evil(x int)</code></td><td><code>ERROR: permission denied for schema public</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Cifrado: lo que hace y lo que no</h3>
+
+  <p>En tránsito, TLS, y con el modo de verificación en <code>verify-full</code> y no solo en
+    <code>require</code>. Con <code>require</code> estás cifrado contra alguien que presente
+    cualquier certificado, o sea que perdiste la mayor parte de la protección contra un man in
+    the middle.</p>
+
+  <p>En reposo, normalmente a nivel de volumen, y sirve para discos robados y hardware dado de
+    baja. <strong>No hace nada</strong> contra una SQL injection, una app comprometida ni una
+    credencial filtrada, porque la base descifra de forma transparente para cualquier conexión
+    autorizada. Nombrar ese límite con precisión es una de las señales más fuertes que podés dar
+    en esta pregunta, porque se exagera de forma rutinaria en entrevistas y en documentos de
+    compliance.</p>
+
+  <p>Para campos genuinamente sensibles, identificadores de gobierno, registros de salud, tokens
+    de acceso, se cifra en la aplicación con claves de un KMS, así la base solo ve ciphertext.
+    El intercambio es que perdés la capacidad de consultar, ordenar e indexar esos campos de
+    forma útil, por eso se aplica de forma selectiva y no a todo.</p>
+
+  <h3>Inyección: parametrizar no es escapar</h3>
+
+  <p>Esto lo corrí para tenerlo con números y no como advertencia abstracta. El mismo input,
+    <code>' OR 1=1 --</code>, contra una tabla de dos filas:</p>
+
+  <div class="dbvs full">
+    <div class="win">
+      <h4>Como parámetro</h4>
+      <span class="big">0 filas</span>
+      <p>El input se busca como texto literal. No existe ningún cliente con ese nombre.</p>
+    </div>
+    <div class="lose">
+      <h4>Concatenado en el SQL</h4>
+      <span class="big">2 filas</span>
+      <p>La tabla entera. El input se reinterpretó como código SQL.</p>
+    </div>
+  </div>
+
+  <p>La parametrización no es escapar caracteres: separa código de datos <strong>a nivel del
+    protocolo</strong>, así que el input no puede reinterpretarse como SQL sin importar qué
+    caracteres tenga. Escapar es una lista de casos que se te puede quedar corta; parametrizar
+    es estructural.</p>
+
+  <h3>Vistas enmascaradas y logs</h3>
+
+  <p>Un control barato y muy efectivo: soporte normalmente necesita <em>identificar</em> a un
+    cliente, no leer su mail completo ni su teléfono. Una vista que enmascara, con la tabla base
+    no otorgada a ese rol:</p>
+
+  <pre><code>CREATE VIEW customers_support AS
+SELECT id, name,
+       regexp_replace(email, '(.).*(@.*)', '\1***\2') AS email,
+       regexp_replace(phone, '.*(.{4})$', '******\1') AS phone
+FROM customers;</code></pre>
+
+  <p>Salida real: <code>a***@empresa.com</code> y <code>******1234</code>. Le da a soporte lo que necesita y nada más y achica muchísimo tu exposición si esa cuenta alguna vez cae en
+    un phishing, que es la cuenta con más probabilidad de caer en un phishing.</p>
+
+  <p>Y tratá a los logs como un datastore con controles de acceso mucho más débiles que tu base.
+    Connection strings, cuerpos de request y mensajes de error del ORM con datos de filas
+    adentro terminan todos en un agregador que mucha más gente puede leer y que se retiene
+    durante meses. La redacción en la capa de logging, con tests, es un control que se olvida de
+    forma consistente.</p>
+
+  <h2 id="elegir">Cómo elijo una base</h2>
+
+  <p>Cinco preguntas, en orden, y un default:</p>
+
+  <ol class="beat-index">
+    <li>¿Puedo enumerar los patrones de acceso?</li>
+    <li>¿Qué consistencia necesita cada dato?</li>
+    <li>¿Cuál es la escala honesta?</li>
+    <li>¿Quién lo opera a las 3 de la mañana?</li>
+    <li>¿Cuánto cuesta cambiar de opinión?</li>
+  </ol>
+
+  <p>La cuarta es la que más se ignora y la que más pesa. Cada datastore necesita backups
+    probados, monitoreo, upgrades, capacity planning y alguien que entienda sus modos de falla.
+    Un equipo de cinco personas operando tres bases especializadas es un equipo operando las
+    tres mal, y no se van a dar cuenta hasta el primer incidente.</p>
+
+  <p>La quinta preserva opcionalidad: irse de Postgres es trabajo conocido con herramientas
+    abundantes; irse de un store propietario con modelo de datos a medida y sin SQL es una
+    reescritura. Y las suposiciones tempranas sobre un producto suelen estar equivocadas.</p>
+
+  <p>Mi default es Postgres, y pregunto qué específicamente lo descarta. No es conservadurismo
+    porque sí: es reconocer que tu producto es donde tienen que vivir el riesgo y la novedad. La
+    infraestructura aburrida y bien entendida es lo que te deja gastar el presupuesto de riesgo,
+    que es limitado, en la cosa que de verdad te diferencia.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Antes de sumar un datastore, mirá qué ya hace Postgres</th>
+            <th>Y qué sí justifica sumar uno</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Documentos: <code>jsonb</code> + GIN</td>
+            <td>Volumen de escritura más allá de un primario: Cassandra, Scylla</td></tr>
+        <tr><td>Full text: <code>tsvector</code> + GIN</td>
+            <td>Key-value sub-milisegundo a alto QPS: Redis</td></tr>
+        <tr><td>Geoespacial: PostGIS</td>
+            <td>Búsqueda por relevancia a escala: Elasticsearch</td></tr>
+        <tr><td>Vectores y RAG: pgvector</td>
+            <td>Traversals profundos de grafo: Neo4j</td></tr>
+        <tr><td>Cola de trabajos: <code>FOR UPDATE SKIP LOCKED</code></td>
+            <td>Escaneos analíticos serios: ClickHouse, un warehouse</td></tr>
+        <tr><td>Series de tiempo: particiones o TimescaleDB</td><td></td></tr>
+        <tr><td>Pub/sub: <code>LISTEN / NOTIFY</code></td><td></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>En una entrevista yo recorrería las dos columnas en voz alta. La primera muestra que sé
+    qué cubre un solo sistema, lo que previene el reflejo de agregar infraestructura para un
+    problema ya resuelto. La segunda muestra que puedo nombrar un umbral concreto que sí
+    justifica agregarla. Tener las dos es lo que distingue una decisión pensada de una decisión
+    de currículum.</p>
+
+  <div class="dtree full" data-db-tree="db-elegir"></div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz
+    data-note="Es donde aparecen las diferencias de encoding, zonas horarias, semántica de nulls y redondeo. Vas a encontrar bugs reales, y ese es el objetivo del paso.">
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">En una migración sin downtime, ¿cuál es la fase que más se saltea y la que hace
+      que la migración funcione?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Leer de los dos sistemas, comparar y loguear cada diferencia sin cambiar el comportamiento. Se corre durante semanas hasta que el mismatch sea cero.">
+        Verificar en paralelo comparando lecturas de ambos</button>
+      <button class="opt"
+        data-explain="El backfill se hace siempre porque sin él no hay datos. La verificación es la que se omite.">
+        Hacer el backfill histórico en lotes chicos</button>
+      <button class="opt"
+        data-explain="La escritura doble es la fase uno y nadie la saltea: sin ella no hay migración posible.">
+        Escribir en ambos sistemas de forma simultánea</button>
+      <button class="opt"
+        data-explain="Mover lecturas gradualmente es la fase cuatro, y es la parte visible que todos recuerdan.">
+        Mover las lecturas detrás de un flag</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="El cifrado en reposo protege contra discos robados y hardware dado de baja. Decir ese límite con precisión es de las señales más fuertes de esta pregunta.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Tenés encryption at rest activado y alguien explota una SQL injection en tu
+      aplicación. ¿Qué te protege el cifrado?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="La base descifra de forma transparente para cualquier conexión autorizada, y la app inyectada está autorizada.">
+        Nada, la base descifra para cualquier conexión autorizada</button>
+      <button class="opt"
+        data-explain="Los datos salen en claro: el descifrado ocurre antes de que la query devuelva resultados.">
+        Todo, porque los datos salen cifrados e ilegibles</button>
+      <button class="opt"
+        data-explain="Eso describe el cifrado a nivel aplicación, que es otro control distinto del cifrado de volumen.">
+        Solo las columnas marcadas como sensibles quedan protegidas</button>
+      <button class="opt"
+        data-explain="El algoritmo no cambia nada: el problema es dónde ocurre el descifrado, no cuán fuerte es.">
+        Depende del algoritmo de cifrado que hayas elegido</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">¿Sobre cuál de estas señales corresponde paginar a alguien a las 3 de la mañana?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Es un síntoma que el usuario siente. La regla es alertar sobre síntomas y poner las causas en un dashboard.">
+        La latencia p99 sostenida arriba del objetivo</button>
+      <button class="opt"
+        data-explain="CPU alta con buena latencia es una máquina bien aprovechada, no un incidente.">
+        El uso de CPU sostenido muy alto</button>
+      <button class="opt"
+        data-explain="Es una causa que degrada de a poco: va a un dashboard, no a una página nocturna.">
+        La cantidad de dead tuples por tabla</button>
+      <button class="opt"
+        data-explain="Crece de forma previsible y se planifica con anticipación: no requiere despertar a nadie.">
+        El tamaño total que ocupa la base</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Migrar: las cinco fases</li>
+    <li>Cuándo la ventana de mantenimiento gana</li>
+    <li>Alertar síntomas, dashboardear causas</li>
+    <li>Las cuatro de Postgres que causan incidentes</li>
+    <li>Seguridad: qué protege cada control</li>
+    <li>Cómo elijo, y cuál es mi default</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Migrar: las cinco fases.</b> Fase uno, escritura doble: cada write va a los dos
+      sistemas con el viejo todavía autoritativo, y las escrituras al nuevo son best-effort, o
+      sea que si fallan logueo y alerto pero no le fallo el request al usuario. Fase dos,
+      backfill del histórico en lotes con throttling, y como la escritura doble ya cubre lo
+      nuevo, el backfill solo tiene que alcanzar el pasado. Fase tres, verificación continua, que
+      es la que se saltea todo el mundo: leo de los dos, comparo y logueo cada diferencia sin
+      cambiar el comportamiento, y ahí es donde aparecen el encoding, las zonas horarias, la
+      semántica de los nulls y el redondeo. Fase cuatro, mover lecturas detrás de un feature
+      flag al uno, diez, cincuenta y cien por ciento, mirando errores y latencia, con la
+      propiedad clave de que el rollback es instantáneo porque el viejo sigue al día. Fase
+      cinco, cambiar la autoridad al nuevo y seguir escribiendo al viejo un tiempo como seguro.
+      Un refinamiento: en vez de escribir doble desde la aplicación, se puede usar change data
+      capture streameando el WAL, que evita tocar cada camino de escritura y garantiza que no me
+      olvidé ninguno.</p>
+
+    <p><b>Cuándo la ventana de mantenimiento gana.</b> Y esto lo digo sin que me lo pregunten:
+      todo ese proceso lleva semanas y deja el codebase lleno de lógica de escritura doble y
+      feature flags mientras dura. Para un sistema interno chico, una ventana de mantenimiento
+      de treinta minutos un domingo, bien comunicada, es más simple y de menor riesgo. Saber
+      cuándo la maquinaria de zero-downtime vale la pena en vez de aplicarla por reflejo porque
+      suena más profesional es la parte de criterio de esta pregunta.</p>
+
+    <p><b>Alertar síntomas, dashboardear causas.</b> Pagino por latencia visible al usuario, tasa
+      de error y saturación. No pagino por CPU alta, porque CPU al noventa por ciento con buena
+      latencia es una máquina bien utilizada, y alertar sobre causas entrena al equipo a ignorar
+      alertas, que es peor que no tener ninguna. La latencia la miro en percentiles y nunca en
+      promedios, porque un promedio de veinte milisegundos convive perfecto con un uno por ciento
+      de usuarios esperando cuatro segundos, y en un servicio con tráfico ese uno por ciento es
+      mucha gente. La saturación de conexiones la alerto bastante antes del techo, porque tiene
+      un acantilado al final: todo bien al ochenta por ciento y al cien la aplicación no puede
+      conectar y se cae entera. Y mi regla general es que si una alerta no tiene una acción
+      clara asociada, es un panel de dashboard y no una página.</p>
+
+    <p><b>Las cuatro de Postgres que causan incidentes.</b> Edad del transaction id, porque si se
+      acerca al wraparound Postgres deja de aceptar escrituras para proteger la integridad, y eso
+      es una caída total con recuperación de horas que se previene con una sola alerta. Sesiones
+      idle in transaction, que son conexiones que abrieron transacción y se quedaron quietas,
+      casi siempre porque el código hizo un await de una llamada de red adentro, y sostienen
+      locks y bloquean vacuum: se matan con idle in transaction session timeout. Replication
+      slots inactivos, que hacen que el primario retenga WAL para siempre hasta llenar el disco.
+      Y dead tuples para ver la salud del vacuum. Las cuatro son triviales de monitorear y
+      explican una porción desproporcionada de los incidentes reales.</p>
+
+    <p><b>Seguridad: qué protege cada control.</b> Arranco por privilegio mínimo: el usuario de la
+      app no es superuser, no es dueño de las tablas y no tiene DDL, así una inyección que se
+      cuela no puede tirar tablas ni leer otros esquemas. Lo probé y el rol rebota el drop, el
+      truncate y el create, y sigue pudiendo hacer su trabajo normal. TLS en tránsito con
+      verify-full y no solo require, porque con require estás cifrado contra alguien que presente
+      cualquier certificado. Y sobre cifrado en reposo soy preciso, porque se exagera todo el
+      tiempo: protege contra discos robados y hardware dado de baja, y no hace absolutamente nada
+      contra una inyección, una app comprometida o una credencial filtrada, porque la base
+      descifra transparente para cualquier conexión autorizada. Para campos realmente sensibles
+      se cifra en la aplicación con claves de un KMS, con el costo de que perdés poder consultar
+      e indexar esos campos. Y siempre queries parametrizadas, aclarando que parametrizar no es
+      escapar: separa código de datos a nivel del protocolo, así el input no puede reinterpretarse
+      como SQL sin importar qué caracteres traiga.</p>
+
+    <p><b>Cómo elijo, y cuál es mi default.</b> Cinco preguntas en orden. Si puedo enumerar hoy
+      los patrones de acceso, porque si no puedo, que es lo típico en un producto nuevo, necesito
+      flexibilidad para preguntar cosas que todavía no se me ocurrieron y eso empuja fuerte hacia
+      relacional. Qué consistencia necesita cada dato, que es por dominio y no por empresa. Cuál
+      es la escala honesta a doce meses, no la del pitch deck, porque una instancia de Postgres
+      bien tuneada en hardware moderno maneja decenas de miles de transacciones por segundo.
+      Quién lo opera a las tres de la mañana, que es la que más se ignora: un equipo de cinco con
+      tres bases especializadas las opera mal a las tres y no se entera hasta el primer
+      incidente. Y cuánto cuesta cambiar de opinión, porque irse de Postgres es trabajo conocido
+      y salir de un store propietario sin SQL es una reescritura. Mi default es Postgres y
+      pregunto qué específicamente lo descarta, no por conservadurismo sino porque el riesgo y la
+      novedad tienen que vivir en el producto, y la infraestructura aburrida es lo que me deja
+      gastar ahí un presupuesto de riesgo que es limitado.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"Migro con escritura doble y después cambio las lecturas"</td>
+          <td>"Y entre las dos, verificación en paralelo durante semanas hasta que el mismatch sea cero"</td>
+        </tr>
+        <tr>
+          <td>"Zero downtime siempre, es lo profesional"</td>
+          <td>"Para un sistema chico, una ventana de 30 minutos es más simple y menos riesgosa"</td>
+        </tr>
+        <tr>
+          <td>"Alerto cuando la CPU pasa el 90 %"</td>
+          <td>"Alerto sobre síntomas: latencia, errores, saturación. La CPU va al dashboard"</td>
+        </tr>
+        <tr>
+          <td>"Tenemos cifrado en reposo, los datos están protegidos"</td>
+          <td>"Cifrado en reposo cubre discos robados; contra inyección o credencial filtrada no hace nada"</td>
+        </tr>
+        <tr>
+          <td>"Escapo los inputs antes de armar la query"</td>
+          <td>"Parametrizo: separa código de datos en el protocolo, escapar es una lista que se queda corta"</td>
+        </tr>
+        <tr>
+          <td>"Para esto usaría MongoDB, o Cassandra, o Elastic"</td>
+          <td>"Mi default es Postgres; pregunto qué específicamente lo descarta y quién opera lo nuevo"</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://www.postgresql.org/docs/16/monitoring-stats.html">PostgreSQL · Monitoring
+      Database Activity</a>. La elegí porque las vistas de estadísticas son la fuente de verdad
+      de todo lo que se monitorea, y leerlas una vez te ahorra depender de dashboards armados por
+      otros que casi siempre omiten la edad del transaction id y los slots inactivos, que son
+      dos de los cuatro incidentes clásicos.</p>
+    <p>Para el proceso de decisión, <strong>Fundamentals of Software Architecture</strong>
+      (Richards y Ford), en
+      <code>reader/coding/books/fundamentals-of-software-architecture/chapters/</code>: el
+      capítulo de architecture characteristics es el que da el vocabulario para justificar una
+      elección de datastore por atributos de calidad en vez de por preferencia.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Hagamos la simulación completa.</strong> Esta lección cierra el tema, así que si
+      querés te tomo una entrevista de system design de veinte minutos con las cuatro preguntas
+      mezcladas y sin avisarte cuál viene. Es el formato que más se parece a lo real y donde vas
+      a ver si los beats están automatizados o los estás reconstruyendo cada vez. También puedo
+      pasarte solo la de elegir base con un caso concreto, que es la más común de las cuatro.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0505-mas-de-una-base.html">&larr; Lección 55</a>
+    <a class="primary" href="../reference/databases.html">Referencia completa de Databases &rarr;</a>
+    <a href="0501-escalar-una-base.html">Volver a la 51</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/databases-dtree.js"></script>

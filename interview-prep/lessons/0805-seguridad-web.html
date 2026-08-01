@@ -1,0 +1,728 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0805 · Seguridad web</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/fundamentals-lab.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0805 · Fundamentals</p>
+    <h1>Seguridad web</h1>
+    <p class="standfirst">XSS, CSRF, CORS, CSP y DDoS, con laboratorio. Levanté dos orígenes, los
+      ataqué con un Chrome de verdad y guardé el log del servidor. Ese log es lo que convierte
+      «CORS no es seguridad del servidor» de frase repetida a cosa que viste pasar.</p>
+    <div class="meta-row">
+      <span>20 minutos</span>
+      <span>Corpus: <code>fundamentals-11</code> a <code>fundamentals-15</code></span>
+      <span>Chrome 151.0.7922.71</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">Por qué esta lección existe</h2>
+
+  <p>Las cinco siglas de esta lección se preguntan en cualquier entrevista de frontend o de
+    backend web, y las cinco se contestan mal de la misma manera: repitiendo la definición sin
+    haber visto nunca el mecanismo. La más maltratada de todas es CORS, que la mitad de la gente
+    describe como una protección del servidor cuando es lo contrario.</p>
+
+  <p>Así que en vez de definirlas, las provoqué. Todo lo que sigue tiene al lado la salida real de
+    Chrome o del servidor.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer. Una página en <code>evil.com</code> hace un
+      <code>fetch</code> POST a tu API en <code>api.tuempresa.com</code>, que no tiene ningún
+      header de CORS. El browser muestra el error rojo y bloquea. Pregunta:
+      <strong>¿tu servidor ejecutó ese POST o no?</strong> Contestá en voz alta antes de abrir.</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p><strong>Lo ejecutó.</strong> Este es el log real de mi servidor durante ese ataque:</p>
+      <pre><code>[API] POST /borrar-todo  Origin: http://localhost:54381
+[API] !!! EJECUTÉ EL BORRADO. El pedido llegó igual.</code></pre>
+      <p>Y esto es lo que vio la página al mismo tiempo:</p>
+      <pre><code>POST -&gt; TypeError: Failed to fetch</code></pre>
+      <p>El browser bloqueó que el atacante <em>leyera la respuesta</em>. El pedido salió, llegó,
+        y el efecto ocurrió. CORS no protege tu servidor: protege los datos del usuario de ser
+        leídos por otro sitio. Lo que protege tu servidor es autenticación, autorización y CSRF.</p>
+    </div>
+  </div>
+
+  <h2 id="xss">XSS: tu dato termina donde el browser lee código</h2>
+
+  <p>Un XSS es datos controlados por el atacante que terminan interpretados como script en la
+    sesión de otro usuario. Con eso corre con los permisos de la víctima: puede leer lo que ella
+    ve, hacer lo que ella puede hacer, y si el token está en <code>localStorage</code>, llevárselo.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Tipo</th><th>Dónde vive el payload</th><th>Ejemplo</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>Stored</strong></td>
+          <td>Persistido en tu base</td>
+          <td>Un comentario con <code>&lt;script&gt;</code> que se le sirve a todos</td>
+        </tr>
+        <tr>
+          <td><strong>Reflected</strong></td>
+          <td>En la URL, devuelto en la respuesta</td>
+          <td><code>?q=&lt;script&gt;…</code> que la página imprime en «buscaste X»</td>
+        </tr>
+        <tr>
+          <td><strong>DOM-based</strong></td>
+          <td>Nunca toca el servidor</td>
+          <td><code>el.innerHTML = location.hash</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>La defensa no es filtrar la entrada: es <strong>codificar la salida según el contexto</strong>.
+    El mismo dato es inofensivo en un lugar y ejecutable en otro, así que la pregunta no es «¿este
+    dato es peligroso?» sino «¿adónde lo estoy poniendo?». Lo probé con cuatro contextos y el
+    mismo payload:</p>
+
+  <div class="fseq full" data-fseq>
+    <script type="application/json">{
+      "titulo": "El mismo dato en cuatro contextos, medido en Chrome 151",
+      "pasos": [
+        {
+          "lineas": [
+            "<b>EL DATO</b>",
+            "",
+            "  &lt;img src=x onerror=\"marcar()\"&gt;",
+            "",
+            "<em>lo que un usuario escribió en un campo</em>"
+          ],
+          "nota": "Un string común. No tiene nada de mágico: lo peligroso es dónde lo pongas. Lo metí en cuatro lugares distintos de la misma página y anoté cuáles ejecutaron."
+        },
+        {
+          "lineas": [
+            "<b>A. innerHTML con el dato crudo</b>",
+            "",
+            "  div.innerHTML = dato;",
+            "",
+            "  <span class=\"no\">EJECUTÓ</span>"
+          ],
+          "nota": "El agujero clásico. El browser parsea ese string como HTML, crea un <code>img</code> que falla a propósito, y el <code>onerror</code> corre. No hace falta ningún <code>&lt;script&gt;</code>: cualquier atributo de evento alcanza."
+        },
+        {
+          "lineas": [
+            "<b>B. textContent con el MISMO dato</b>",
+            "",
+            "  div.textContent = dato;",
+            "",
+            "  <span class=\"ok\">no ejecutó</span>",
+            "  quedó como: &amp;lt;img src=x onerror=…"
+          ],
+          "nota": "Una propiedad distinta y desapareció el problema. <code>textContent</code> le dice al browser «esto es texto», así que lo escapa solo. Es la defensa más barata que existe y no se usa porque <code>innerHTML</code> es más cómodo."
+        },
+        {
+          "lineas": [
+            "<b>C. innerHTML con el dato escapado en el servidor</b>",
+            "",
+            "  div.innerHTML = escapeHtml(dato);",
+            "",
+            "  <span class=\"ok\">no ejecutó</span>"
+          ],
+          "nota": "Reemplazando <code>&amp;</code> <code>&lt;</code> <code>&gt;</code> <code>\"</code> <code>'</code> por sus entidades. Es lo que hace React por vos en <code>{userInput}</code>. Escapado <b>para HTML</b>, ojo con esa parte."
+        },
+        {
+          "lineas": [
+            "<b>D. el mismo escapado, en un href</b>",
+            "",
+            "  a.href = \"javascript:marcar()\";",
+            "",
+            "  <span class=\"no\">EJECUTÓ</span>"
+          ],
+          "nota": "Acá está el punto de toda la sección: el escapado de HTML <b>no toca</b> el esquema <code>javascript:</code>, porque no hay ningún carácter especial de HTML en esa cadena. Contexto de URL necesita su propia validación: exigir que el esquema sea <code>http</code> o <code>https</code>. Es el agujero que React <b>no</b> te tapa."
+        },
+        {
+          "lineas": [
+            "<b>RESUMEN</b>",
+            "",
+            "  A. innerHTML crudo         <span class=\"no\">ejecutó</span>",
+            "  B. textContent             <span class=\"ok\">seguro</span>",
+            "  C. innerHTML escapado      <span class=\"ok\">seguro</span>",
+            "  D. href con javascript:    <span class=\"no\">ejecutó</span>"
+          ],
+          "nota": "Cuatro contextos, dos escapes distintos hacían falta. Por eso la regla es <b>codificar en la salida, según el contexto</b>, y no sanitizar en la entrada: en la entrada todavía no sabés dónde va a terminar ese dato."
+        }
+      ]
+    }</script>
+  </div>
+
+  <div class="callout trap">
+    <span class="label">Los tres agujeros de React</span>
+    <p>React escapa por defecto lo que ponés entre llaves. Lo que no cubre:</p>
+    <pre><code><span class="c">// 1. la puerta que abrís vos, y el nombre te avisa</span>
+&lt;div dangerouslySetInnerHTML={{ __html: userInput }} /&gt;
+
+<span class="c">// 2. el href, medido arriba: escapar HTML no lo salva</span>
+&lt;a href={userInput}&gt;link&lt;/a&gt;      <span class="c">// javascript:… ejecuta</span>
+
+<span class="c">// 3. HTML de terceros que entra por otra vía</span>
+el.innerHTML = respuestaDelCMS;</code></pre>
+    <p>Si tenés que renderizar HTML de verdad (un editor rich text), sanitizá con
+      <strong>DOMPurify</strong> y con <strong>allowlist</strong>, no con blocklist: una blocklist
+      tiene que anticipar todos los bypasses que se inventaron y los que faltan; una allowlist solo
+      tiene que enumerar lo que vos soportás.</p>
+  </div>
+
+  <h2 id="csrf">CSRF: el browser adjunta tus cookies sin preguntarte</h2>
+
+  <p>El mecanismo: el browser manda las cookies de <code>tubanco.com</code> a cualquier pedido
+    dirigido a <code>tubanco.com</code>, incluso a uno originado en <code>evil.com</code>. El
+    atacante no puede leer la respuesta, y no le hace falta: el efecto ya ocurrió.</p>
+
+  <p>Monté el ataque de manual: el banco en <code>localhost</code>, el atacante en
+    <code>127.0.0.1</code> (distinto host, así que para el browser es <em>cross-site</em>), un
+    formulario que se auto-envía, una imagen que dispara un GET, y un <code>fetch</code> con
+    <code>credentials: 'include'</code>. El resultado en Chrome 151:</p>
+
+  <pre><code><span class="c">// control: pedido del propio banco a sí mismo</span>
+[mismo-sitio]  POST /transferir  origin: http://localhost:54385
+      cookies: ses_lax=abc; ses_strict=abc; ses_sin_atributo=abc
+
+<span class="c">// el ataque, tres vectores desde el otro sitio</span>
+[img-get-cross-site]        GET   referer: http://127.0.0.1:54386/
+      cookies: (NINGUNA)
+[form-post-cross-site]      POST  origin:  http://127.0.0.1:54386
+      cookies: (NINGUNA)
+[fetch-cross-site]          POST  origin:  http://127.0.0.1:54386
+      cookies: (NINGUNA)</code></pre>
+
+  <div class="callout key">
+    <span class="label">La actualización que hay que tener: el ataque de manual ya no funciona solo</span>
+    <p>Desde que <strong><code>SameSite=Lax</code> es el default</strong> de Chrome, la cookie no
+      viaja en un POST cross-site ni en un subrecurso. El ataque clásico del formulario oculto
+      llega al servidor sin sesión, o sea sin poder hacer nada.</p>
+    <p>Eso <strong>no</strong> significa que CSRF esté resuelto. Lo que queda expuesto:</p>
+    <ul class="tight">
+      <li>Cookies que vos pusiste en <code>SameSite=None</code> porque necesitás flujos cross-site
+        de verdad (un SSO, un iframe embebido, un checkout de terceros).</li>
+      <li><strong>Navegaciones top-level por GET.</strong> Lax las deja pasar, así que un
+        <code>&lt;a href&gt;</code> a <code>/transferir?monto=1000</code> sí lleva la cookie. Por
+        eso la regla «un GET no cambia estado» es una regla de seguridad, no de estilo.</li>
+      <li>Browsers viejos y clientes que no son browsers.</li>
+      <li>Ataques <em>same-site</em>: un subdominio comprometido es el mismo site.</li>
+    </ul>
+    <p>Por eso la defensa sigue siendo en capas: <code>SameSite=Lax</code> como piso, más
+      <strong>token anti-CSRF</strong> en las operaciones que cambian estado.</p>
+  </div>
+
+  <div class="callout note">
+    <span class="label">Dos cosas que aprendí montando este laboratorio</span>
+    <p><strong>Una:</strong> Chrome <strong>descartó por completo</strong> la cookie que puse con
+      <code>SameSite=None</code> sin <code>Secure</code>. No apareció en
+      <code>document.cookie</code> ni en ningún pedido. No es un warning: es que la cookie no
+      existe. Si alguna vez «no me anda la cookie en el iframe», ahí está.</p>
+    <p><strong>Dos:</strong> quise medir aparte el caso de la navegación top-level por GET y no
+      pude aislarlo. Armé una cadena de redirects 302 desde el banco al atacante y de vuelta al
+      banco, y llegaron las tres cookies, incluida <code>SameSite=Strict</code>, que no debería
+      haber viajado. La explicación más probable es que Chrome trata una cadena iniciada por el
+      propio browser (una URL cargada a mano) como same-site, así que lo que medí fue el
+      laboratorio y no la política. Lo dejo anotado: el comportamiento de Lax con navegaciones
+      top-level lo tomo de la doc de MDN, no de mi medición.</p>
+  </div>
+
+  <pre><code><span class="c">// La cookie de sesión, con todo puesto</span>
+res.cookie('session', token, {
+  httpOnly: true,    <span class="c">// JS no la lee -&gt; un XSS no se la lleva</span>
+  secure: true,      <span class="c">// solo por HTTPS</span>
+  sameSite: 'lax',   <span class="c">// default, y suficiente para el POST cross-site</span>
+  path: '/',
+  maxAge: 3600_000,
+});</code></pre>
+
+  <p><code>SameSite=Strict</code> es más fuerte y rompe algo real: el usuario que llega desde un
+    mail o desde Google aterriza deslogueado. Lax más tokens es el equilibrio que elige casi todo
+    el mundo. Y si tu auth es un token en el header <code>Authorization</code>, CSRF no te aplica:
+    los headers no se adjuntan solos.</p>
+
+  <h2 id="cors">CORS: el browser pidiendo permiso, no tu firewall</h2>
+
+  <p>La <strong>same-origin policy</strong> impide que un script lea respuestas de otro origen.
+    CORS es cómo el servidor dice «este origen sí puede leerme». Origen es
+    <strong>esquema + host + puerto</strong>: <code>http://a.com</code> y
+    <code>https://a.com</code> son orígenes distintos, y <code>:3000</code> y <code>:3001</code>
+    también.</p>
+
+  <div class="fseq full" data-fseq>
+    <script type="application/json">{
+      "titulo": "Tres corridas del mismo laboratorio: qué vio la página y qué recibió el servidor",
+      "pasos": [
+        {
+          "lineas": [
+            "<b>EL MONTAJE</b>",
+            "",
+            "  página   http://localhost:54381",
+            "  API      http://localhost:54380      <em>(otro puerto = otro origen)</em>",
+            "",
+            "  La página hace cuatro pedidos:",
+            "    1. GET simple",
+            "    2. GET con header X-Api-Key   <em>(dispara preflight)</em>",
+            "    3. POST /borrar-todo          <em>(tiene efecto en el servidor)</em>",
+            "    4. fetch con mode: 'no-cors'"
+          ],
+          "nota": "El servidor loguea todo lo que le llega. Así se puede comparar lo que la página <b>pudo leer</b> contra lo que el servidor <b>realmente ejecutó</b>, que es la distinción que importa."
+        },
+        {
+          "lineas": [
+            "<b>CORRIDA 1: la API no manda ningún header de CORS</b>",
+            "",
+            "  <em>lo que vio la página:</em>",
+            "    GET simple    <span class=\"no\">TypeError: Failed to fetch</span>",
+            "    GET + header  <span class=\"no\">TypeError: Failed to fetch</span>",
+            "    POST          <span class=\"no\">TypeError: Failed to fetch</span>",
+            "    no-cors       type=<span class=\"mid\">opaque</span> status=<span class=\"mid\">0</span>  body legible=false"
+          ],
+          "nota": "Todo rojo del lado del cliente. La consola de Chrome, textual: <em>«Access to fetch at 'http://localhost:54380/datos' from origin 'http://localhost:54381' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.»</em>"
+        },
+        {
+          "lineas": [
+            "<b>CORRIDA 1: y esto le llegó al servidor</b>",
+            "",
+            "  [API] GET /datos        Origin: http://localhost:54381",
+            "  [API] OPTIONS /datos    ACRM: GET  ACRH: x-api-key",
+            "  [API] POST /borrar-todo Origin: http://localhost:54381",
+            "  [API] <span class=\"no\">!!! EJECUTÉ EL BORRADO. El pedido llegó igual.</span>",
+            "  [API] GET /datos        Origin: (ninguno)"
+          ],
+          "nota": "Acá está todo. El GET simple <b>llegó</b>. El POST <b>llegó y ejecutó el borrado</b>, aunque la página vio un error. Lo único que el browser impidió fue <b>leer la respuesta</b>. El GET con header custom es el único que no llegó: lo frenó el preflight."
+        },
+        {
+          "lineas": [
+            "<b>CORRIDA 2: la API manda Access-Control-Allow-Origin</b>",
+            "",
+            "  <em>lo que vio la página:</em>",
+            "    GET simple    <span class=\"ok\">OK, leí: {\"secreto\":\"saldo: 4200 pesos\"}</span>",
+            "    GET + header  <span class=\"no\">TypeError: Failed to fetch</span>",
+            "    POST          <span class=\"ok\">OK</span>"
+          ],
+          "nota": "El simple ya se lee. El del header custom sigue fallando, y Chrome dice por qué: <em>«Request header field x-api-key is not allowed by Access-Control-Allow-Headers in preflight response.»</em> El preflight necesita su propia respuesta: no alcanza con el origen."
+        },
+        {
+          "lineas": [
+            "<b>CORRIDA 3: la API responde el preflight completo</b>",
+            "",
+            "  Access-Control-Allow-Origin: http://localhost:54381",
+            "  Access-Control-Allow-Headers: X-Api-Key, Content-Type",
+            "  Access-Control-Allow-Methods: GET, POST, PATCH, DELETE",
+            "  Access-Control-Max-Age: 600",
+            "",
+            "  <em>página:</em> los cuatro <span class=\"ok\">OK</span>",
+            "  <em>servidor:</em> OPTIONS /datos → después → GET /datos"
+          ],
+          "nota": "Ahora sí. Fijate en el log: el <code>OPTIONS</code> pasa y <b>recién entonces</b> sale el <code>GET</code> real. Ese es el preflight: una pregunta previa. Y <code>Max-Age</code> es lo que evita pagarlo en cada pedido, porque el browser cachea la respuesta del preflight."
+        },
+        {
+          "lineas": [
+            "<b>QUÉ DISPARA UN PREFLIGHT</b>",
+            "",
+            "  <span class=\"ok\">simple, va directo:</span>",
+            "    GET, HEAD, POST",
+            "    + Content-Type de estos tres:",
+            "        text/plain",
+            "        application/x-www-form-urlencoded",
+            "        multipart/form-data",
+            "    + solo headers de la lista segura",
+            "",
+            "  <span class=\"no\">cualquier otra cosa dispara OPTIONS:</span>",
+            "    PUT, PATCH, DELETE",
+            "    Content-Type: application/json   <em>&lt;- el más común</em>",
+            "    Authorization, X-Lo-Que-Sea"
+          ],
+          "nota": "El que sorprende es <code>application/json</code>: casi toda API moderna dispara preflight en cada pedido, y por eso <code>Access-Control-Max-Age</code> importa para la latencia. Es una <b>ida y vuelta extra</b> antes de cada llamada."
+        }
+      ]
+    }</script>
+  </div>
+
+  <div class="callout trap">
+    <span class="label">La configuración que abre el banco</span>
+    <pre><code><span class="c">// PELIGROSO: refleja cualquier origen y encima con credenciales</span>
+app.use(cors({ origin: true, credentials: true }));</code></pre>
+    <p>Con eso, cualquier página de internet puede hacer pedidos autenticados a tu API en nombre
+      de un usuario logueado <em>y leer la respuesta</em>. La especificación prohíbe el comodín
+      <code>*</code> junto con credenciales, y esta configuración lo evade reflejando el
+      <code>Origin</code> que le llega, que es lo mismo con más pasos.</p>
+    <pre><code><span class="c">// Allowlist explícita, por entorno</span>
+app.use(cors({
+  origin: ['https://app.ejemplo.com', 'https://admin.ejemplo.com'],
+  credentials: true,
+  methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  maxAge: 600,
+}));</code></pre>
+    <p>Y si reflejás el origen, acordate de <code>Vary: Origin</code>, o una caché intermedia va a
+      servirle a un origen la respuesta que se armó para otro.</p>
+  </div>
+
+  <h2 id="csp">CSP: que el código inyectado no corra</h2>
+
+  <p>Un Content Security Policy es una allowlist que el browser hace cumplir: de dónde puede
+    cargar scripts, estilos, imágenes, frames. No impide la inyección: impide que lo inyectado
+    <strong>se ejecute</strong>. Es la segunda línea, y es la mitigación más fuerte que existe
+    contra XSS.</p>
+
+  <p>Corrí la misma página con tres políticas distintas. La página tiene, a propósito: un script
+    con nonce, un <code>eval</code>, un script sin nonce, un script de otro origen, y un XSS
+    inyectado por <code>innerHTML</code>.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr>
+          <th></th>
+          <th>Sin CSP</th>
+          <th>Report-Only</th>
+          <th>Estricta con nonce</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>Script con nonce</td><td>corrió</td><td>corrió</td><td>corrió</td></tr>
+        <tr><td>Script sin nonce</td><td>corrió</td><td>corrió</td><td><strong>bloqueado</strong></td></tr>
+        <tr><td><code>eval()</code></td><td>corrió</td><td>corrió</td><td><strong>bloqueado</strong></td></tr>
+        <tr><td>Script de otro origen</td><td>corrió</td><td>corrió</td><td>corrió (por <code>strict-dynamic</code>)</td></tr>
+        <tr><td><strong>El XSS inyectado</strong></td><td><strong>EJECUTÓ</strong></td><td><strong>EJECUTÓ</strong></td><td><strong>bloqueado</strong></td></tr>
+        <tr><td>Violaciones reportadas</td><td>0</td><td>4</td><td>3</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Tres cosas para leer de esa tabla.</p>
+
+  <p><strong>Report-Only reporta y no bloquea nada.</strong> El XSS ejecutó igual. Es la
+    herramienta correcta para la primera semana, cuando estás juntando violaciones para saber qué
+    vas a romper, y es cero protección. Salir de Report-Only es el trabajo.</p>
+
+  <p><strong>El error de <code>eval</code> es didáctico</strong>, porque te dice la política que lo
+    frenó:</p>
+  <pre><code>EvalError: Evaluating a string as JavaScript violates the following
+Content Security Policy directive because 'unsafe-eval' is not an
+allowed source of script: script-src 'nonce-FI/1qGpvyZ2pYWLicKGtdA==' 'strict-dynamic'</code></pre>
+
+  <p><strong>Y el resultado incómodo:</strong> con la política estricta, el script de
+    <code>localhost:54383</code> igual cargó. No es un bug: es <code>strict-dynamic</code>
+    haciendo su trabajo. Esa directiva dice «lo que cargue un script en el que confío, es de
+    confianza», que es lo que hace que CSP sea usable con bundlers modernos, y que también
+    significa que si te comprometen un script confiable, ese script puede traer lo que quiera.
+    <code>strict-dynamic</code> es un tradeoff de adoptabilidad contra estrictez, y conviene poder
+    decirlo así.</p>
+
+  <pre><code><span class="c">// Una política estricta moderna, por respuesta</span>
+const nonce = crypto.randomBytes(16).toString('base64');
+res.setHeader('Content-Security-Policy', [
+  `script-src 'nonce-${nonce}' 'strict-dynamic'`,
+  "object-src 'none'",        <span class="c">// mata vectores de plugins</span>
+  "base-uri 'none'",          <span class="c">// evita el secuestro con &lt;base&gt;</span>
+  "frame-ancestors 'none'",   <span class="c">// clickjacking</span>
+  "report-uri /csp-report",
+].join('; '));</code></pre>
+
+  <p>El plan de adopción es siempre el mismo: <code>Report-Only</code> primero, juntar violaciones
+    reales una o dos semanas, arreglar lo tuyo, negociar con marketing qué vendors sobreviven, y
+    recién ahí enforcing. Nadie despliega una CSP estricta el primer día sin romper la página.</p>
+
+  <h2 id="ddos">DDoS: no se bloquea, se absorbe</h2>
+
+  <p>Lo que hace difícil un ataque distribuido es la primera D: no hay una IP para bloquear, hay
+    cien mil. Y hay tres familias con tres defensas distintas:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Tipo</th><th>Qué satura</th><th>Quién lo puede parar</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>Volumétrico</strong> (L3/L4)</td>
+          <td>Tu ancho de banda, amplificado por reflexión de DNS o NTP</td>
+          <td>Solo tu proveedor o un servicio de scrubbing. Vos no.</td>
+        </tr>
+        <tr>
+          <td><strong>De protocolo</strong> (SYN flood)</td>
+          <td>La tabla de conexiones del kernel o del balanceador</td>
+          <td>SYN cookies, el balanceador, el proveedor</td>
+        </tr>
+        <tr>
+          <td><strong>De aplicación</strong> (L7)</td>
+          <td>Tu CPU y tu base, con pedidos que parecen legítimos</td>
+          <td>Vos: rate limiting, caché, y tirar carga</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>La defensa se ordena de afuera hacia adentro, y lo más barato primero: CDN o WAF absorbiendo
+    en el borde (con la IP de tu origen <strong>escondida</strong>, si no todo lo demás no sirve),
+    rate limiting en el edge, rate limiting por identidad en la aplicación, caché agresivo para
+    que lo repetido no toque la base, y <strong>tirar carga en vez de encolarla</strong>. Encolar
+    bajo saturación solo hace que todo el mundo espere y después falle: es peor que rechazar
+    rápido.</p>
+
+  <p>Y una decisión de producto que conviene tener pensada: <strong>degradación gradual</strong>.
+    Bajo ataque, ¿qué apagás primero? La búsqueda con facetas, las recomendaciones, el feed
+    personalizado. Lo que se mantiene vivo es el checkout. Esa lista se decide antes, no durante.</p>
+
+  <div class="callout note">
+    <span class="label">El tradeoff que hay que nombrar</span>
+    <p>Todo filtro agresivo bloquea gente real. Detrás de una IP corporativa hay quinientas
+      personas, y un CAPTCHA en el signup cuesta conversión medible. Por eso la respuesta es
+      graduada: límites estrictos en lo caro y abusable (login, búsqueda, exportar), límites
+      generosos en lecturas comunes, y desafíos solo cuando alguna señal de comportamiento los
+      justifique. Un límite único para toda la API es la forma más rápida de bloquear a tus mejores
+      clientes.</p>
+  </div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz
+    data-note="El log del servidor durante ese ataque fue literal: «POST /borrar-todo» seguido de «EJECUTÉ EL BORRADO. El pedido llegó igual.», mientras la página veía «TypeError: Failed to fetch».">
+    <p class="quiz-kicker">Pregunta 1 de 4</p>
+    <p class="q">Un sitio hostil hace un POST a tu API sin headers de CORS y el browser muestra el
+      error. ¿Qué pasó en tu servidor?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El browser bloquea la lectura de la respuesta, no la salida del pedido. El efecto ya ocurrió: eso es lo que tiene que frenar el CSRF, no el CORS.">
+        Se ejecutó, el browser solo tapó la respuesta</button>
+      <button class="opt"
+        data-explain="El browser no puede impedir que el pedido salga: lo único que controla es lo que el script puede leer.">
+        No llegó nunca, el browser lo frenó antes</button>
+      <button class="opt"
+        data-explain="No hubo error del lado del servidor: la respuesta se armó y se envió sin problema.">
+        Llegó pero devolvió un error de permisos igual</button>
+      <button class="opt"
+        data-explain="Un POST simple no dispara preflight, así que no hubo ningún OPTIONS que lo frenara.">
+        Quedó frenado en el preflight con OPTIONS previo</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 2 de 4</p>
+    <p class="q">Escapás el input para HTML y lo ponés en un <code>&lt;a href&gt;</code>. ¿Estás
+      protegido contra XSS?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Medido en Chrome 151: href='javascript:...' ejecutó igual, porque el escapado de HTML no toca el esquema de una URL.">
+        No, un href con javascript ejecuta igual</button>
+      <button class="opt"
+        data-explain="El escapado de HTML sirve para el contexto de HTML, y el href es contexto de URL.">
+        Sí, el escapado de HTML alcanza siempre</button>
+      <button class="opt"
+        data-explain="React escapa el contenido entre llaves, pero el href es uno de sus agujeros conocidos.">
+        Sí, siempre que uses React con llaves</button>
+      <button class="opt"
+        data-explain="El largo del input no cambia nada: lo que decide es el contexto de salida.">
+        No, salvo que el input sea corto</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Medido: con Report-Only, el XSS inyectado por innerHTML ejecutó igual y se reportaron 4 violaciones. Con la política estricta, ese mismo XSS quedó bloqueado.">
+    <p class="quiz-kicker">Pregunta 3 de 4</p>
+    <p class="q">Desplegaste una CSP en modo <code>Report-Only</code> y llegan violaciones al
+      endpoint de reportes. ¿Estás protegido?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Report-Only reporta y no bloquea nada: en la medición, el XSS ejecutó igual. Sirve para saber qué vas a romper antes de enforcing.">
+        No, porque reporta pero no bloquea nada</button>
+      <button class="opt"
+        data-explain="Si estuviera bloqueando, no habría diferencia entre los dos modos y no existiría Report-Only.">
+        Sí, porque bloquea y además lo reporta</button>
+      <button class="opt"
+        data-explain="No hay medias tintas por directiva: Report-Only no aplica ninguna de las suyas.">
+        Sí, para todo menos los scripts inline</button>
+      <button class="opt"
+        data-explain="No depende del navegador: el modo Report-Only está definido así en la especificación.">
+        Depende del navegador que use cada uno</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 4 de 4</p>
+    <p class="q">Con <code>SameSite=Lax</code> por default, ¿por qué sigue haciendo falta un token
+      anti-CSRF?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Lax deja pasar las navegaciones top-level por GET, y no cubre cookies que pusiste en None, browsers viejos ni un subdominio comprometido.">
+        Porque Lax deja pasar las navegaciones top-level</button>
+      <button class="opt"
+        data-explain="Lax sí frena el POST cross-site: lo medí y llegaron cero cookies.">
+        Porque Lax no frena el POST cross-site</button>
+      <button class="opt"
+        data-explain="Los tokens no reemplazan a la cookie de sesión: son un dato adicional por operación.">
+        Porque el token reemplaza a la cookie</button>
+      <button class="opt"
+        data-explain="Lax es el default de Chrome desde hace años, y lo confirmé en la medición.">
+        Porque Lax todavía no es el default</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>XSS y por qué se arregla en la salida</li>
+    <li>CSRF y qué cambió con SameSite</li>
+    <li>CORS, que no es lo que parece</li>
+    <li>CSP como segunda línea</li>
+    <li>DDoS por capas</li>
+    <li>Cómo lo ordeno todo junto</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>XSS y por qué se arregla en la salida.</b> Un XSS es dato del atacante que termina
+      interpretado como script en la sesión de otro usuario, con lo cual corre con los permisos de
+      la víctima. Hay tres tipos según dónde vive el payload: stored, que queda en tu base y se le
+      sirve a todos; reflected, que viene en la URL y lo devolvés en la respuesta; y DOM-based, que
+      nunca toca el servidor porque el sink está en el cliente, el clásico
+      <code>innerHTML</code> con algo de <code>location</code>. La defensa es codificar en la
+      <strong>salida</strong> y <strong>según el contexto</strong>, no filtrar en la entrada,
+      porque en la entrada todavía no sabés dónde va a terminar el dato. Lo probé con el mismo
+      payload en cuatro lugares: con <code>innerHTML</code> crudo ejecutó, con
+      <code>textContent</code> no, con el escapado de HTML tampoco, y en un <code>href</code> con
+      esquema <code>javascript:</code> volvió a ejecutar aunque estuviera escapado para HTML. Ese
+      último es el punto: el contexto de URL necesita su propia validación, y es uno de los tres
+      agujeros que React no te tapa, junto con
+      <code>dangerouslySetInnerHTML</code> y el HTML de terceros.</p>
+
+    <p><b>CSRF y qué cambió con SameSite.</b> El browser adjunta las cookies de tu dominio a
+      cualquier pedido dirigido a tu dominio, incluso a uno originado en otro sitio. El atacante no
+      lee la respuesta y no le hace falta: el cambio de estado ya ocurrió. Lo importante hoy es que
+      <code>SameSite=Lax</code> es el default de Chrome, y eso mata el ataque de manual: monté el
+      formulario oculto, la imagen y el fetch cross-site, y a mi servidor le llegaron los tres con
+      cero cookies. Lo que queda expuesto son las cookies que vos pusiste en
+      <code>None</code> por un flujo cross-site legítimo, las navegaciones top-level por GET, que
+      Lax sí deja pasar, y por eso un GET nunca puede cambiar estado, y los subdominios
+      comprometidos, que son el mismo site. Así que el piso es Lax y arriba va un token anti-CSRF
+      en las operaciones que escriben. Y si tu auth es un bearer token en el header
+      <code>Authorization</code>, esto no te aplica, porque los headers no se adjuntan solos.</p>
+
+    <p><b>CORS, que no es lo que parece.</b> Esta la contesto con lo que medí, porque es la que
+      más se explica mal. La same-origin policy impide que un script lea respuestas de otro
+      origen, y CORS es cómo el servidor da permiso para eso. Levanté una API sin ningún header de
+      CORS y le pegué desde otro puerto: la página vio <code>TypeError: Failed to fetch</code> en
+      todo, y el log del servidor dice que el GET llegó y que el POST llegó
+      <em>y ejecutó el borrado</em>. O sea que el browser bloqueó la lectura de la respuesta, no
+      la salida del pedido. CORS es un control del browser para proteger los datos del usuario, no
+      un control de acceso de tu servidor: autenticación y autorización siguen siendo tu trabajo
+      entero. Después está el preflight: los pedidos simples van directo, y cualquier otra cosa
+      dispara un <code>OPTIONS</code> previo. Simple es GET, HEAD o POST con un
+      <code>Content-Type</code> de tres valores, ninguno de los cuales es
+      <code>application/json</code>, así que en la práctica toda API moderna tiene preflight en
+      cada llamada y por eso importa <code>Access-Control-Max-Age</code>. Y la configuración que
+      nunca hay que hacer es reflejar cualquier origen con credenciales activadas: eso permite que
+      cualquier página lea respuestas autenticadas de tus usuarios.</p>
+
+    <p><b>CSP como segunda línea.</b> Es una allowlist que el browser hace cumplir sobre de dónde
+      puede venir cada recurso. No evita la inyección: evita que lo inyectado se ejecute. El
+      enfoque moderno es por nonce, un valor aleatorio por respuesta que solo llevan tus scripts,
+      más <code>strict-dynamic</code>, que hace que lo que cargue un script confiable también sea
+      confiable, y eso es lo que la vuelve usable con bundlers. Corrí la misma página con tres
+      políticas: sin CSP el XSS inyectado ejecutó, en Report-Only también ejecutó y se reportaron
+      cuatro violaciones, y con la política estricta quedó bloqueado. Report-Only es para la
+      primera semana, para juntar violaciones y saber qué vas a romper, y es cero protección. La
+      parte incómoda que vi: con <code>strict-dynamic</code>, el script de otro origen que cargó
+      mi script confiable pasó igual. Es el tradeoff de la directiva y conviene decirlo.</p>
+
+    <p><b>DDoS por capas.</b> Lo distribuido es lo que lo hace difícil: no hay una IP para
+      bloquear. Los volumétricos saturan ancho de banda y solo los absorbe tu proveedor o un
+      servicio de scrubbing; los de protocolo agotan la tabla de conexiones; los de capa siete
+      parecen tráfico real y son los que te tocan a vos. La defensa va de afuera hacia adentro:
+      CDN o WAF en el borde con la IP del origen escondida, rate limiting en el edge, rate
+      limiting por identidad en la aplicación, caché para que lo repetido no toque la base, y
+      tirar carga en vez de encolarla, porque encolar bajo saturación hace que todos esperen y
+      fallen igual. Y tener decidido de antes qué apagás primero: recomendaciones y búsqueda con
+      facetas se van, el checkout se queda.</p>
+
+    <p><b>Cómo lo ordeno todo junto.</b> Los cinco no son alternativas, son capas que tapan cosas
+      distintas. La cookie va <code>httpOnly</code> para que un XSS no se la lleve,
+      <code>secure</code> y <code>sameSite: 'lax'</code> para el CSRF de base, más token en lo que
+      escribe. La salida se codifica según contexto para evitar el XSS, y la CSP está para cuando
+      eso falle. CORS se configura con allowlist explícita y sin confundirlo con seguridad del
+      servidor. Y el rate limiting está en el borde para lo caro. El tradeoff que nombro siempre es
+      que todo esto tiene fricción real: <code>Strict</code> desloguea al que llega desde un mail,
+      una CSP estricta rompe los scripts de marketing, y un filtro agresivo bloquea a la oficina
+      entera detrás de una IP. Por eso se despliega gradual y con datos.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>«CORS protege mi API»</td>
+          <td>«CORS le impide a otro sitio <em>leer</em> mi respuesta. El pedido llega y ejecuta
+            igual: lo medí»</td>
+        </tr>
+        <tr>
+          <td>«sanitizo la entrada para evitar XSS»</td>
+          <td>«codifico la salida según el contexto: en la entrada todavía no sé dónde va a
+            terminar ese dato»</td>
+        </tr>
+        <tr>
+          <td>«React me protege del XSS»</td>
+          <td>«React escapa lo que va entre llaves. Quedan
+            <code>dangerouslySetInnerHTML</code>, el <code>href</code> con
+            <code>javascript:</code> y el HTML de terceros»</td>
+        </tr>
+        <tr>
+          <td>«con <code>SameSite</code> ya no hay CSRF»</td>
+          <td>«Lax mata el POST cross-site clásico. Quedan las navegaciones GET top-level, las
+            cookies en <code>None</code> y los subdominios»</td>
+        </tr>
+        <tr>
+          <td>«tenemos CSP en Report-Only»</td>
+          <td>«tenemos CSP en Report-Only, o sea que todavía no bloquea nada: estamos juntando
+            violaciones para poder pasar a enforcing»</td>
+        </tr>
+        <tr>
+          <td>«bloqueamos las IPs del ataque»</td>
+          <td>«un ataque distribuido no tiene una IP: se absorbe en el borde y se tira carga en la
+            aplicación»</td>
+        </tr>
+        <tr>
+          <td>«puse <code>origin: true, credentials: true</code> para que ande»</td>
+          <td>«eso deja que cualquier sitio lea respuestas autenticadas: va allowlist explícita por
+            entorno, y <code>Vary: Origin</code>»</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html">OWASP
+      · XSS Prevention Cheat Sheet</a>. La elegí porque está organizada como hay que
+      pensar el problema: <strong>por contexto de salida</strong>, con una regla por contexto
+      (cuerpo HTML, atributo, JavaScript, URL, CSS). Es la que convierte «escapá el input» en algo
+      accionable. Al lado, la
+      <a href="https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html">de
+      CSRF</a>, que tiene el estado actual de qué cubre y qué no cubre <code>SameSite</code>.</p>
+    <p>Para CORS, <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS">MDN ·
+      Cross-Origin Resource Sharing</a>, que trae la lista exacta de qué cuenta como pedido simple.
+      Para CSP, <a href="https://csp.withgoogle.com/docs/strict-csp.html">csp.withgoogle.com ·
+      Strict CSP</a>, que es el plan de adopción con nonce y <code>strict-dynamic</code> escrito
+      por la gente que lo diseñó.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Pedime que te haga de entrevistador hostil.</strong> Esta es la lección donde más
+      rinde, porque las repreguntas son predecibles: «¿y entonces para qué sirve CORS?», «si
+      React escapa, ¿por qué hubo un XSS?», «¿y si el atacante manda el header de origen a mano?».
+      Practicá esas tres conmigo. También te puedo tirar cinco fragmentos de código y me decís cuál
+      tiene el agujero y de qué tipo, que es el ejercicio que más se parece a una entrevista real
+      de seguridad.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0804-que-la-pagina-cargue-rapido.html">&larr; Lección 0804</a>
+    <a class="primary" href="0806-la-infraestructura-entre-el-usuario-y-vos.html">Siguiente: la infraestructura &rarr;</a>
+    <a href="../reference/fundamentals.html">Referencia: Fundamentals</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/fundamentals-lab.js"></script>

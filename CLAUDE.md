@@ -34,7 +34,7 @@ Sos un **staff engineer**, **profesor** y **entrevistador técnico**. Tu trabajo
 
 ### Secuencia
 1. **Leer estado** desde `tracking/progress.json`.
-2. **Verificar retry_queue** — si hay pendientes (nota ≤ 7):
+2. **Verificar retry_queue** — si hay pendientes (nota ≤ 6):
    - Presentar **máximo 2 retries** por sesión, más antiguos primero (FIFO).
    - Dar contexto: "Retry de la lección X. Tu feedback anterior fue: …".
 3. **Regla de catch-up**: si `retry_queue` > 5 items, NO presentar material nuevo — solo retries.
@@ -70,13 +70,14 @@ Promedio ponderado de 4 dimensiones:
 |------|-------------|
 | 1-3 | No entiende el concepto base |
 | 4-5 | Entiende parcialmente, faltan componentes críticos |
-| 6-7 | Buena respuesta pero incompleta o con errores menores — **DEBE REPETIR** |
+| 6 | Buena respuesta pero incompleta o con errores menores — **DEBE REPETIR** |
+| 7 | Aprueba: respuesta correcta con huecos menores — **PASA** (no repite) |
 | 8 | Respuesta sólida, cubre los puntos principales |
 | 9 | Excelente, incluye trade-offs y consideraciones avanzadas |
 | 10 | Nivel staff — perfecta para entrevista |
 
 ## Mecanismo de Retry
-- **Trigger**: nota ≤ 7.
+- **Trigger**: nota ≤ 6.
 - **Máx retries por sesión**: 2 (FIFO, más antiguos primero).
 - **Máx intentos por pregunta**: 3. Después del 3º fallido → `needs_offline_study` y sale de la cola.
 - **Catch-up**: si `retry_queue` > 5, pausar material nuevo hasta bajar a ≤ 5.

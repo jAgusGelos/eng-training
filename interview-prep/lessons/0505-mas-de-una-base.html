@@ -1,0 +1,506 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 55 · Cuando ya no entra en una sola base</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/databases-viz.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 55 · Databases</p>
+    <h1>Cuando ya no entra en una sola base</h1>
+    <p class="standfirst">ACID contra BASE, sagas, colas y event sourcing. Todo este bloque
+      existe por una sola razón: partiste los datos entre servicios y perdiste la transacción.
+      Cada patrón de acá es una forma distinta de pagar esa cuenta.</p>
+    <div class="meta-row">
+      <span>20 minutos</span>
+      <span>Corpus: <code>databases-05</code>, <code>databases-13</code>,
+        <code>databases-14</code>, <code>databases-15</code></span>
+      <span>Log de eventos y dedupe medidos en PostgreSQL 16.13</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">El framing que ordena todo el tema</h2>
+
+  <p>Sagas, event sourcing, colas con at-least-once, CQRS. Se estudian como cuatro patrones
+    sueltos y son consecuencias de la misma decisión: en el momento en que dos datos que cambian
+    juntos viven en bases distintas, perdiste la transacción, y todo lo que sigue es la factura.</p>
+
+  <p>Decir eso primero, antes de nombrar ningún patrón, es lo que cambia la respuesta de "sé los
+    nombres" a "entiendo por qué existen". Y habilita la mejor jugada de la entrevista, que es
+    poder decir cuándo la respuesta correcta es no partirlos.</p>
+
+  <div class="callout key">
+    <span class="label">Con qué salís de esta lección</span>
+    <p>Podés explicar ACID contra BASE sin caer en la falsa dicotomía, sabés por qué 2PC casi no
+      se usa y qué lo reemplaza, y podés decir por qué exactly-once no existe sin sonar a
+      trivia. Y tenés una posición armada sobre cuándo event sourcing vale su costo.</p>
+  </div>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer: tu broker dice que soporta exactly-once. Tu consumidor lee
+      un mensaje y escribe una fila en Postgres. Decí en voz alta qué garantía tenés de verdad.</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>Tenés at-least-once, y por lo tanto tu consumidor tiene que ser idempotente. El
+        exactly-once de Kafka funciona adentro de su propia frontera transaccional, o sea leer
+        de un topic y escribir a un topic. En el momento en que escribís a una base externa o
+        llamás a una API, la garantía no te alcanza.</p>
+      <p>Si contestaste "exactly-once porque lo dice la doc del broker", esa es la respuesta que
+        el entrevistador está esperando para repreguntar.</p>
+    </div>
+  </div>
+
+  <h2 id="acid">ACID contra BASE, sin la falsa dicotomía</h2>
+
+  <p>BASE es <em>basically available, soft state, eventually consistent</em>. El acrónimo se
+    construyó como chiste químico sobre ACID, y eso ya te dice cuánto rigor formal tiene: es una
+    filosofía y un marco de marketing, no un conjunto de garantías. Está bien decirlo así.</p>
+
+  <p>La motivación de fondo no es pereza, es física: ACID entre muchos nodos requiere
+    coordinación, la coordinación requiere round trips, y los round trips acotan tu throughput y
+    te lastiman la disponibilidad bajo partición.</p>
+
+  <p>La crítica honesta es que BASE <strong>no elimina el problema de consistencia, lo
+    reubica</strong>. Tu aplicación pasa a manejar resolución de conflictos, deduplicación,
+    orden y reconciliación. A veces es la decisión correcta, y es un costo que rara vez aparece
+    en el diagrama y siempre aparece en el bug tracker.</p>
+
+  <div class="callout note">
+    <span class="label">Lo que cambió y conviene saber</span>
+    <p>El supuesto viejo de que hay que abandonar ACID para escalar ya no es cierto sin más.
+      Spanner, CockroachDB y YugabyteDB dan transacciones ACID con escalabilidad horizontal,
+      usando relojes sincronizados y protocolos de consenso. Lo pagás en latencia en vez de en
+      corrección, que suele ser el mejor de los dos intercambios.</p>
+  </div>
+
+  <p>Y la parte que de verdad puntúa: <strong>esto no es una elección de sistema, es una
+    elección por tipo de dato</strong>. Adentro del mismo producto, pagos e inventario necesitan
+    ACID mientras que un feed de actividad, un contador de vistas y las recomendaciones viven
+    perfectos siendo eventualmente consistentes. Meter el contador de vistas en una transacción
+    gasta throughput en algo que nadie notaría si estuviera un poco mal. Meter la transferencia
+    de plata en Redis pierde plata. Los dos errores salen de tratar la consistencia como un
+    setting global.</p>
+
+  <div class="dtree full" data-db-tree="db-consistencia"></div>
+
+  <h2 id="sagas">Consistencia entre servicios</h2>
+
+  <p>Cuando cada servicio tiene su base, la respuesta de manual es two-phase commit y casi nunca
+    es la práctica. Un coordinador le pide a todos que preparen y después que confirmen. Si el
+    coordinador muere entre las dos fases, los participantes quedan bloqueados sosteniendo locks
+    sin forma de decidir. Y requiere que cada participante implemente el protocolo, cosa que la
+    mayoría de los servicios HTTP y los brokers de mensajes simplemente no hacen.</p>
+
+  <p>Lo que se usa es una <strong>saga</strong>: la secuencia se parte en transacciones locales,
+    cada una comiteando en su propio servicio, y si un paso posterior falla se corren acciones
+    de compensación en orden inverso.</p>
+
+  <div class="callout key">
+    <span class="label">Compensar no es hacer rollback</span>
+    <p>Y ahí vive todo el trabajo de diseño. No se des-cobra una tarjeta: se emite un reembolso,
+      que el cliente ve en su resumen. No se des-manda un mail: se manda una corrección. Las
+      acciones de compensación tienen que tener sentido de negocio, y definirlas es una
+      conversación de dominio, no una decisión técnica.</p>
+  </div>
+
+  <p>Las sagas vienen en dos estilos y conviene tener una preferencia con argumento.
+    <strong>Coreografía</strong>: cada servicio se suscribe a eventos y reacciona, sin
+    coordinador. Es desacoplado y fácil de arrancar, y el problema es que ningún lugar describe
+    el flujo, así que entenderlo o debuggearlo significa leer cinco servicios e inferir la
+    secuencia. <strong>Orquestación</strong>: un coordinador explícito llama cada paso y maneja
+    las fallas. Hay un solo lugar que describe el proceso, lo cual lo hace visible, testeable y
+    debuggeable, y el costo es un componente que conoce a todos los participantes. Para
+    cualquier cosa de más de tres o cuatro pasos, prefiero orquestación con bastante claridad.</p>
+
+  <pre><code><span class="c">// saga orquestada: pasos explícitos, compensaciones explícitas</span>
+const saga = [
+  {do: () =&gt; payments.charge(orderId, amount),  undo: () =&gt; payments.refund(orderId)},
+  {do: () =&gt; inventory.reserve(orderId, items), undo: () =&gt; inventory.release(orderId)},
+  {do: () =&gt; shipping.schedule(orderId),        undo: () =&gt; shipping.cancel(orderId)},
+];
+
+const done = [];
+try {
+  for (const step of saga) { await step.do(); done.push(step); }
+} catch (err) {
+  for (const step of done.reverse()) {
+    await retryForever(step.undo);   <span class="c">// la compensación DEBE terminar saliendo</span>
+  }
+  throw err;
+}</code></pre>
+
+  <p>El detalle crítico es el <code>retryForever</code> de la compensación. Una compensación que
+    falla deja el sistema genuinamente inconsistente: plata cobrada sin pedido, que es el peor
+    resultado posible de todos los caminos. Así que las compensaciones tienen que ser
+    idempotentes y reintentarse hasta salir, o escalarse a una cola humana. Esa es la parte que
+    las implementaciones ingenuas se saltean y es la que el entrevistador está esperando.</p>
+
+  <p>Lo que perdés respecto de una transacción real es <strong>aislamiento</strong>. Los estados
+    intermedios son visibles: alguien puede observar un pedido a medio completar. Eso se maneja
+    con estados explícitos de "pendiente" en el modelo de dominio, o con semantic locks que
+    reservan el recurso, en vez de fingir que el estado intermedio no existe y sorprenderse
+    cuando alguien lo lee.</p>
+
+  <div class="callout trap">
+    <span class="label">La respuesta que sube el nivel</span>
+    <p>Las sagas son el costo de haber partido los datos. Si dos servicios <strong>siempre</strong>
+      cambian juntos y cada flujo de trabajo cruza los dos, eso es evidencia fuerte de que el
+      límite entre ellos está mal puesto. Un solo servicio con una transacción ACID local es
+      dramáticamente más simple que una saga correcta, y estar dispuesto a decir eso en una
+      entrevista es mejor señal que saberse el patrón.</p>
+  </div>
+
+  <h2 id="colas">Colas: las tres garantías, y la que no existe</h2>
+
+  <p>Una cola te da tres cosas. Desacople, porque el productor no sabe quién consume ni si está
+    vivo. Buffer, porque un pico se absorbe en vez de perderse. Y nivelación de carga, porque un
+    consumidor lento genera backlog en vez de una falla en cascada hacia atrás.</p>
+
+  <p>Las semánticas de entrega son tres: <strong>at-most-once</strong> puede perder mensajes,
+    <strong>at-least-once</strong> puede duplicarlos, y <strong>exactly-once</strong> es lo que
+    todos quieren y no existe como garantía de entrega en un sistema distribuido. Lo que se
+    implementa de verdad es at-least-once más deduplicación, que es otra cosa con el mismo
+    nombre.</p>
+
+  <p>Así que el consumidor tiene que ser idempotente, siempre, y ninguna configuración del
+    broker te saca ese requisito. La forma canónica en Postgres, que probé:</p>
+
+  <pre><code>INSERT INTO processed_events (event_id) VALUES ($1)
+ON CONFLICT DO NOTHING RETURNING event_id;</code></pre>
+
+  <div class="dbvs full">
+    <div class="win">
+      <h4>Primera entrega</h4>
+      <span class="big">INSERT 0 1</span>
+      <p>Devuelve la fila. Como hubo insert, el consumidor hace el trabajo.</p>
+    </div>
+    <div class="lose">
+      <h4>Reentrega del mismo evento</h4>
+      <span class="big">INSERT 0 0</span>
+      <p>No devuelve nada. El consumidor hace ack y sale sin repetir el trabajo.</p>
+    </div>
+  </div>
+
+  <p>Dos condiciones para que eso sirva de algo. La clave de dedupe tiene que venir del
+    <strong>evento de negocio</strong>, no del intento de entrega: si el broker genera un id
+    nuevo en cada reentrega, tu deduplicación no hace nada y no te vas a enterar hasta que estés
+    cobrando dos veces. Y lo ideal es que el insert de dedupe y el trabajo ocurran en la
+    <strong>misma transacción</strong>, para que no puedas marcarlo procesado y crashear antes
+    de hacerlo, que descarta el mensaje en silencio para siempre.</p>
+
+  <p>Distinguir cola de log también se pregunta. RabbitMQ y SQS borran el mensaje cuando se
+    confirma, y son buenos en ruteo por mensaje, reintentos y dead-lettering. Kafka es un log
+    ordenado y retenido: los mensajes quedan durante un período de retención, varios grupos de
+    consumidores leen a su ritmo, y podés reproducir desde cualquier offset.</p>
+
+  <p>El orden solo está garantizado <strong>dentro de una partición</strong>. Si los eventos de
+    un pedido tienen que procesarse en secuencia, todos van a la misma partición, o sea que
+    particionás por la clave de la entidad. El orden global entre particiones no existe, y
+    necesitarlo suele ser señal de que el diseño hay que repensarlo.</p>
+
+  <p>Y siempre una dead letter queue con límite de reintentos. Sin ella, un mensaje que siempre
+    falla, un payload malformado o una referencia a una entidad borrada, o bloquea su partición
+    para siempre o cicla consumiendo recursos. La DLQ convierte eso en una alerta y un registro
+    consultable en vez de una caída silenciosa.</p>
+
+  <h2 id="event-sourcing">Event sourcing y CQRS</h2>
+
+  <p>En event sourcing el estado actual no es la verdad. La verdad es una secuencia inmutable y
+    append-only de eventos, y el estado actual es una proyección que sale de reproducirlos. El
+    log es el sistema de registro y todo lo demás es un cache de él.</p>
+
+  <p>Lo que ganás: un audit trail completo por construcción, y viajes en el tiempo, porque el
+    estado en cualquier momento pasado es una reproducción hasta ese punto. Para finanzas, salud
+    o cualquier cosa con requisitos regulatorios de auditoría, eso es una ventaja arquitectónica
+    real en vez de logging agregado después y esperando que esté completo.</p>
+
+  <p>Y el beneficio que menos se menciona: respuestas retroactivas. Alguien te hace una pregunta
+    que nunca anticipaste y podés construir una proyección nueva y reproducir toda la historia
+    adentro. Con un sistema basado en estado, la información que se sobrescribió no está y la
+    pregunta no tiene respuesta a ningún precio.</p>
+
+  <p>CQRS separa el lado de comandos del de queries. Los comandos validan reglas de negocio y
+    hacen append de eventos. Las queries leen proyecciones desnormalizadas armadas para cada
+    vista, que pueden vivir en storage completamente distinto: Postgres para el log,
+    Elasticsearch o Redis para las proyecciones.</p>
+
+  <h3>Las dos mecánicas que hay que saber</h3>
+
+  <p>La primera es concurrencia optimista, que sale gratis con la primary key compuesta:</p>
+
+  <pre><code>CREATE TABLE events (
+  stream_id   uuid    NOT NULL,
+  version     integer NOT NULL,          <span class="c">-- secuencia por stream</span>
+  type        text    NOT NULL,
+  payload     jsonb   NOT NULL,
+  occurred_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (stream_id, version)       <span class="c">-- concurrencia optimista</span>
+);</code></pre>
+
+  <p>Hacés append con la versión que esperás que sea la siguiente. Si otro proceso llegó primero
+    con esa misma versión, Postgres te frena:</p>
+
+  <pre><code>ERROR:  duplicate key value violates unique constraint "events_pkey"
+DETAIL: Key (stream_id, version)=(00000000-…-0001, 50001) already exists.</code></pre>
+
+  <p>Ahí releés y reintentás. Sin locks, sin coordinación, sin lost update.</p>
+
+  <p>La segunda son los snapshots, que en la práctica no son opcionales. Reproducir todos los
+    eventos en cada lectura se hace lento a medida que el stream crece. Lo medí con un stream de
+    50.001 eventos:</p>
+
+  <div class="dbvs full">
+    <div class="lose">
+      <h4>Replay completo</h4>
+      <span class="big">13,8 ms</span>
+      <p>50.001 eventos, agregados en SQL. Y crece de forma lineal para siempre.</p>
+    </div>
+    <div class="win">
+      <h4>Desde el snapshot</h4>
+      <span class="big">1,4 ms</span>
+      <p>Estado guardado en la versión 49.900, más 101 eventos. Diez veces más rápido y constante.</p>
+    </div>
+  </div>
+
+  <p>Una aclaración honesta sobre ese número: 13,8 ms para 50 mil eventos parece poco, y lo es,
+    porque acá el replay es una suma en SQL. En un sistema de verdad cada evento se
+    deserializa y se aplica en código de aplicación, así que el replay real es órdenes de
+    magnitud más caro. Lo que la medición muestra bien no es el valor absoluto, es la
+    <strong>forma</strong>: uno crece con la cantidad de eventos y el otro no.</p>
+
+  <div class="callout trap">
+    <span class="label">Mi posición, que es discutible</span>
+    <p>Event sourcing es una herramienta puntual, no una arquitectura por defecto. Lo aplicaría a
+      <em>un</em> bounded context donde la auditoría, las consultas temporales o un workflow
+      complejo lo justifiquen de verdad: un libro mayor, un proceso de siniestros, una cadena de
+      aprobaciones. Y CRUD común en todo el resto.</p>
+    <p>Los costos son grandes y se subestiman siempre. Las proyecciones se actualizan
+      asincrónicamente, así que un usuario completa una acción y no la ve reflejada, y la
+      interfaz hay que diseñarla alrededor de eso. Y como los eventos son inmutables y se
+      guardan para siempre, <strong>tenés que versionar su esquema y soportar las versiones
+      viejas indefinidamente</strong>, con upcasting, para que un replay de eventos de hace
+      cinco años siga funcionando. Ese es el costo que más se subestima, porque no aparece el
+      primer año.</p>
+    <p>Para la enorme mayoría de las aplicaciones CRUD, un esquema relacional bien diseñado más
+      una tabla de auditoría da el ochenta por ciento del beneficio por el cinco por ciento de
+      la complejidad. Los equipos que hacen event sourcing de todo el sistema casi siempre se
+      arrepienten, y lo dicen en público.</p>
+  </div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz
+    data-note="El exactly-once de Kafka vive adentro de su frontera transaccional: leer de un topic y escribir a un topic. Cruzar hacia una base externa te devuelve a at-least-once.">
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Tu broker promete exactly-once. Tu consumidor lee un mensaje y escribe una fila
+      en Postgres. ¿Qué garantía tenés realmente?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="En cuanto salís de la frontera del broker, la garantía no te cubre. Por eso el consumidor tiene que deduplicar.">
+        At-least-once, así que el consumidor debe ser idempotente</button>
+      <button class="opt"
+        data-explain="El exactly-once del broker no se extiende a sistemas externos que él no controla.">
+        Exactly-once, porque el broker se encarga de eso</button>
+      <button class="opt"
+        data-explain="At-most-once es lo que obtenés si hacés ack antes de procesar, que es otra configuración.">
+        At-most-once, porque cualquier fallo descarta el mensaje entero</button>
+      <button class="opt"
+        data-explain="El modo de ack cambia entre perder y duplicar, pero nunca te da exactly-once de verdad.">
+        Depende del modo de acknowledgment que hayas configurado</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">En una saga ya se cobró el pago y falla el paso de reservar inventario. ¿Qué
+      hacés con el cobro?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="No se des-cobra una tarjeta: se emite un reembolso, que es una acción de negocio visible para el cliente.">
+        Emito un reembolso, que es compensación semántica</button>
+      <button class="opt"
+        data-explain="No hay transacción abierta que revertir: el cobro ya comiteó en otro servicio.">
+        Hago rollback de la transacción del pago</button>
+      <button class="opt"
+        data-explain="Reintentar el paso que falla es válido un rato, pero no puede ser la única estrategia.">
+        Reintento el inventario hasta que finalmente ande</button>
+      <button class="opt"
+        data-explain="Dejar el pedido fallido con la plata cobrada es el peor resultado posible.">
+        Marco el pedido como fallido y listo</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Los eventos son inmutables y se guardan para siempre, así que un replay de eventos de hace cinco años tiene que seguir funcionando. Eso se resuelve con upcasting.">
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">¿Cuál es el costo permanente de event sourcing que más se subestima?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Cada cambio de forma de un evento obliga a soportar la versión vieja indefinidamente. No aparece el primer año y no se va nunca.">
+        Versionar el esquema de los eventos para siempre</button>
+      <button class="opt"
+        data-explain="El espacio importa, pero es el costo más barato y más fácil de resolver de todos.">
+        El espacio en disco que ocupa el log</button>
+      <button class="opt"
+        data-explain="Un append a una tabla con clave compuesta es de las escrituras más baratas que hay.">
+        La latencia de escritura al append del log</button>
+      <button class="opt"
+        data-explain="Se implementa perfectamente sobre Postgres: una tabla de eventos y otra de snapshots.">
+        Tener que usar una base de datos especializada</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Todo esto sale de haber partido los datos</li>
+    <li>ACID y BASE, y la decisión por tipo de dato</li>
+    <li>Por qué 2PC no se usa, y qué lo reemplaza</li>
+    <li>Compensar no es hacer rollback</li>
+    <li>Colas: la garantía que no existe</li>
+    <li>Event sourcing: cuándo vale y qué cuesta</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Todo esto sale de haber partido los datos.</b> El framing con el que arranco es que
+      sagas, colas, CQRS y event sourcing no son cuatro patrones sueltos: son consecuencias de
+      la misma decisión. En el momento en que dos datos que cambian juntos viven en bases
+      distintas, perdiste la transacción, y todo lo que viene después es la factura de esa
+      decisión. Eso además te habilita la mejor respuesta posible, que es poder decir cuándo lo
+      correcto habría sido no partirlos.</p>
+
+    <p><b>ACID y BASE, y la decisión por tipo de dato.</b> BASE es basically available, soft
+      state, eventually consistent, y el acrónimo se armó como chiste químico sobre ACID, así
+      que es una filosofía más que un conjunto formal de garantías. La motivación real no es
+      pereza sino física: ACID entre muchos nodos requiere coordinación, la coordinación
+      requiere round trips, y eso acota el throughput y lastima la disponibilidad bajo
+      partición. La crítica honesta es que BASE no elimina el problema de consistencia, lo mueve
+      a tu aplicación, que ahora maneja conflictos, duplicados y orden para siempre. Y lo que
+      quiero decir con claridad es que esto no es una elección de sistema sino por tipo de dato:
+      en el mismo producto, pagos e inventario necesitan ACID y un contador de vistas o un feed
+      viven perfectos siendo eventualmente consistentes. Meter el contador en una transacción
+      gasta throughput en algo que nadie notaría; meter la transferencia de plata en Redis
+      pierde plata. Los dos errores son el mismo: tratar la consistencia como un setting global.
+      Y agrego que el supuesto viejo de que hay que abandonar ACID para escalar ya no es cierto
+      sin más, porque Spanner o CockroachDB dan transacciones con escalabilidad horizontal
+      pagando en latencia.</p>
+
+    <p><b>Por qué 2PC no se usa, y qué lo reemplaza.</b> Two-phase commit es la respuesta de
+      manual: un coordinador pide preparar y después confirmar. El problema es que si el
+      coordinador muere entre las dos fases, los participantes quedan bloqueados con locks
+      tomados y sin forma de decidir. Y requiere que cada participante implemente el protocolo,
+      cosa que los servicios HTTP y los brokers de mensajes no hacen. Lo que se usa es una saga:
+      la secuencia se parte en transacciones locales, cada una comiteando en su servicio, y si
+      un paso posterior falla se corren compensaciones en orden inverso.</p>
+
+    <p><b>Compensar no es hacer rollback.</b> Y ahí está todo el trabajo de diseño. No se
+      des-cobra una tarjeta: se emite un reembolso, que el cliente ve en su resumen. No se
+      des-manda un mail: se manda una corrección. Definir esas acciones es una conversación de
+      dominio, no técnica. Dos detalles que hacen la diferencia. Primero, la compensación tiene
+      que ser idempotente y reintentarse hasta que salga, o escalarse a un humano, porque una
+      compensación que falla deja plata cobrada sin pedido, que es el peor resultado de todos.
+      Segundo, lo que perdés respecto de una transacción es el aislamiento: los estados
+      intermedios son visibles, alguien puede ver un pedido a medio completar, y eso se maneja
+      con estados pendientes explícitos en el dominio. Sobre estilos, prefiero orquestación por
+      encima de coreografía para cualquier flujo de más de tres pasos, porque hay un solo lugar
+      que describe el proceso y eso lo hace testeable y debuggeable, mientras que en coreografía
+      tenés que leer cinco servicios para inferir la secuencia.</p>
+
+    <p><b>Colas: la garantía que no existe.</b> Una cola te da desacople, buffer y nivelación de
+      carga. Las semánticas son tres: at-most-once puede perder, at-least-once puede duplicar, y
+      exactly-once no existe como garantía de entrega en un sistema distribuido. Lo que se
+      implementa es at-least-once más deduplicación, que es otra cosa con el mismo nombre. El
+      exactly-once de Kafka funciona adentro de su frontera transaccional, leer de un topic y
+      escribir a un topic, y en cuanto escribís a una base externa la garantía no te cubre. Así
+      que el consumidor es idempotente siempre: en Postgres eso es un insert de la clave del
+      evento con on conflict do nothing y returning, y si no devolvió fila es porque ya se hizo.
+      Dos condiciones para que sirva: la clave de dedupe tiene que venir del evento de negocio y
+      no del intento de entrega, y el insert de dedupe y el trabajo idealmente van en la misma
+      transacción. Y siempre dead letter queue con límite de reintentos, o un mensaje venenoso
+      bloquea la partición para siempre.</p>
+
+    <p><b>Event sourcing: cuándo vale y qué cuesta.</b> El log append-only es la verdad y el
+      estado es una proyección. Lo que ganás es audit trail por construcción, consultas
+      temporales, y poder construir una proyección nueva reproduciendo toda la historia para
+      contestar una pregunta que nunca anticipaste, cosa imposible en un sistema basado en
+      estado. Las dos mecánicas que hay que saber son la concurrencia optimista, que sale gratis
+      con una primary key compuesta de stream y versión porque un append concurrente con la
+      misma versión falla con violación de unique y reintentás, y los snapshots, que no son
+      opcionales: lo medí y reproducir cincuenta mil eventos contra arrancar del snapshot fue
+      diez veces de diferencia, y lo importante es que uno crece con la historia y el otro no.
+      Mi posición es que es una herramienta puntual y no una arquitectura por defecto: la
+      aplicaría a un bounded context con necesidad real de auditoría, un libro mayor o una
+      cadena de aprobaciones, y CRUD común en todo el resto. El costo más subestimado es que los
+      eventos son inmutables y viven para siempre, así que tenés que versionar su esquema y
+      soportar las versiones viejas indefinidamente con upcasting, para que un replay de hace
+      cinco años siga funcionando.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"Usamos exactly-once, así que no duplicamos"</td>
+          <td>"Exactly-once no existe como entrega: el consumidor es idempotente por diseño"</td>
+        </tr>
+        <tr>
+          <td>"La saga hace rollback de los pasos anteriores"</td>
+          <td>"La saga compensa: emite un reembolso, no des-cobra la tarjeta"</td>
+        </tr>
+        <tr>
+          <td>"Elegimos BASE porque necesitamos escalar"</td>
+          <td>"Elegimos por tipo de dato: pagos con ACID, contadores eventualmente consistentes"</td>
+        </tr>
+        <tr>
+          <td>"Uso 2PC entre los dos servicios"</td>
+          <td>"2PC bloquea si muere el coordinador y casi ningún servicio lo implementa"</td>
+        </tr>
+        <tr>
+          <td>"Event sourcing nos da trazabilidad, lo usamos en todo"</td>
+          <td>"Event sourcing en el contexto que lo justifica; en el resto, CRUD con tabla de auditoría"</td>
+        </tr>
+        <tr>
+          <td>"Kafka garantiza el orden de los mensajes"</td>
+          <td>"Kafka garantiza orden dentro de una partición: particionás por la clave de la entidad"</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><strong>DDIA</strong> capítulos 9 (<em>Consistency and Consensus</em>) y 11
+      (<em>Stream Processing</em>), en
+      <code>reader/coding/books/designing-data-intensive-applications-the-big-ideas-behind-r/chapters/</code>.
+      Es la fuente que elegiría por sobre cualquier post sobre microservicios, porque el
+      capítulo 9 deriva por qué 2PC bloquea y de dónde salen las garantías de entrega, en vez de
+      listarlas. Después de leerlo, "exactly-once no existe" deja de ser un eslogan.</p>
+    <p>Complemento útil: <strong>Distributed Systems</strong> (Tanenbaum y van Steen) para el
+      tratamiento formal de commit protocols, en
+      <code>reader/coding/books/distributed-systems-principles-and-paradigms/chapters/</code>.
+      Más árido, y es donde está la prueba de por qué el problema es difícil y no solo molesto.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Traeme un flujo que cruce servicios.</strong> Si en el trabajo hay un proceso que
+      toca dos o tres bases distintas, lo modelamos juntos como saga: escribimos los pasos, las
+      compensaciones de cada uno, y buscamos cuáles no son idempotentes. Ese ejercicio suele
+      revelar dos cosas: que falta una dead letter queue, y que hay un límite entre servicios
+      puesto en el lugar equivocado.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0504-modelar.html">&larr; Lección 54</a>
+    <a class="primary" href="0506-operar.html">Siguiente: operar &rarr;</a>
+    <a href="../reference/databases.html">Referencia: Databases</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/databases-dtree.js"></script>

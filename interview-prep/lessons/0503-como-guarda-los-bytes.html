@@ -1,0 +1,518 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 53 · Cómo la base guarda los bytes</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/databases-viz.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 53 · Databases</p>
+    <h1>Cómo la base guarda los bytes</h1>
+    <p class="standfirst">B-tree contra LSM-tree, particionar por tiempo, y por qué analytics
+      necesita almacenamiento columnar. Es el tema más teórico de los ocho y el que más se nota
+      cuando lo tenés: explica decisiones de código que parecen no tener nada que ver.</p>
+    <div class="meta-row">
+      <span>20 minutos</span>
+      <span>Corpus: <code>databases-07</code>, <code>databases-09</code>,
+        <code>databases-12</code></span>
+      <span>Todo medido en PostgreSQL 16.13</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">La pregunta que parece trivia y no lo es</h2>
+
+  <p>"Comparame B-tree y LSM-tree" suena a pregunta de examen. Pero mirá qué decisiones concretas
+    cuelgan de la respuesta: qué tipo de primary key usás, por qué Cassandra aguanta ingesta que
+    Postgres no, por qué tu tabla de eventos ocupa el triple de lo que esperabas, y por qué el
+    reporte mensual que corriste el martes puso lento todo el sistema durante media hora.</p>
+
+  <p>Todo eso sale de cómo el motor decide escribir en disco. En esta lección medí cinco cosas
+    y dos de ellas me contradijeron a mí, no al revés.</p>
+
+  <div class="callout key">
+    <span class="label">Con qué salís de esta lección</span>
+    <p>Explicás las dos familias de motores por su mecanismo y no por su lista de features,
+      sabés qué carga favorece cada una, y podés defender por qué particionar por tiempo y por
+      qué columnar, con números en vez de adjetivos.</p>
+  </div>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer, contestá dos: ¿por qué un UUID aleatorio como primary key
+      lastima a un B-tree? Y: ¿qué le pasa a tu base cuando corrés un reporte pesado sobre el
+      primario?</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>La primera la vas a poder afinar bastante. La segunda tiene una respuesta que
+        probablemente diste mal, porque es la que repiten todos los blogs y la medición dice
+        otra cosa. Está en la sección de OLTP contra OLAP.</p>
+    </div>
+  </div>
+
+  <h2 id="familias">Las dos familias</h2>
+
+  <dl>
+    <dt><strong>B-tree</strong></dt>
+    <dd>Páginas de tamaño fijo, 8 kB en Postgres, que se actualizan <strong>en el lugar</strong>.
+      Una lectura puntual toca pocas páginas y es predecible. Es lo que usan Postgres, InnoDB de
+      MySQL, y casi todos los motores relacionales.</dd>
+
+    <dt><strong>LSM-tree</strong></dt>
+    <dd>Las escrituras se acumulan en una estructura ordenada en memoria, el memtable, y bajan a
+      disco como archivos ordenados <strong>inmutables</strong>. Una compaction en segundo plano
+      los va mezclando. Toda escritura es secuencial. Es lo que usan Cassandra, RocksDB,
+      LevelDB, ScyllaDB.</dd>
+  </dl>
+
+  <p>La diferencia se paga en momentos distintos:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th></th><th>B-tree</th><th>LSM-tree</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Write amplification</td>
+            <td>Reescribe una página de 8 kB para cambiar una fila, y peor si hay page split</td>
+            <td>Escribe barato una vez, y reescribe lo mismo varias veces al compactar</td></tr>
+        <tr><td>Read amplification</td>
+            <td>Baja y predecible: la clave está en un solo lugar</td>
+            <td>La clave puede estar en varios SSTables, se mitiga con Bloom filters por archivo</td></tr>
+        <tr><td>Espacio en disco</td>
+            <td>Deja páginas parcialmente llenas: fragmentación</td>
+            <td>Archivos ordenados inmutables que comprimen bien, sin fragmentación</td></tr>
+        <tr><td>Carga que le sienta</td>
+            <td>Mixta e impredecible, con lecturas de latencia estable</td>
+            <td>Ingesta pesada con patrones de acceso conocidos</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Los Bloom filters merecen una línea porque se preguntan: son una estructura probabilística
+    por archivo que contesta "seguro que no está acá" con certeza, y "puede que esté" sin
+    certeza. Eso hace que el caso negativo, buscar una clave que no está en ese SSTable, salga
+    sin tocar el archivo.</p>
+
+  <h2 id="uuid">Donde esta teoría toca tu código</h2>
+
+  <p>El ejemplo que conecta esto con el laburo diario es la primary key. Un UUID versión 4 es
+    aleatorio, así que cada insert cae en un punto cualquiera del índice: page splits y pérdida
+    de localidad, con lo cual el working set del índice pasa a ser el índice entero. Un UUID
+    versión 7 empieza con un timestamp en milisegundos, así que crece hacia el borde derecho
+    como una secuencia.</p>
+
+  <p>Eso es la teoría. Lo medí con 1,15 millones de filas en cada tabla, y el resultado me
+    sorprendió.</p>
+
+  <div class="dbbars full">
+    <p class="dbbars-title">tamaño del índice primario, 1,15 M de filas</p>
+    <div class="dbbar good" style="--w:46%"><span class="k">bigserial</span><span class="bar"></span><span class="v">25 MB · densidad 90,1 %</span></div>
+    <div class="dbbar" style="--w:78%"><span class="k">uuid v4</span><span class="bar"></span><span class="v">42 MB · densidad 73,8 %</span></div>
+    <div class="dbbar bad" style="--w:100%"><span class="k">uuid v7</span><span class="bar"></span><span class="v">54 MB · densidad 57,3 %</span></div>
+    <p class="dbbars-note">El v7 dio el índice <strong>más grande y menos denso de los tres</strong>,
+      justo al revés de lo que la teoría promete.</p>
+  </div>
+
+  <div class="callout note">
+    <span class="label">Por qué me dio al revés, y qué enseña</span>
+    <p>El UUIDv7 es monótono a nivel <strong>milisegundo</strong>. Adentro del mismo
+      milisegundo, el resto de los bits es aleatorio. Y mi test insertó 1,15 M de filas en pocos
+      segundos: medí <strong>290,5 filas por milisegundo</strong> en promedio, con picos de 339.</p>
+    <p>O sea que cada milisegundo metía casi trescientas claves aleatorias en la misma zona
+      caliente del índice, provocando splits al medio una y otra vez, que dejan páginas al 50 %.
+      El control con <code>bigserial</code>, que es estrictamente creciente, llegó a 90,1 % de
+      densidad porque Postgres tiene una optimización para splits en el extremo
+      derecho. Y el v4 aterrizó en 73,8 %, que es el valor teórico clásico para inserción
+      aleatoria en un B-tree.</p>
+    <p>La conclusión honesta: <strong>mi test comprimió el tiempo y con eso rompió la premisa
+      del v7</strong>. En un sistema real, con unas pocas filas por milisegundo, el v7 se
+      comporta mucho más cerca del bigserial. Vale la pena saberlo igual, porque significa que
+      el beneficio del v7 depende de tu tasa de inserción, y en una carga de ingesta muy alta se
+      diluye.</p>
+  </div>
+
+  <p>Ahora, lo que sí se sostuvo en tres corridas repetidas, y es la métrica que de verdad
+    importa porque no depende de la cache:</p>
+
+  <div class="dbvs full">
+    <div class="lose">
+      <h4>UUID v4, lote de 50.000</h4>
+      <span class="big">201.572</span>
+      <p>buffers tocados, 220 a 231 ms. Cada insert visita una zona distinta del índice.</p>
+    </div>
+    <div class="win">
+      <h4>UUID v7, lote de 50.000</h4>
+      <span class="big">121.257</span>
+      <p>buffers tocados, 176 a 182 ms. Un 66 % menos de páginas visitadas por el mismo trabajo.</p>
+    </div>
+  </div>
+
+  <p>Y el matiz que hace la respuesta buena: el primer test que hice, insertando el millón de
+    filas de cero, dio 3,83 s para v4 y 4,13 s para v7. El v7 salió <em>más lento</em>. La razón
+    es que con 1 M de filas el índice entero entra en <code>shared_buffers</code>, así que
+    escribir en posiciones aleatorias no cuesta nada: no hay disco de por medio. El costo del
+    v4 aparece cuando el índice deja de entrar en RAM, que es la situación que la teoría
+    describe y que a esa escala no reproduje.</p>
+
+  <div class="callout trap">
+    <span class="label">Cómo contar esto en una entrevista</span>
+    <p>"UUIDv4 como primary key degrada un B-tree porque cada insert cae en una posición
+      aleatoria del índice, y cuando el índice no entra en memoria eso significa un fault de
+      página por insert. UUIDv7 es time-ordered y escribe cerca del borde derecho, así que el
+      working set son unas pocas páginas." Y si querés el punto extra: "en un motor LSM esa
+      distinción casi no importa, porque todas las escrituras son secuenciales igual".</p>
+  </div>
+
+  <h2 id="series">Series de tiempo: la forma de la carga habilita todo</h2>
+
+  <p>Los datos de series de tiempo tienen una carga inusual: casi 100 % inserts, updates
+    prácticamente nunca, y lecturas que son rangos de tiempo con agregación. Esa uniformidad es
+    lo que te deja hacer supuestos que un esquema de propósito general no puede.</p>
+
+  <p>La técnica principal es particionar por tiempo, y el beneficio grande es la retención. Lo
+    medí sobre 10 millones de filas repartidas en cuatro particiones semanales, contra una tabla
+    plana con índice sobre la fecha:</p>
+
+  <div class="dbvs full">
+    <div class="lose">
+      <h4>DELETE de 2.509.543 filas</h4>
+      <span class="big">1157 ms</span>
+      <p>Y la tabla <strong>creció</strong> a 712 MB, con 2,5 M de dead tuples esperando vacuum.
+        El espacio no vuelve.</p>
+    </div>
+    <div class="win">
+      <h4>DROP de la partición</h4>
+      <span class="big">14,3 ms</span>
+      <p>Ochenta y una veces más rápido, y el espacio se devuelve al sistema de archivos en el acto.</p>
+    </div>
+  </div>
+
+  <p>Fijate que no es solo velocidad. El <code>DELETE</code> deja la tabla <em>más grande que
+    antes</em>, porque marca las filas como muertas y el espacio recién se recupera con vacuum,
+    que además compite con tu carga real. El <code>DROP</code> es una operación de catálogo.</p>
+
+  <div class="callout note">
+    <span class="label">La segunda medición que me corrigió</span>
+    <p>Yo esperaba que particionar también acelerara las queries, porque el partition pruning
+      hace que un filtro por fecha toque una sola partición. Y el pruning funciona: verifiqué en
+      el plan que solo tocaba <code>metrics_p4</code>. Pero con ambas tablas indexadas y en
+      caliente, la query de un día dio <strong>20,9 / 24,3 / 24,2 ms en la particionada</strong>
+      y <strong>17,9 / 19,1 / 20,2 ms en la plana</strong>. Buffers casi idénticos: 4186 contra
+      4174.</p>
+    <p>La tabla plana con un índice común ganó, por poco pero de forma consistente, porque
+      planificar sobre particiones cuesta algo. Así que la respuesta correcta es que
+      <strong>particionar no es una optimización de queries</strong>: es una optimización de
+      mantenimiento, de retención y de operaciones de índice. Si alguien propone particionar
+      para acelerar consultas y ya tenés el índice puesto, es probable que no gane nada.</p>
+  </div>
+
+  <p>Lo demás del patrón de series de tiempo, que conviene poder listar:</p>
+
+  <ul class="tight">
+    <li><strong>Rollups continuos</strong>: raw a por minuto, a por hora, a por día. Nadie
+      consulta datos por segundo de hace ocho meses, y todo el mundo consulta totales diarios
+      del último año.</li>
+    <li><strong>Retención por niveles</strong>: raw una semana, minuto un mes, hora un año,
+      día para siempre. El almacenamiento queda plano en vez de crecer sin límite.</li>
+    <li><strong>Escritura por lotes</strong>: un insert por evento no sobrevive volumen real.
+      Buffer y multi-row insert, o un camino tipo <code>COPY</code>. Retrofitear esto duele.</li>
+    <li><strong>Motor específico</strong> si el volumen lo pide: TimescaleDB te da Postgres con
+      particionado automático, continuous aggregates y compresión columnar; ClickHouse es otra
+      categoría para escaneos analíticos.</li>
+  </ul>
+
+  <p>El costo, que hay que nombrar: el downsampling es <strong>irreversible</strong>. Una vez
+    que colapsaste los datos por segundo en promedios horarios, no podés contestar una pregunta
+    que necesite la resolución original, como investigar un pico de latencia de dos segundos del
+    trimestre pasado. Los niveles de retención se deciden con la gente que va a hacer esas
+    preguntas.</p>
+
+  <h2 id="oltp">OLTP contra OLAP, y qué hace realmente el columnar</h2>
+
+  <p>Las dos cargas son casi inversas. OLTP: muchas operaciones chicas que tocan pocas filas,
+    esquema normalizado, latencia en milisegundos de un dígito. OLAP: pocas queries, cada una
+    escanea millones de filas pero lee pocas columnas, y que tarde segundos está bien porque
+    hay una persona mirando un dashboard.</p>
+
+  <p>La razón técnica de por qué necesitan almacenamiento distinto es la orientación. Si tu
+    query lee 3 columnas de 50, un motor columnar lee el 6 % de los datos. Un row store tiene
+    que leer cada fila entera.</p>
+
+  <p>Postgres no es columnar, así que para medir el efecto armé la proyección a mano: la misma
+    tabla de 2 millones de filas, una con 23 columnas y otra con las 4 que la query necesita.</p>
+
+  <div class="dbbars full">
+    <p class="dbbars-title">mismo reporte mensual, mismos 2 M de filas, misma respuesta</p>
+    <div class="dbbar bad" style="--w:100%"><span class="k">23 columnas</span><span class="bar"></span><span class="v">1420 MB · 181.819 bloques · 859 ms</span></div>
+    <div class="dbbar good" style="--w:8%"><span class="k">4 columnas</span><span class="bar"></span><span class="v">115 MB · 14.720 bloques · 608 ms</span></div>
+    <p class="dbbars-note">12,3 veces menos datos tocados. Ese factor es lo que un motor
+      columnar te da sin que tengas que armar la tabla angosta a mano, y encima con compresión
+      por columna arriba.</p>
+  </div>
+
+  <p>Notá que el tiempo bajó bastante menos que los bloques: 859 ms contra 608 ms, apenas 1,4
+    veces, porque acá todo entra en la cache del sistema operativo y la query está limitada por
+    CPU en la agregación. El factor 12,3 en bloques es el que te muerde cuando los datos no
+    entran en memoria, que es el caso de cualquier warehouse real.</p>
+
+  <h3>El experimento que dio vuelta lo que yo creía</h3>
+
+  <p>La afirmación que repite todo el mundo, y que está en el corpus, es que correr analytics en
+    el primario te desaloja el working set del buffer cache y deja todo lento un rato. Quise
+    medirlo.</p>
+
+  <p>Con <code>shared_buffers</code> en 128 MB, calenté la cache con la tabla angosta de 115 MB
+    (14.720 bloques, o sea casi toda la cache). Después corrí el reporte pesado sobre la tabla
+    de 1420 MB y volví a mirar.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Momento</th><th>Bloques de la tabla OLTP en cache</th><th>Bloques del reporte</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Después del prewarm</td><td>14.720</td><td>0</td></tr>
+        <tr><td>Después del <strong>Seq Scan</strong> de 1420 MB</td><td><strong>14.720</strong></td><td>32 (256 kB)</td></tr>
+        <tr><td>Después de un <strong>Index Scan</strong> del mismo dato</td><td><strong>0</strong></td><td>15.791 (123 MB)</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout key">
+    <span class="label">Qué está pasando acá</span>
+    <p>Postgres tiene una defensa específica contra este problema. Cuando hace un
+      <strong>sequential scan</strong> de una tabla más grande que un cuarto de
+      <code>shared_buffers</code>, usa un <em>ring buffer</em> de 256 kB: recicla ese anillo
+      chiquito en vez de ir llenando la cache. Por eso el reporte de 1420 MB terminó ocupando 32
+      bloques y no desalojó ni un bloque de la tabla OLTP.</p>
+    <p>Pero el ring buffer aplica al seq scan. Forcé el <strong>mismo</strong> reporte por índice
+      con <code>SET enable_seqscan = off</code> y ahí sí: la tabla OLTP desapareció por completo
+      del cache y el reporte se quedó con 123 MB de los 128 disponibles.</p>
+    <p>Así que la afirmación del corpus está mal en el caso común y bien en el caso que no
+      menciona. La versión precisa: <strong>un scan secuencial grande no te tira la cache abajo,
+      un acceso por índice sobre muchas filas sí</strong>. Poder decir eso, con el nombre del
+      mecanismo, es la diferencia entre repetir un blog y haber mirado.</p>
+  </div>
+
+  <p>Lo cual no significa que corras reportes en el primario. El segundo daño que menciona el
+    corpus sí se sostiene: una transacción analítica larga retiene el horizonte de vacuum, y eso
+    genera bloat que persiste después de que la query terminó. Ese motivo alcanza solo.</p>
+
+  <h3>La escalera pragmática</h3>
+
+  <p>Antes de comprar un warehouse: una réplica dedicada a analytics, sin tráfico de app y con
+    un <code>statement_timeout</code> más generoso. Después, export nocturno a un motor
+    columnar. Y recién ahí un warehouse con change data capture. Una réplica dedicada más unas
+    vistas materializadas cubren una cantidad sorprendente de reporting real.</p>
+
+  <p>Sobre pipelines, la distinción que se pregunta: ETL transforma antes de cargar, que era
+    necesario cuando el almacenamiento y el cómputo del warehouse eran caros. ELT carga crudo y
+    transforma adentro, que es lo dominante hoy porque el storage es barato y el cómputo
+    elástico, y sobre todo porque guardar el dato crudo te deja arreglar un bug de
+    transformación de forma retroactiva.</p>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz
+    data-note="Medido: el lote de inserts con v4 tocó 201.572 buffers y el de v7, 121.257. Un 66 % más de páginas visitadas por el mismo trabajo.">
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">¿Por qué una primary key <code>uuid v4</code> castiga a un B-tree y una
+      <code>v7</code> no tanto?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El v4 es aleatorio: cada insert cae en una posición cualquiera del índice, con page splits y pérdida de localidad.">
+        El v4 escribe en puntos aleatorios del índice</button>
+      <button class="opt"
+        data-explain="Los dos ocupan 16 bytes. La diferencia está en dónde caen, no en cuánto pesan.">
+        El v4 ocupa más bytes que el v7</button>
+      <button class="opt"
+        data-explain="Los dos se indexan con btree sin problema. El tema es el patrón de escritura.">
+        El v4 no se puede indexar con btree</button>
+      <button class="opt"
+        data-explain="Postgres no comprime páginas de índice. Lo que cambia es la localidad de escritura.">
+        El v7 se comprime mejor en las páginas</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Tenés que borrar la semana más vieja de una tabla de métricas de 10 M de filas,
+      todos los lunes. ¿Qué preferís?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Medido: DROP de la partición 14,3 ms contra DELETE 1157 ms, y el DROP devuelve el espacio al toque.">
+        Dropear la partición, que además devuelve espacio</button>
+      <button class="opt"
+        data-explain="El índice ayuda a encontrar las filas, pero igual hay que marcarlas muertas y esperar al vacuum.">
+        Un DELETE con índice sobre la fecha</button>
+      <button class="opt"
+        data-explain="Repartís el mismo trabajo en el tiempo, pero seguís generando dead tuples y bloat.">
+        Un DELETE por lotes durante la noche</button>
+      <button class="opt"
+        data-explain="Reinsertar millones de filas cuesta muchísimo más que borrar las viejas.">
+        Un TRUNCATE seguido de reinsertar lo vigente</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Medido: después del Seq Scan de 1420 MB, la tabla caliente conservó sus 14.720 bloques y el reporte ocupó 32. Con Index Scan, la tabla caliente quedó en 0.">
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Corrés un reporte que hace <code>Seq Scan</code> de una tabla de 1,4 GB en tu
+      primario, con <code>shared_buffers</code> en 128 MB. ¿Qué le pasa al buffer cache?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Para scans secuenciales grandes Postgres usa un ring buffer de 256 kB y recicla ese anillo, así que no desaloja el resto.">
+        Casi nada, porque Postgres usa un ring buffer</button>
+      <button class="opt"
+        data-explain="Es lo que dicen casi todos los blogs y no pasó: la tabla caliente conservó todos sus bloques.">
+        Se llena entero y desaloja el working set</button>
+      <button class="opt"
+        data-explain="El shared_buffers es fijo y compartido: un scan no hace crecer la memoria del proceso.">
+        Se duplica el uso de memoria del proceso</button>
+      <button class="opt"
+        data-explain="El shared_buffers es un parámetro estático que solo cambia reiniciando el servidor.">
+        Postgres reduce el shared_buffers para hacerle lugar todo</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Las dos familias, por mecanismo</li>
+    <li>Dónde paga cada una</li>
+    <li>Lo que eso cambia en tu código</li>
+    <li>Series de tiempo: por qué particionar</li>
+    <li>OLTP contra OLAP, y el porqué del columnar</li>
+    <li>Qué hago antes de comprar un warehouse</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Las dos familias, por mecanismo.</b> Un B-tree guarda páginas de tamaño fijo, ocho
+      kilobytes en Postgres, y las actualiza en el lugar. Las lecturas son logarítmicas y
+      predecibles: un lookup toca pocas páginas y podés razonar sobre eso. Un LSM-tree hace lo
+      contrario: acumula las escrituras en una estructura ordenada en memoria y las baja a disco
+      como archivos ordenados inmutables, que un proceso de compaction va mezclando en segundo
+      plano. Toda escritura es secuencial, y secuencial en cualquier medio de almacenamiento es
+      dramáticamente más rápido que actualizaciones dispersas.</p>
+
+    <p><b>Dónde paga cada una.</b> Los dos tienen write amplification, pero en momentos
+      distintos: el B-tree puede reescribir una página entera de ocho kilobytes para cambiar una
+      fila, y peor si hay page split; el LSM escribe barato una vez y después reescribe el mismo
+      dato varias veces mientras baja de nivel en la compaction. En lectura el LSM paga: la
+      clave puede estar en varios SSTables, y por eso cada archivo tiene un Bloom filter, que
+      resuelve el caso negativo sin abrir el archivo. Y el LSM suele ganar bastante en espacio,
+      porque los archivos ordenados inmutables comprimen bien y no dejan páginas a medio llenar
+      como el B-tree.</p>
+
+    <p><b>Lo que eso cambia en tu código.</b> El ejemplo que me gusta dar es la primary key. Un
+      UUID versión cuatro es aleatorio, así que cada insert cae en un punto cualquiera del
+      índice: page splits, pérdida de localidad, y el working set del índice pasa a ser el
+      índice entero. Un UUID versión siete arranca con un timestamp, así que escribe cerca del
+      borde derecho como una secuencia. Lo medí: el mismo lote de cincuenta mil inserts tocó
+      doscientos mil buffers con versión cuatro y ciento veinte mil con versión siete, un
+      sesenta y seis por ciento menos de páginas visitadas. Con la aclaración honesta de que el
+      beneficio depende de tu tasa de inserción, porque el versión siete solo está ordenado a
+      nivel milisegundo y adentro de ese milisegundo vuelve a ser aleatorio. Y en un motor LSM
+      toda esta distinción casi no importa, porque las escrituras son secuenciales igual.</p>
+
+    <p><b>Series de tiempo: por qué particionar.</b> Los datos de eventos tienen una carga
+      uniforme: casi todo inserts, updates prácticamente nunca, y lecturas que son rangos de
+      tiempo con agregación. Eso habilita particionar por tiempo, y el beneficio principal es la
+      retención: borrar la semana más vieja pasa de ser un delete a ser un drop de partición. Lo
+      medí sobre diez millones de filas: el delete de dos millones y medio de filas tardó un
+      segundo y medio y dejó la tabla más grande que antes, con dos millones y medio de dead
+      tuples esperando vacuum; el drop de la partición equivalente tardó catorce milisegundos y
+      devolvió el espacio al instante. Lo que sí quiero aclarar es que particionar no es una
+      optimización de queries: probé la misma consulta contra la tabla particionada y contra una
+      plana con índice, las dos en caliente, y la plana ganó por poco. El pruning funciona, pero
+      si ya tenés el índice, particionar no acelera nada. Ganás en mantenimiento.</p>
+
+    <p><b>OLTP contra OLAP, y el porqué del columnar.</b> Son cargas casi inversas: OLTP son
+      muchas operaciones chicas sobre pocas filas con latencia de milisegundos, OLAP son pocas
+      queries que escanean millones de filas leyendo pocas columnas y donde tardar segundos está
+      bien. La razón técnica de por qué necesitan storage distinto es la orientación: si leés
+      tres columnas de cincuenta, un motor columnar lee el seis por ciento de los datos, y
+      encima comprime mucho mejor porque una columna tiene valores del mismo tipo y muchas veces
+      repetidos. Lo medí armando la proyección a mano: el mismo reporte sobre una tabla de
+      veintitrés columnas tocó ciento ochenta mil bloques y sobre una de cuatro columnas tocó
+      catorce mil, doce veces menos, para la misma respuesta exacta.</p>
+
+    <p><b>Qué hago antes de comprar un warehouse.</b> La escalera pragmática es una réplica
+      dedicada a analytics sin tráfico de app, después un export nocturno a un motor columnar, y
+      recién ahí un warehouse con change data capture. Pocos necesitan Snowflake el día uno. Y
+      acá hay algo que verifiqué y que va contra lo que se repite: probé si un reporte pesado en
+      el primario te tira abajo el buffer cache y no pasó, porque Postgres usa un ring buffer de
+      doscientos cincuenta y seis kilobytes para scans secuenciales grandes, así que el reporte
+      no desalojó ni un bloque de la tabla caliente. Pero cuando forcé el mismo reporte por
+      índice, sí desalojó todo. Así que el argumento correcto para no correr analytics en
+      producción no es tanto el cache: es que una transacción analítica larga retiene el
+      horizonte de vacuum y genera bloat que queda después de que la query terminó.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"LSM es más rápido que B-tree"</td>
+          <td>"LSM hace toda escritura secuencial y paga en lectura; B-tree da latencia de lectura predecible"</td>
+        </tr>
+        <tr>
+          <td>"Uso UUID porque es más seguro que un autoincrement"</td>
+          <td>"Si uso UUID, va versión 7 por localidad de índice; el v4 dispersa cada insert"</td>
+        </tr>
+        <tr>
+          <td>"Particiono para que las queries vayan más rápido"</td>
+          <td>"Particiono para que la retención sea un drop y el mantenimiento sea manejable"</td>
+        </tr>
+        <tr>
+          <td>"El reporte me tira abajo el cache de la base"</td>
+          <td>"Un seq scan grande usa ring buffer; el problema real es que retiene el horizonte de vacuum"</td>
+        </tr>
+        <tr>
+          <td>"Columnar es más rápido porque está optimizado"</td>
+          <td>"Columnar lee solo las columnas que pedís: medido, 12 veces menos bloques para la misma respuesta"</td>
+        </tr>
+        <tr>
+          <td>"Guardamos todo en raw por las dudas"</td>
+          <td>"Retención por niveles, sabiendo que el downsampling es irreversible"</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><strong>DDIA</strong> capítulo 3, <em>Storage and Retrieval</em>, en
+      <code>reader/coding/books/designing-data-intensive-applications-the-big-ideas-behind-r/chapters/</code>.
+      Es la mejor explicación escrita de B-tree contra LSM que existe, y la elegí sobre la doc
+      oficial de cualquier motor porque construye las dos estructuras desde cero, empezando por
+      un log de append y agregando lo que le falta. Después de leerlo no necesitás memorizar la
+      comparación: la derivás.</p>
+    <p>Para el lado columnar, el mismo capítulo tiene la sección de <em>Column-Oriented
+      Storage</em>. Y para verificar lo del ring buffer,
+      <a href="https://www.postgresql.org/docs/16/runtime-config-resource.html">PostgreSQL ·
+      Resource Consumption</a> más el comentario de <code>src/backend/storage/buffer/freelist.c</code>
+      en el fuente, que es donde está el tamaño real del anillo.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Pedime el ejercicio del índice.</strong> Si querés ver el efecto del UUID con tus
+      propios ojos, armamos juntos el test con una tabla lo bastante grande como para que el
+      índice no entre en <code>shared_buffers</code>, que es donde la teoría se cumple de
+      verdad. También podemos mirar tu tabla más grande del trabajo y calcular cuánto ocuparía
+      con la mitad de las columnas, para dimensionar el argumento columnar con datos tuyos.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0502-que-no-se-caiga.html">&larr; Lección 52</a>
+    <a class="primary" href="0504-modelar.html">Siguiente: modelar &rarr;</a>
+    <a href="../reference/databases.html">Referencia: Databases</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>

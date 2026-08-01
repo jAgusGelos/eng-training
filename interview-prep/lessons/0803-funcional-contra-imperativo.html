@@ -1,0 +1,487 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0803 · Funcional contra imperativo</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/fundamentals-lab.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0803 · Fundamentals</p>
+    <h1>Funcional contra imperativo</h1>
+    <p class="standfirst">Pureza, inmutabilidad y composición, con el precio puesto. Cuánto cuesta
+      de verdad encadenar tres métodos de array, cuál es el único anti-patrón que rompe la
+      complejidad, y dónde conviene poner el límite entre los dos estilos.</p>
+    <div class="meta-row">
+      <span>16 minutos</span>
+      <span>Corpus: <code>fundamentals-06</code>, <code>fundamentals-07</code></span>
+      <span>Medido en Node v25.1.0</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">Por qué esta lección existe</h2>
+
+  <p>Esta pregunta la hacen para ver si sos dogmático. Si contestás «lo funcional es mejor porque
+    es más declarativo», el entrevistador ya sabe que nunca perfilaste nada. Si contestás «lo
+    imperativo es más rápido», tampoco, porque no siempre lo es y porque la velocidad casi nunca
+    es lo que decide.</p>
+
+  <p>La respuesta que buscan tiene dos partes: entender qué te compra cada estilo, y saber poner
+    el límite entre los dos con un criterio que puedas defender. Lo segundo es lo escaso.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer. Tenés un millón de objetos y necesitás los primeros diez que
+      cumplen una condición. Lo escribís
+      <code>items.filter(f).map(g).slice(0, 10)</code>. ¿Cuánto más lento es eso que un
+      <code>for</code> con <code>break</code>? Tirá un número en voz alta.</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>Medido: el <code>for</code> con <code>break</code> tarda <strong>0,356
+        microsegundos</strong>. La cadena de métodos tarda <strong>17.471 microsegundos</strong>.
+        Son <strong>49.000 veces</strong>.</p>
+      <p>El número es tan grande porque no se están comparando dos formas de hacer lo mismo. El
+        <code>for</code> mira 28 elementos y se va. La cadena mira el millón entero, tres veces, y
+        construye dos arrays intermedios para tirarlos. La diferencia no es de estilo: es que uno
+        de los dos <strong>puede cortar</strong>.</p>
+    </div>
+  </div>
+
+  <h2 id="funcional">Qué es programar funcional, sin la mística</h2>
+
+  <p>La unidad es la <strong>función pura</strong>: mismas entradas, mismas salidas, sin efectos
+    de lado. Podés entenderla entera leyéndola, sin saber nada del resto del programa. De ahí
+    salen las otras propiedades:</p>
+
+  <dl>
+    <dt><strong>Transparencia referencial</strong></dt>
+    <dd>Podés reemplazar una llamada por su resultado sin cambiar el comportamiento. Eso es lo que
+      la hace testeable sin mocks, cacheable sin miedo, y paralelizable.</dd>
+
+    <dt><strong>Inmutabilidad</strong></dt>
+    <dd>No mutás: transformás y devolvés algo nuevo. Nadie te corrompe un dato que compartís,
+      porque nadie lo puede tocar.</dd>
+
+    <dt><strong>Funciones de primera clase</strong></dt>
+    <dd>Las pasás, las devolvés, las componés. Es lo que hace que
+      <code>filter</code>, <code>map</code> y <code>reduce</code> existan.</dd>
+
+    <dt><strong>Declarativo sobre imperativo</strong></dt>
+    <dd>Decís <em>qué</em> querés y no los pasos para conseguirlo. Se lee mejor y esconde el
+      cómo, que a veces es lo que necesitás controlar.</dd>
+  </dl>
+
+  <p>El valor real no es filosófico: es que una función pura <strong>se entiende localmente</strong>.
+    Cuando un bug aparece en un sistema con mucho estado compartido, el costo no está en
+    arreglarlo, está en encontrar quién tocó qué. Eso es lo que la pureza te ahorra.</p>
+
+  <h2 id="precio">El precio, medido</h2>
+
+  <div class="flab full" data-flab>
+    <script type="application/json">{
+      "titulo": "Un millón de objetos, tres escenarios",
+      "sub": "Node v25.1.0, mejor de cinco corridas. La memoria se midió con --expose-gc y process.memoryUsage().heapUsed antes y después.",
+      "unidad": "ms",
+      "nota": "Fijate que las tres vistas cuentan historias distintas. Con early exit la diferencia es de cinco órdenes de magnitud; sin early exit es de <b>5,6 veces</b>, que en la mayoría de los casos no cambia nada. El costo constante y real es la <b>memoria</b>: cada método de la cadena materializa un array entero.",
+      "vistas": [
+        {
+          "nombre": "con early exit",
+          "grupos": [{
+            "label": "los primeros 10 que cumplen, sobre 1.000.000",
+            "barras": [
+              { "n": "filter().map().slice(0,10)", "v": 17.471, "tono": "slow", "texto": "17,471" },
+              { "n": "for con break", "v": 0.000356, "tono": "fast", "texto": "0,000356" }
+            ]
+          }]
+        },
+        {
+          "nombre": "sin early exit",
+          "grupos": [{
+            "label": "sumar el total de TODOS los que cumplen",
+            "barras": [
+              { "n": "filter().map().reduce()", "v": 17.03, "tono": "slow" },
+              { "n": "un solo for", "v": 3.02, "tono": "fast" }
+            ]
+          }]
+        },
+        {
+          "nombre": "memoria",
+          "unidad": "MB",
+          "grupos": [{
+            "label": "heap asignado durante la operación",
+            "barras": [
+              { "n": "filter().map().reduce()", "v": 10.85, "tono": "slow" },
+              { "n": "un solo for", "v": 0.03, "tono": "fast" }
+            ]
+          }]
+        }
+      ]
+    }</script>
+  </div>
+
+  <p>Sacá la conclusión honesta: <strong>5,6 veces</strong> sobre un millón de elementos son 14
+    milisegundos. Si eso corre una vez por request en un endpoint que ya tarda 200 ms, no es tu
+    problema. Si corre adentro de un loop de render a 60 fps, sí lo es. La cadena de métodos no es
+    cara: es cara <em>en el lugar equivocado</em>.</p>
+
+  <h2 id="antipatron">El anti-patrón que sí rompe todo</h2>
+
+  <p>Hay una forma de escribir código funcional que no es «un poco más lento»: es
+    <strong>una complejidad distinta</strong>. Copiar el acumulador adentro de un
+    <code>reduce</code>.</p>
+
+  <pre><code><span class="c">// O(n²): copia el acumulador entero en cada vuelta</span>
+const out = xs.reduce((acc, x) =&gt; [...acc, x * 2], []);
+
+<span class="c">// O(n)</span>
+const out = xs.map(x =&gt; x * 2);</code></pre>
+
+  <div class="flab full" data-flab>
+    <script type="application/json">{
+      "titulo": "reduce con spread contra un map normal",
+      "sub": "El mismo resultado en las dos versiones. Node v25.1.0.",
+      "unidad": "ms",
+      "nota": "Mirá cómo crece la brecha: duplicás n de 10.000 a 20.000 y el tiempo se multiplica por diez. Eso no es una constante fea, es <code>O(n²)</code>. MDN documenta este caso y cita un ejemplo real: TanStack Table se volvió <b>mil veces más rápida cambiando una línea</b> de esta misma forma.",
+      "vistas": [{
+        "grupos": [
+          { "label": "n = 1.000", "barras": [
+            { "n": "reduce con spread", "v": 0.83, "tono": "slow" },
+            { "n": "for con push", "v": 0.03, "tono": "fast" }] },
+          { "label": "n = 5.000", "barras": [
+            { "n": "reduce con spread", "v": 23.42, "tono": "slow" },
+            { "n": "for con push", "v": 0.06, "tono": "fast" }] },
+          { "label": "n = 10.000", "barras": [
+            { "n": "reduce con spread", "v": 108.81, "tono": "slow" },
+            { "n": "for con push", "v": 0.1, "tono": "fast" }] },
+          { "label": "n = 20.000  (4.070 veces)", "barras": [
+            { "n": "reduce con spread", "v": 1096.8, "tono": "slow" },
+            { "n": "for con push", "v": 0.27, "tono": "fast" }] }
+        ]
+      }]
+    }</script>
+  </div>
+
+  <div class="callout key">
+    <span class="label">La distinción que hay que tener clara</span>
+    <p>Encadenar <code>filter().map()</code> te cuesta un factor constante y algo de memoria.
+      Copiar el acumulador adentro de un <code>reduce</code> te cambia la
+      <strong>complejidad</strong>. Lo primero es una decisión de estilo. Lo segundo es un bug de
+      performance que espera a que crezcan tus datos.</p>
+    <p>Y hay un caso legítimo que se parece: el acumulador de un <code>reduce</code> es
+      <strong>local</strong>, nadie más lo ve, así que mutarlo con <code>push</code> es
+      perfectamente seguro. La regla de no mutar aplica a lo que compartís, no a un acumulador que
+      nace y muere adentro de la función.</p>
+  </div>
+
+  <h3>Lo mismo con objetos</h3>
+
+  <pre><code><span class="c">// 200.000 updates sobre un objeto de 50 campos</span>
+o = { ...base, campo0: i };   <span class="c">// 14,01 ms</span>
+o.campo0 = i;                 <span class="c">//  0,09 ms   (163 veces)</span></code></pre>
+
+  <p>Ese factor 163 es el que pagás por la inmutabilidad en un update simple. Es mucho en
+    proporción y muy poco en absoluto: catorce milisegundos para doscientos mil updates. Otra vez,
+    lo que importa es dónde está el código, no el ratio.</p>
+
+  <h2 id="aliasing">Lo que la inmutabilidad te compra de verdad</h2>
+
+  <p>Lo que te compra es que este bug deje de existir:</p>
+
+  <pre><code>const original = { tags: ['a', 'b'] };
+const copia = { ...original };   <span class="c">// "una copia"</span>
+copia.tags.push('c');
+
+original.tags   <span class="c">// ['a', 'b', 'c']   <- tocaste el original</span></code></pre>
+
+  <p>El spread copia <strong>un nivel</strong>. El array de adentro es la misma referencia en los
+    dos objetos. Eso es <em>aliasing</em>: dos nombres para el mismo dato, y ninguno de los dos
+    sabe del otro. Es la familia de bugs que aparece a las tres semanas, en un módulo que no
+    tocaste, y que tarda un día en encontrarse.</p>
+
+  <pre><code>const copiaDeVerdad = structuredClone(original);
+copiaDeVerdad.tags.push('d');
+original.tags   <span class="c">// ['a', 'b', 'c']   <- intacto</span></code></pre>
+
+  <aside class="side"><code>structuredClone</code> es nativo desde Node 17 y está en todos los
+    browsers actuales. Clona profundo de verdad, incluidas referencias circulares, <code>Map</code>,
+    <code>Set</code> y <code>Date</code>. Lo que <strong>no</strong> clona son funciones, y tira
+    <code>DataCloneError</code> si le pasás una. Reemplaza al viejo
+    <code>JSON.parse(JSON.stringify(x))</code>, que además te destroza las fechas.</aside>
+
+  <h2 id="imperativo">Lo que solo hace lo imperativo</h2>
+
+  <ul>
+    <li><strong>Cortar antes.</strong> <code>break</code> y <code>return</code> paran en el
+      momento. Ninguna cadena de métodos de array lo puede expresar: <code>slice(0, 10)</code>
+      ya procesó todo. Ese es el 49.000 del recall.</li>
+    <li><strong>No asignar.</strong> Una pasada, un buffer, cero arrays intermedios.</li>
+    <li><strong>Algoritmos que son estado.</strong> Un sort in-place, un recorrido con conjunto de
+      visitados, una tabla de programación dinámica. Escribirlos «puros» es pelearse con el
+      problema.</li>
+    <li><strong>Debuggear.</strong> Un <code>for</code> con variables locales se recorre con el
+      debugger paso a paso. Una cadena de cinco métodos te obliga a partirla para ver el medio.</li>
+  </ul>
+
+  <div class="callout note">
+    <span class="label">Mi posición, que es discutible</span>
+    <p>Yo no elijo entre los dos estilos: elijo <strong>dónde vive la mutación</strong>. La regla
+      que uso es que la mutación puede ser local y no puede ser compartida. Un acumulador adentro
+      de una función, un array que estoy construyendo y todavía no devolví, un contador de un
+      bucle: mutalos tranquilo, nadie más los puede observar. El argumento que recibí, un objeto
+      del store, algo que ya devolviste: no se toca.</p>
+    <p>La consecuencia incómoda de esa regla es que <strong>no me sirve el linter</strong>. Una
+      regla que prohíbe toda mutación va a marcar el noventa por ciento de casos seguros, y la
+      gente la va a desactivar. La distinción entre local y compartido no es sintáctica, así que
+      esto se sostiene con revisión de código y no con herramientas. Hay equipos que prefieren la
+      regla dura del linter y aceptan el ruido, y el argumento es razonable: una regla mecánica
+      que se cumple le gana a un criterio bueno que nadie aplica.</p>
+  </div>
+
+  <h2 id="arbol">Pure core, imperative shell</h2>
+
+  <p>La forma en que esto se resuelve en un sistema real: el núcleo de decisiones es puro (recibe
+    datos, devuelve datos, no toca nada), y los efectos (base, red, disco, log) viven en el borde,
+    en una capa fina que llama al núcleo.</p>
+
+  <pre><code><span class="c">// núcleo puro: se testea sin mocks, sin base, sin red</span>
+function calcularPrecio(pedido, reglas) { … }   <span class="c">// dato -&gt; dato</span>
+
+<span class="c">// borde imperativo: los efectos, y nada de lógica</span>
+async function procesarPedido(id) {
+  const pedido = await db.pedidos.find(id);       <span class="c">// efecto</span>
+  const precio = calcularPrecio(pedido, reglas);  <span class="c">// decisión pura</span>
+  await db.pedidos.update(id, precio);            <span class="c">// efecto</span>
+  await mailer.enviar(pedido.email, precio);      <span class="c">// efecto</span>
+}</code></pre>
+
+  <p>El test de <code>calcularPrecio</code> es una tabla de entradas y salidas esperadas: sin
+    base de datos, sin mocks, rapidísimo. El de <code>procesarPedido</code> es de integración y
+    hay pocos, porque casi no tiene lógica. Esa asimetría es la ganancia.</p>
+
+  <div class="ftree full" data-ftree>
+    <script type="application/json">{
+      "titulo": "¿Puedo mutar esto?",
+      "start": "q1",
+      "nodos": {
+        "q1": {
+          "q": "El valor que querés mutar, ¿lo creaste vos adentro de esta función?",
+          "opts": [
+            { "label": "Sí, nació acá adentro", "hint": "Un acumulador, un array que estoy armando", "to": "q2" },
+            { "label": "No, me lo pasaron o lo leí de afuera", "hint": "Un argumento, algo del store, un import", "to": "compartido" }
+          ]
+        },
+        "q2": {
+          "q": "¿Ya se lo devolviste a alguien, o lo guardaste en algún lado?",
+          "opts": [
+            { "label": "No, todavía no salió de acá", "hint": "Sigue siendo mío y de nadie más", "to": "local" },
+            { "label": "Sí, ya lo devolví o lo guardé", "hint": "Otro lo tiene referenciado", "to": "escapo" }
+          ]
+        },
+        "local": {
+          "veredicto": "Mutalo, es local",
+          "tono": "good",
+          "html": "<p>Nadie más puede observarlo, así que no hay nada que corromper. Es el caso del acumulador de un <code>reduce</code> con <code>push</code>, o del array que vas llenando en un <code>for</code>.</p><p>Y acá la mutación no es solo aceptable: es <strong>la que evita el <code>O(n²)</code></strong>. Medido: <code>reduce</code> con spread contra <code>for</code> con push, con veinte mil elementos, cuatro mil veces de diferencia.</p>"
+        },
+        "escapo": {
+          "veredicto": "Ya no es tuyo",
+          "tono": "warn",
+          "html": "<p>Desde el momento en que otro tiene la referencia, mutarlo es acción a distancia: alguien va a ver cambiar un valor sin haber llamado a nada.</p><p>Si necesitás una versión distinta, devolvé una copia. Y acordate de que el spread copia <strong>un nivel</strong>: si adentro hay arrays u objetos, seguís compartiendo esas referencias. Para copia profunda, <code>structuredClone</code>.</p>"
+        },
+        "compartido": {
+          "veredicto": "No lo toques",
+          "tono": "bad",
+          "html": "<p>Mutar un argumento es el caso clásico de aliasing: el que te llamó no tiene forma de saber que su objeto cambió. En un lenguaje sin tipos que te protejan, ese bug se encuentra a mano y tarde.</p><p>Devolvé un valor nuevo y que decida el que llamó. Si el costo de copiar te preocupa de verdad (y no por reflejo), medilo antes: en la medición de esta lección, doscientos mil updates con spread sobre un objeto de cincuenta campos fueron catorce milisegundos en total.</p>"
+        }
+      }
+    }</script>
+  </div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Encontrás <code>xs.reduce((acc, x) =&gt; [...acc, f(x)], [])</code> en una
+      revisión. ¿Qué señalás?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Copia el acumulador entero en cada vuelta: es O(n²). Medido con 20.000 elementos: 1.096 ms contra 0,27 ms del for con push.">
+        Que es cuadrático y debería ser lineal</button>
+      <button class="opt"
+        data-explain="El estilo no es el problema: el mismo reduce con push sería perfectamente lineal.">
+        Que el estilo funcional siempre sale caro</button>
+      <button class="opt"
+        data-explain="Sí devuelve un array nuevo en cada paso: ese es el problema, no un olvido.">
+        Que se olvidó de devolver el acumulador</button>
+      <button class="opt"
+        data-explain="No hay ningún problema de mutación acá: al contrario, falta la mutación local.">
+        Que muta un objeto que recibió afuera</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="El spread y Object.assign copian un nivel. Para copia profunda de verdad está structuredClone, nativo desde Node 17 y en todos los browsers actuales.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Hacés <code>const copia = { ...original }</code> y después
+      <code>copia.tags.push('x')</code>. ¿Qué le pasa a <code>original.tags</code>?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El spread copia un nivel: el array de adentro sigue siendo la misma referencia en los dos objetos. Medido y confirmado en la lección.">
+        También cambia, es la misma referencia</button>
+      <button class="opt"
+        data-explain="Quedaría intacto solo con una copia profunda, y el spread no lo es.">
+        Queda intacto, porque ya copiaste todo</button>
+      <button class="opt"
+        data-explain="No hay error: la operación funciona perfecto y por eso el bug es difícil de ver.">
+        Tira un error, porque está congelado</button>
+      <button class="opt"
+        data-explain="El comportamiento es determinista y siempre el mismo: comparten la referencia.">
+        Depende del tipo de los tags</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Necesitás los primeros diez elementos que cumplen una condición, sobre un millón.
+      ¿Cuál es el argumento fuerte para el <code>for</code>?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Es lo único que la cadena de métodos no puede expresar: slice(0,10) ya procesó el millón entero. Medido: 0,356 microsegundos contra 17.471.">
+        Que puede cortar apenas encuentra los diez</button>
+      <button class="opt"
+        data-explain="El for es más rápido por constante, pero acá la diferencia es de otro orden.">
+        Que los bucles nativos corren más rápido</button>
+      <button class="opt"
+        data-explain="Se lee peor, no mejor: ese es el costo que estás aceptando a cambio.">
+        Que el código queda mucho más legible</button>
+      <button class="opt"
+        data-explain="Los dos recorren en el mismo orden: eso no es lo que hace la diferencia.">
+        Que respeta el orden de los datos</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Qué es cada estilo</li>
+    <li>Qué me compra la pureza</li>
+    <li>Qué cuesta, con números</li>
+    <li>El único caso que rompe todo</li>
+    <li>Qué solo hace lo imperativo</li>
+    <li>Dónde pongo el límite</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Qué es cada estilo.</b> Funcional es construir con funciones puras: mismas entradas,
+      mismas salidas, sin efectos de lado. De ahí sale la transparencia referencial, que es poder
+      reemplazar una llamada por su resultado sin cambiar nada, y sale la inmutabilidad, que es
+      transformar en vez de mutar. Imperativo es describir los pasos: control de flujo explícito,
+      memoria mutable, bucles. En JavaScript los dos conviven en el mismo archivo y no hay que
+      elegir bando.</p>
+
+    <p><b>Qué me compra la pureza.</b> Lo importante no es matemático, es que una función pura
+      <strong>se entiende localmente</strong>. La leo entera y sé qué hace, sin averiguar quién
+      más toca ese estado. Eso hace que el test sea una tabla de entradas y salidas, sin mocks. Y
+      la inmutabilidad me saca de encima el aliasing, que es cuando dos referencias apuntan al
+      mismo objeto y ninguna sabe de la otra. Ese es el bug que aparece a las tres semanas en un
+      módulo que no tocaste.</p>
+
+    <p><b>Qué cuesta, con números.</b> Encadenar métodos asigna: cada uno materializa un array
+      entero. Lo medí sobre un millón de objetos, sumando todos los que cumplen una condición:
+      <code>filter</code> más <code>map</code> más <code>reduce</code> tardó 17 milisegundos
+      contra 3 de un solo <code>for</code>, o sea 5,6 veces, y asignó 10,8 megabytes de heap
+      contra 0,03. El ratio suena fuerte y son catorce milisegundos: en un endpoint que ya tarda
+      doscientos, no me importa; adentro de un render a sesenta cuadros por segundo, sí.</p>
+
+    <p><b>El único caso que rompe todo.</b> Copiar el acumulador adentro de un
+      <code>reduce</code>, el clásico <code>[...acc, x]</code>. Eso no es un factor constante, es
+      <code>O(n²)</code>, porque copia el acumulador entero en cada vuelta. Medido: con veinte mil
+      elementos, 1.096 milisegundos contra 0,27 de un <code>for</code> con <code>push</code>.
+      Cuatro mil veces. MDN lo documenta y cita un caso real, TanStack Table, que se volvió mil
+      veces más rápida cambiando una línea de esa forma. La distinción que me importa es esa:
+      encadenar métodos es una decisión de estilo, copiar el acumulador es un bug de complejidad.</p>
+
+    <p><b>Qué solo hace lo imperativo.</b> Cortar antes. Si necesito los primeros diez de un
+      millón, un <code>for</code> con <code>break</code> mira veintiocho elementos y se va;
+      <code>filter</code> más <code>map</code> más <code>slice</code> recorre el millón tres veces
+      y construye dos arrays para tirarlos. Medí 0,356 microsegundos contra 17.471. Y después hay
+      algoritmos que <em>son</em> estado: un sort in-place, un recorrido con visitados, una tabla
+      de programación dinámica. Escribirlos puros es pelearse con el problema.</p>
+
+    <p><b>Dónde pongo el límite.</b> No elijo entre estilos, elijo dónde vive la mutación: puede
+      ser local, no puede ser compartida. Un acumulador adentro de una función es completamente
+      seguro porque nadie más lo observa; mutar un argumento que me pasaron es acción a distancia.
+      Y a nivel arquitectura eso es núcleo puro y borde imperativo: las decisiones son funciones de
+      datos a datos, y los efectos (base, red, mail) viven en una capa fina que las llama. Así la
+      lógica se testea sin infraestructura y los tests de integración son pocos.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>«lo funcional es más lento»</td>
+          <td>«sin early exit medí 5,6 veces, que sobre un millón son 14 ms. Lo que sí duele es
+            copiar el acumulador en un <code>reduce</code>: eso es <code>O(n²)</code>»</td>
+        </tr>
+        <tr>
+          <td>«la inmutabilidad mejora la performance»</td>
+          <td>«la empeora un poco y te compra otra cosa: entendimiento local y cero aliasing»</td>
+        </tr>
+        <tr>
+          <td>«nunca hay que mutar»</td>
+          <td>«no hay que mutar lo compartido. Un acumulador local es seguro, y a veces es lo que
+            evita el cuadrático»</td>
+        </tr>
+        <tr>
+          <td>«hice una copia con el spread»</td>
+          <td>«hice una copia superficial: los objetos y arrays de adentro siguen compartidos»</td>
+        </tr>
+        <tr>
+          <td>«uso <code>JSON.parse(JSON.stringify(x))</code> para clonar»</td>
+          <td>«uso <code>structuredClone</code>: soporta ciclos, <code>Map</code>,
+            <code>Set</code> y <code>Date</code> sin romperlos»</td>
+        </tr>
+        <tr>
+          <td>«prefiero declarativo porque se lee mejor»</td>
+          <td>«prefiero declarativo para transformar datos, e imperativo para algoritmos y para
+            cuando necesito cortar antes»</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/reduce#when_to_not_use_reduce">MDN
+      · <code>Array.prototype.reduce()</code>, sección <em>When to not use reduce()</em></a>. La
+      elegí porque es doc oficial diciendo lo contrario del dogma: explica que copiar el
+      acumulador te da <code>O(N²)</code>, recomienda mutarlo cuando es local, y sugiere que si
+      igual vas a mutar, un <code>for</code> es más claro. Además cita un caso real de la
+      industria.</p>
+    <p>Para la copia profunda,
+      <a href="https://developer.mozilla.org/en-US/docs/Web/API/Window/structuredClone">MDN ·
+      <code>structuredClone()</code></a>, que trae la lista exacta de qué clona y qué no.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Traeme una función de tu código y la partimos.</strong> Buscamos dónde está la
+      decisión pura y dónde el efecto, y la separamos en dos. Es el ejercicio que más rinde de
+      esta lección, porque el «pure core, imperative shell» se entiende en dos minutos y se
+      aplica bien recién después de hacerlo un par de veces. También podés pedirme casos de
+      aliasing para practicar el ojo: te muestro cinco fragmentos y me decís en cuáles hay copia
+      superficial escondida.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0802-arboles-y-grafos.html">&larr; Lección 0802</a>
+    <a class="primary" href="0804-que-la-pagina-cargue-rapido.html">Siguiente: que la página cargue rápido &rarr;</a>
+    <a href="../reference/fundamentals.html">Referencia: Fundamentals</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/fundamentals-lab.js"></script>

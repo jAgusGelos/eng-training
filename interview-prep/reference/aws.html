@@ -1,0 +1,386 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Referencia · AWS</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Referencia</p>
+    <h1>AWS: compute y mensajería</h1>
+    <p class="standfirst">Hoja de consulta de Lambda, ECS, SQS, SNS y EventBridge para entrevistas
+      de backend. A diferencia del resto del curso, acá <strong>nada está medido en esta
+      máquina</strong>: cada número sale de la documentación oficial de AWS consultada el 31 de
+      julio de 2026, con el link de vuelta en cada sección.</p>
+    <div class="meta-row">
+      <span>De las lecciones <a href="../lessons/0901-serverless-contra-servidor.html">0901</a> a
+        <a href="../lessons/0906-ecs-lo-minimo.html">0906</a></span>
+      <span>Sin corpus: tema nuevo</span>
+      <span>Pensada para imprimir</span>
+    </div>
+  </header>
+
+  <div class="callout note">
+    <span class="label">Antes de citar cualquiera de estos números</span>
+    <p>Los límites de AWS cambian y varios de los que circulan en blogs están viejos. Dos que
+      cambiaron y casi nadie actualizó: el mensaje máximo de SQS es de <strong>1 MiB</strong> (no
+      256 KB), y el payload asincrónico de Lambda también es de <strong>1 MB</strong> (no 256 KB).
+      Antes de una entrevista importante, revalidá los tres o cuatro que pienses decir de memoria.</p>
+  </div>
+
+  <h2 id="decision">La decisión, en una tabla</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Si el workload…</th><th>Va a</th><th>Por qué</th></tr></thead>
+      <tbody>
+        <tr><td>Tiene tráfico en ráfagas o esporádico</td><td>Lambda</td>
+          <td>Pagás por invocación; entre picos el costo es cero</td></tr>
+        <tr><td>Tiene carga pareja y es I/O-bound</td><td>ECS</td>
+          <td>Un entorno de Lambda atiende una request por vez: 500 rps × 200 ms = 100 entornos
+            esperando</td></tr>
+        <tr><td>Mantiene conexiones o estado en memoria</td><td>ECS</td>
+          <td>Entre invocaciones Lambda no garantiza nada</td></tr>
+        <tr><td>Dura más de 15 minutos</td><td>ECS, o MicroVMs</td>
+          <td>Lambda clásica corta a los 900 s; MicroVMs llegan a 8 h</td></tr>
+        <tr><td>Tiene p99 estricto y no tolera varianza</td><td>ECS, o provisioned concurrency</td>
+          <td>El cold start no se elimina, se mitiga</td></tr>
+        <tr><td>Es CPU-bound y esporádico</td><td>Lambda</td>
+          <td>Paralelismo real sin operar un pool de workers</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="lambda">Lambda</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Límite</th><th>Valor</th></tr></thead>
+      <tbody>
+        <tr><td>Timeout</td><td>900 s (15 min)</td></tr>
+        <tr><td>Memoria</td><td>128 MB a 10.240 MB. 1 vCPU equivalente a los 1.769 MB</td></tr>
+        <tr><td>Concurrencia por región</td><td>1.000 por defecto (ampliable)</td></tr>
+        <tr><td>Requests por segundo</td><td><strong>10 × la concurrencia</strong>. Con 1.000 →
+          10.000 rps</td></tr>
+        <tr><td>Ritmo de escalado</td><td>1.000 entornos cada 10 s, <strong>por función</strong></td></tr>
+        <tr><td>Reserved concurrency</td><td>Hasta 900 de los 1.000; Lambda deja 100 sin
+          reservar</td></tr>
+        <tr><td>Payload</td><td>6 MB sync, <strong>1 MB async</strong>, 200 MB response
+          streaming</td></tr>
+        <tr><td><code>/tmp</code></td><td>512 MB a 10.240 MB, efímero y por entorno</td></tr>
+        <tr><td>Paquete</td><td>50 MB zip subido por API, 250 MB descomprimido, 10 GB en
+          imagen</td></tr>
+        <tr><td>Layers</td><td>5 por función</td></tr>
+        <tr><td>Variables de entorno</td><td>4 KB en total</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="caption">Fuente: <a href="https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html">Lambda
+    quotas</a> y <a href="https://docs.aws.amazon.com/lambda/latest/dg/lambda-concurrency.html">Understanding
+    Lambda function scaling</a>.</p>
+
+  <h3>La fórmula</h3>
+
+  <pre><code>concurrencia = (requests por segundo) × (duración en segundos)
+
+<span class="c">// 5.000 rps × 0,2 s  = 1.000   ← justo en la cuota por defecto</span>
+<span class="c">// 30.000 rps × 0,02 s =  600   ← entra, PERO el techo de rps son 10.000</span>
+<span class="c">//                              y throttlea igual. Hay que pedir 3.000.</span></code></pre>
+
+  <h3>Los tres modelos de invocación</h3>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th></th><th>Sincrónica</th><th>Asincrónica</th><th>Event source mapping</th></tr></thead>
+      <tbody>
+        <tr><td>Origen</td><td>API Gateway, ALB, SDK</td><td>S3, SNS, EventBridge</td>
+          <td>SQS, Kinesis, DynamoDB Streams, Kafka</td></tr>
+        <tr><td>Reintentos</td><td>Ninguno</td><td>2 por error de función; hasta 6 h por
+          throttling</td><td>Los del origen</td></tr>
+        <tr><td>Destino del fallo</td><td>El cliente</td><td>On-failure destination o DLQ de la
+          función</td><td><strong>DLQ de la cola</strong></td></tr>
+        <tr><td>Al throttlear</td><td>429 al cliente</td><td>Backoff hasta 6 h</td>
+          <td>Queda en el origen</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Reserved contra provisioned</h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th></th><th>Reserved</th><th>Provisioned</th></tr></thead>
+      <tbody>
+        <tr><td>Qué hace</td><td>Aparta cuota y actúa de techo</td><td>Pre-inicializa entornos</td></tr>
+        <tr><td>Cold start</td><td>Sigue habiendo</td><td>No, mientras alcancen</td></tr>
+        <tr><td>Costo</td><td>Gratis</td><td>Se paga</td></tr>
+        <tr><td>Uso típico</td><td>Limitar una función que satura la base</td><td>Endpoint con
+          SLA</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>SnapStart</h3>
+
+  <p>Snapshot Firecracker del entorno inicializado, restaurado en menos de un segundo. Runtimes:
+    <strong>Java 11+, Python 3.12+, .NET 8+</strong>. No soporta Node, imágenes de contenedor,
+    EFS, ni <code>/tmp</code> mayor a 512 MB. No se combina con provisioned concurrency. Solo sobre
+    versiones publicadas, nunca <code>$LATEST</code>. Cuidado con la unicidad: IDs, secretos y
+    entropía generados en el init se comparten entre entornos restaurados.</p>
+
+  <h2 id="sqs">SQS</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Parámetro</th><th>Default</th><th>Rango</th></tr></thead>
+      <tbody>
+        <tr><td>Visibility timeout</td><td>30 s</td><td>0 s a 12 h</td></tr>
+        <tr><td>Retención</td><td>4 días</td><td>1 min a 14 días</td></tr>
+        <tr><td>Tamaño de mensaje</td><td></td><td>1 byte a <strong>1 MiB</strong> (hasta 2 GB con
+          extended client vía S3)</td></tr>
+        <tr><td>Batch</td><td></td><td>10 mensajes por request</td></tr>
+        <tr><td>Delay</td><td>0 s</td><td>0 a 15 min</td></tr>
+        <tr><td>Atributos</td><td></td><td>10 por mensaje</td></tr>
+        <tr><td>Dedup FIFO</td><td></td><td>Ventana de <strong>5 minutos</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="caption">Fuente: <a href="https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/quotas-messages.html">SQS
+    message quotas</a> y <a href="https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-visibility-timeout.html">visibility
+    timeout</a>.</p>
+
+  <h3>Standard contra FIFO</h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th></th><th>Standard</th><th>FIFO</th></tr></thead>
+      <tbody>
+        <tr><td>Orden</td><td>Best effort</td><td>Estricto por <code>MessageGroupId</code></td></tr>
+        <tr><td>Duplicados</td><td>Siempre posibles</td><td>Deduplica 5 min</td></tr>
+        <tr><td>Throughput</td><td>Casi sin techo</td><td>Acotado por API; sube con batching y high
+          throughput mode</td></tr>
+        <tr><td>Paralelismo</td><td>Total</td><td>Un mensaje en vuelo por grupo bloquea ese
+          grupo</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p><code>MessageGroupId</code> también sirve en colas standard: habilita <strong>fair
+    queues</strong> y evita que un tenant ruidoso monopolice el consumo.</p>
+
+  <h3>El patrón de idempotencia</h3>
+
+  <pre><code><span class="c">// DynamoDB: escritura condicional atómica</span>
+await ddb.put({ TableName: 'procesados',
+  Item: { pk: claveDelNegocio, ttl },
+  ConditionExpression: 'attribute_not_exists(pk)' });
+
+<span class="c">// Postgres: la misma idea</span>
+INSERT INTO procesados (idempotency_key) VALUES ($1)
+ON CONFLICT (idempotency_key) DO NOTHING RETURNING 1;</code></pre>
+
+  <p>Tres reglas: la clave sale del <strong>negocio</strong> (id de orden), no del
+    <code>messageId</code>. La guardia va <strong>antes</strong> del efecto de lado. Ante duplicado
+    se devuelve <strong>éxito</strong> y se borra el mensaje, porque devolver error genera un
+    poison loop.</p>
+
+  <h3>Batch parcial</h3>
+
+  <pre><code>return { batchItemFailures: [{ itemIdentifier: msgId }] };
+<span class="c">// requiere ReportBatchItemFailures en el event source mapping.</span>
+<span class="c">// sin eso, un mensaje malo hace volver los 10 del batch,</span>
+<span class="c">// y sube el receive count de los 9 sanos.</span></code></pre>
+
+  <h2 id="eventbridge">EventBridge</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Aspecto</th><th>Valor</th></tr></thead>
+      <tbody>
+        <tr><td>Entrega</td><td><strong>At-least-once</strong>, sin garantía de orden</td></tr>
+        <tr><td>Reintentos</td><td><strong>24 h y hasta 185 intentos</strong>, backoff exponencial
+          con jitter</td></tr>
+        <tr><td>Sin reintento</td><td>Permisos faltantes, target inexistente, DNS inválido: van
+          derecho al DLQ</td></tr>
+        <tr><td>DLQ</td><td>Solo colas SQS <strong>standard</strong>, nunca FIFO. Trae
+          <code>ERROR_CODE</code>, <code>RETRY_ATTEMPTS</code>,
+          <code>EXHAUSTED_RETRY_CONDITION</code></td></tr>
+        <tr><td>Targets por regla</td><td>5, no ampliable</td></tr>
+        <tr><td>Reglas por bus</td><td>300 por defecto</td></tr>
+        <tr><td>Buses por cuenta</td><td>100 por defecto</td></tr>
+        <tr><td>Patrón</td><td>2.048 caracteres</td></tr>
+        <tr><td><code>PutEvents</code></td><td><strong>10.000/s</strong> en us-east-1, us-west-2 y
+          eu-west-1; <strong>400/s</strong> en las regiones chicas</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="caption">Fuente: <a href="https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-quota.html">EventBridge
+    quotas</a> y <a href="https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-rule-dlq.html">EventBridge
+    DLQ</a>.</p>
+
+  <div class="callout note">
+    <span class="label">Contradicción en la doc oficial</span>
+    <p>La <a href="https://docs.aws.amazon.com/decision-guides/latest/sns-or-sqs-or-eventbridge/sns-or-sqs-or-eventbridge.html">decision
+      guide de AWS</a> dice "At-least-once delivery" en su tabla y "Ensures exactly-once processing"
+      tres párrafos más abajo, en la misma página. Vale la primera: EventBridge puede duplicar y
+      los targets tienen que ser idempotentes.</p>
+  </div>
+
+  <h3>Event pattern</h3>
+
+  <pre><code>{
+  "source": ["com.miapp.orders"],
+  "detail-type": ["OrderPlaced"],
+  "detail": { "pais": ["AR"], "total": [{ "numeric": ["&gt;", 1000] }] }
+}</code></pre>
+
+  <p>Extras: <strong>archive y replay</strong> (único de los tres: reprocesar un rango de tiempo),
+    <strong>Pipes</strong> (integración punto a punto con filtrado y enriquecimiento) y
+    <strong>Scheduler</strong> (el cron administrado, con zona horaria y one-shot).</p>
+
+  <h2 id="elegir">SQS contra SNS contra EventBridge</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th></th><th>SQS</th><th>SNS</th><th>EventBridge</th></tr></thead>
+      <tbody>
+        <tr><td>Modelo</td><td>Pull</td><td>Push a suscriptos</td><td>Push por reglas</td></tr>
+        <tr><td>Persiste</td><td>Sí, hasta 14 días</td><td>No</td><td>Solo con archive</td></tr>
+        <tr><td>Receptores</td><td>Uno lógico (compiten)</td><td>Muchos, todos lo mismo</td>
+          <td>Muchos, cada uno lo suyo</td></tr>
+        <tr><td>Filtrado</td><td>Ninguno</td><td>Por atributos</td><td>Por contenido</td></tr>
+        <tr><td>Orden</td><td>FIFO por grupo</td><td>FIFO en topics FIFO</td><td>Ninguno</td></tr>
+        <tr><td>Backpressure</td><td><strong>Sí</strong></td><td>No</td><td>No</td></tr>
+        <tr><td>Exclusivo</td><td>Buffer con redrive y DLQ</td><td>Email, SMS, push móvil</td>
+          <td>Archive y replay, integraciones nativas</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p><strong>Error frecuente:</strong> varios consumidores sobre la misma cola SQS no es fan-out.
+    Compiten y se reparten los mensajes. Fan-out es una cola por consumidor, detrás de SNS o
+    EventBridge.</p>
+
+  <h3>El flujo de referencia</h3>
+
+  <pre><code>API (ECS) ── outbox en la misma transacción ──&gt; publisher
+                                                   │
+                       EventBridge &lt;───────────────┘
+                            ├── regla A ──&gt; cola A ──&gt; Lambda ──&gt; DLQ A
+                            ├── regla B ──&gt; cola B ──&gt; Lambda ──&gt; DLQ B
+                            └── archive (replay de cualquier rango)</code></pre>
+
+  <p>El <strong>outbox</strong> resuelve el dual write: la fila del evento se inserta en la misma
+    transacción que el dato, y un proceso aparte publica. Costo: la publicación queda
+    at-least-once, así que la idempotencia del consumidor es parte del diseño y no una precaución.</p>
+
+  <h2 id="ecs">ECS</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Concepto</th><th>Qué es</th></tr></thead>
+      <tbody>
+        <tr><td>Task definition</td><td>JSON versionado: imagen, CPU, memoria, puertos, logs,
+          rol</td></tr>
+        <tr><td>Task</td><td>Una ejecución de esa definición</td></tr>
+        <tr><td>Service</td><td>Mantiene N tasks, las reemplaza, las registra en el LB, maneja el
+          deployment</td></tr>
+        <tr><td>Cluster</td><td>Agrupación lógica con sus capacity providers</td></tr>
+        <tr><td>Capacity providers</td><td>EC2, Fargate, Fargate Spot (aviso de 2 minutos antes de
+          la interrupción)</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>CPU y memoria en Fargate (combinaciones fijas)</h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>CPU</th><th>Memoria</th></tr></thead>
+      <tbody>
+        <tr><td>256 (0,25 vCPU)</td><td>512 MiB, 1 GB, 2 GB</td></tr>
+        <tr><td>512 (0,5 vCPU)</td><td>1 a 4 GB</td></tr>
+        <tr><td>1024 (1 vCPU)</td><td>2 a 8 GB</td></tr>
+        <tr><td>2048 (2 vCPU)</td><td>4 a 16 GB</td></tr>
+        <tr><td>4096 (4 vCPU)</td><td>8 a 30 GB</td></tr>
+        <tr><td>8192 (8 vCPU)</td><td>16 a 60 GB, de a 4</td></tr>
+        <tr><td>16384 (16 vCPU)</td><td>32 a 120 GB, de a 8</td></tr>
+        <tr><td>32768 (32 vCPU)</td><td>60, 120 o 244 GB</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="caption">Fuente: <a href="https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-tasks-services.html">Task
+    definition differences for Fargate</a>. Las de 8 vCPU para arriba requieren plataforma Linux
+    1.4.0 o posterior.</p>
+
+  <h3>Escalado y deployment</h3>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Tema</th><th>Qué recordar</th></tr></thead>
+      <tbody>
+        <tr><td>Dos escalados</td><td>Service auto scaling mueve <em>tasks</em>; cluster auto
+          scaling mueve <em>instancias</em> (solo EC2)</td></tr>
+        <tr><td>Métrica para una API</td><td><code>ALBRequestCountPerTarget</code> antes que CPU:
+          con carga I/O-bound la CPU llega tarde</td></tr>
+        <tr><td>Rolling update</td><td><code>minimumHealthyPercent</code> y
+          <code>maximumPercent</code> gobiernan la convivencia de versiones</td></tr>
+        <tr><td>Circuit breaker</td><td>Umbral por defecto <code>BOUNDED_PERCENT</code> 50% del
+          desired count, con piso 3 y techo 200. Con <code>rollback</code> vuelve al último
+          <code>COMPLETED</code></td></tr>
+        <tr><td>Límite del rollback</td><td>Si nunca hubo un deployment <code>COMPLETED</code>, no
+          hay a dónde volver y queda estancado</td></tr>
+        <tr><td>Alerta</td><td>Regla de EventBridge con
+          <code>eventName: SERVICE_DEPLOYMENT_FAILED</code></td></tr>
+        <tr><td>Red</td><td>Fargate usa siempre <code>awsvpc</code>: el target group va de tipo
+          <code>ip</code>, no <code>instance</code></td></tr>
+        <tr><td>Arranque lento</td><td>SOCI hace lazy loading de la imagen. Recomendado desde 250
+          MiB comprimidos</td></tr>
+        <tr><td><code>nofile</code></td><td>65.535 por defecto en Fargate, ajustable hasta
+          1.048.576</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="errores">Los errores que más se repiten</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr><td>"Lambda reintenta dos veces"</td><td>Solo en asincrónica. Sincrónica no reintenta;
+          en event source mapping reintenta el origen.</td></tr>
+        <tr><td>"El DLQ de la función atrapa lo de SQS"</td><td>El camino de error de una cola pasa
+          por la cola: DLQ con redrive policy.</td></tr>
+        <tr><td>"Con 1.000 de concurrencia aguanto 1.000 rps"</td><td>El techo de rps es 10× la
+          concurrencia. Son cosas distintas.</td></tr>
+        <tr><td>"El mensaje de SQS máximo es 256 KB"</td><td>1 MiB.</td></tr>
+        <tr><td>"FIFO me da exactly-once"</td><td>Dedup de 5 minutos. Exactly-once real =
+          at-least-once + idempotencia.</td></tr>
+        <tr><td>"EventBridge es una cola"</td><td>Es un router: lo que no matchea se descarta, y no
+          hay backpressure.</td></tr>
+        <tr><td>"Varios consumidores en la cola = fan-out"</td><td>Compiten. Fan-out es una cola por
+          consumidor.</td></tr>
+        <tr><td>"Guardo en la base y publico el evento"</td><td>Dual write. Va outbox.</td></tr>
+        <tr><td>"Si el deploy de ECS falla, vuelve solo"</td><td>Solo con circuit breaker y
+          rollback prendidos.</td></tr>
+        <tr><td>"Serverless siempre sale más barato"</td><td>Con carga pareja e I/O-bound, cien
+          entornos esperando a Postgres salen más que un proceso.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="../index.html#aws">Bloque de AWS</a>
+    <a class="primary" href="../lessons/0901-serverless-contra-servidor.html">Empezar por la 0901</a>
+    <a href="glosario.html">Glosario</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>

@@ -1,0 +1,447 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 52 · Que no se caiga, y poder volver</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/databases-viz.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 52 · Databases</p>
+    <h1>Que no se caiga, y poder volver</h1>
+    <p class="standfirst">Redundancia, tolerancia a fallos y disponibilidad son tres cosas
+      distintas y se usan como sinónimos todo el tiempo. Separarlas bien, y aterrizar la
+      respuesta en RPO y RTO, es lo que convierte una charla de diagramas en una decisión.</p>
+    <div class="meta-row">
+      <span>18 minutos</span>
+      <span>Corpus: <code>databases-03</code>, <code>databases-11</code></span>
+      <span>Backups y réplica medidos en PostgreSQL 16.13</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">Dos preguntas que casi nunca se hacen</h2>
+
+  <p>"¿Cómo diseñás para alta disponibilidad?" es una pregunta trampa, porque invita a listar
+    tecnología: réplicas, multi-región, failover automático, load balancers. Esa lista la
+    recita cualquiera.</p>
+
+  <p>La respuesta que puntúa arranca al revés, con dos preguntas al entrevistador:
+    <strong>¿cuántos datos podemos perder</strong> y <strong>cuánto tiempo podemos estar
+    caídos</strong>. Hasta que alguien te dé esos dos números no podés decir si una arquitectura
+    alcanza. Solo podés describir lo que hace.</p>
+
+  <aside class="side">Devolver una pregunta acá no es esquivar. Es la señal más fuerte que podés
+    dar de que operaste algo: los que sufrieron un incidente saben que la discusión técnica no
+    empieza hasta que el negocio pone esos dos números.</aside>
+
+  <div class="callout key">
+    <span class="label">Con qué salís de esta lección</span>
+    <p>Distinguís las tres palabras sin dudar, sabés la aritmética de las nueves y por qué las
+      dependencias en serie la destruyen, y podés explicar la diferencia entre un snapshot y un
+      point-in-time recovery con el caso que la justifica.</p>
+  </div>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer: contestá en voz alta. Tenés tres réplicas de streaming
+      andando perfecto. Alguien corre un <code>DELETE</code> sin <code>WHERE</code> a las 14:32.
+      ¿Cuál de las tres te salva?</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>Ninguna. La replicación es fiel: el <code>DELETE</code> llegó a las tres réplicas en
+        milisegundos, correctamente. Ese es el punto entero de esta lección y la frase que
+        conviene tener lista: <strong>las réplicas no son backups</strong>. Protegen contra que
+        se rompa una máquina, no contra que se rompa una persona.</p>
+      <p>Y el error humano es, por lejos, la causa más frecuente de pérdida de datos.</p>
+    </div>
+  </div>
+
+  <h2 id="tres-palabras">Las tres palabras, separadas</h2>
+
+  <dl>
+    <dt><strong>Redundancia</strong></dt>
+    <dd>Tener más de uno. Es una precondición y no garantiza nada por sí sola.</dd>
+
+    <dt><strong>Tolerancia a fallos</strong></dt>
+    <dd>Que el sistema siga funcionando cuando uno falla, <strong>sin que intervenga un
+      humano</strong>. Dos nodos sin health check y sin promoción automática te dan el costo de
+      la redundancia y ninguno de sus beneficios, porque la recuperación sigue esperando a que
+      alguien se despierte.</dd>
+
+    <dt><strong>Disponibilidad</strong></dt>
+    <dd>El resultado medido, en nueves. Es una consecuencia, no un diseño.</dd>
+  </dl>
+
+  <p>Los números conviene tenerlos, porque se preguntan y porque cambian la conversación:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Nueves</th><th>Por año</th><th>Por mes</th><th>Qué implica</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>99 %</td><td>87,6 h</td><td>7,3 h</td><td>Un fin de semana largo caído</td></tr>
+        <tr><td>99,9 %</td><td>8,76 h</td><td>43,8 min</td><td>Alcanza con backups probados y guardia</td></tr>
+        <tr><td>99,99 %</td><td>52,6 min</td><td>4,4 min</td><td>Failover automático, sin humano en el camino crítico</td></tr>
+        <tr><td>99,999 %</td><td>5,3 min</td><td>26 s</td><td>Multi-región y madurez operativa de verdad</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Cada nueve extra multiplica costo y complejidad más o menos por diez. Por eso la primera
+    pregunta no es cuántos nueves querés: es cuánto cuesta una hora de caída. Para muchísimas
+    herramientas internas, tres nueves con un restore probado es la respuesta de ingeniería
+    correcta, y pretender otra cosa gasta plata real en complejidad que nadie pidió.</p>
+
+  <h3>La aritmética que mata diagramas sanos</h3>
+
+  <p>Las dependencias en serie se <strong>multiplican</strong>. Si tu API necesita la base y la
+    cache para responder, tu disponibilidad es el producto de las tres:</p>
+
+  <div class="dbbars full">
+    <p class="dbbars-title">disponibilidad compuesta, calculada</p>
+    <div class="dbbar bad" style="--w:100%">
+      <span class="k">api × db × cache</span><span class="bar"></span>
+      <span class="v">99,80 % · 17,5 h/año</span>
+    </div>
+    <div class="dbbar good" style="--w:50%">
+      <span class="k">cache opcional</span><span class="bar"></span>
+      <span class="v">99,90 % · 8,8 h/año</span>
+    </div>
+    <p class="dbbars-note">api 99,95 % × db 99,95 % × cache 99,9 % = 99,8001 %. Haciendo que el
+      servicio sobreviva sin la cache, el mismo hardware pasa a 99,90 %. La mitad del downtime
+      anual, sin comprar nada.</p>
+  </div>
+
+  <p>Esa cuenta es la más útil del tema y quiero que la digas en una entrevista, porque tiene
+    una consecuencia contraintuitiva: <strong>hacer que una dependencia sea opcional mejora la
+    disponibilidad más que hacerla redundante</strong>. Si tu servicio aguanta que la cache esté
+    caída, la sacaste de la ecuación, y eso es más barato que volver la cache altamente
+    disponible.</p>
+
+  <p>La misma cuenta explica por qué las cadenas de dependencias largas destruyen la
+    disponibilidad aunque cada pieza se vea sana: cinco servicios de tres nueves en serie dan
+    99,50 %, que son 43,7 horas por año.</p>
+
+  <h3>Degradación en vez de binario</h3>
+
+  <p>Diseñar para "arriba o abajo" es diseñar para el peor caso. Si el servicio de
+    recomendaciones no responde, mostrás una lista por default. Si el primario se cayó, servís
+    en modo lectura desde una réplica. La funcionalidad parcial se percibe como un detalle; la
+    página de error se percibe como una caída.</p>
+
+  <h2 id="backups">Backups: los dos tipos y por qué importa</h2>
+
+  <p>Hay dos formas de sacar un backup de Postgres y la diferencia se pregunta seguido. Las
+    medí sobre la misma base de <strong>3251 MB</strong>.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th></th><th>Qué es</th><th>Backup</th><th>Archivo</th><th>Restore</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>pg_dump</code></td>
+          <td>SQL portable: otra versión mayor, otra arquitectura, una sola tabla</td>
+          <td>16,13 s</td><td>2,3 GB</td><td><strong>45,32 s</strong></td>
+        </tr>
+        <tr>
+          <td><code>pg_basebackup</code></td>
+          <td>Copia de los archivos de datos, atada a la misma versión y plataforma</td>
+          <td>15,75 s</td><td>3,6 GB</td><td><strong>1,91 s</strong></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout note">
+    <span class="label">Lo que la medición corrigió</span>
+    <p>El corpus dice que el backup físico es "mucho más rápido en las dos direcciones". En la
+      dirección de <em>sacar</em> el backup empataron: 16,13 s contra 15,75 s, diferencia
+      irrelevante. La asimetría está toda del lado del restore, y ahí es enorme:
+      <strong>45,32 s contra 1,91 s, unas 24 veces</strong>.</p>
+    <p>El motivo es que restaurar un dump lógico significa volver a ejecutar cada
+      <code>INSERT</code> y <strong>reconstruir todos los índices desde cero</strong>. Restaurar
+      un backup físico es copiar archivos y arrancar el proceso. Por eso, cuando alguien te
+      pregunta por RTO, el tipo de backup que elegiste ya decidió buena parte de la respuesta.</p>
+  </div>
+
+  <h3>Snapshot contra point-in-time recovery</h3>
+
+  <p>Un backup te devuelve a <em>un</em> momento: el que se sacó. PITR combina un base backup
+    con archivado continuo del WAL, así que restaurás la base y después reproducís el log hasta
+    el segundo que elijas.</p>
+
+  <p>El caso que justifica la complejidad extra es siempre el mismo, y es el error humano.
+    Alguien borra las filas equivocadas a las 14:32. Con snapshots nocturnos perdés un día de
+    negocio. Con PITR restaurás a las 14:31 y perdés un minuto. Esa diferencia suele terminar la
+    conversación de costos ahí mismo.</p>
+
+  <pre><code><span class="c">-- base backup + archivado continuo del WAL = PITR</span>
+pgbackrest --stanza=prod backup --type=full
+archive_command = 'pgbackrest --stanza=prod archive-push %p'
+
+<span class="c">-- restaurar al segundo ANTERIOR al DELETE</span>
+pgbackrest --stanza=prod restore \
+  --type=time --target="2026-07-28 14:31:00" --target-action=promote</code></pre>
+
+  <h3>La regla 3-2-1, con un agregado</h3>
+
+  <p>Tres copias, en dos medios distintos, una fuera del sitio. En la nube conviene agregarle
+    <strong>fuera de la cuenta</strong>: backups en otra cuenta con retención de solo escritura,
+    para que una credencial comprometida no pueda borrar tu base y tus backups en la misma
+    tarde. Le pasó a empresas reales.</p>
+
+  <h2 id="slot">El error que me comí armando esta lección</h2>
+
+  <p>Armé una réplica de streaming de verdad para medir el lag. La levanté con
+    <code>pg_basebackup</code>, la arranqué, y quedó así:</p>
+
+  <pre><code>FATAL:  could not receive data from WAL stream:
+ERROR:  requested WAL segment 000000010000000100000052 has already been removed</code></pre>
+
+  <p>La standby arrancó bien, entró en recovery, y no pudo alcanzar al primario nunca. Entre que
+    saqué el base backup y la arranqué, restauré un dump de 3 GB en el mismo servidor: eso
+    generó tanto WAL que el primario recicló los segmentos que la réplica todavía necesitaba.</p>
+
+  <div class="callout key">
+    <span class="label">La lección de los replication slots</span>
+    <p>Un <strong>replication slot</strong> le dice al primario "no tires este WAL hasta que la
+      réplica lo haya consumido". Sin slot, el primario recicla a su ritmo y una réplica que se
+      atrasa un poco queda inservible, con este error exacto. Con slot,
+      <code>pg_basebackup -C -S nombre_del_slot -R</code>, arrancó y quedó en
+      <code>streaming</code> sin tocar nada más.</p>
+    <p>Y el reverso, que es el que aparece en las postmortems: un slot cuyo consumidor
+      desapareció y que nadie borró hace que el primario retenga WAL <strong>para siempre</strong>,
+      hasta llenar el disco y apagarse. Las dos caras del mismo mecanismo. Una alerta sobre
+      <code>pg_replication_slots WHERE NOT active</code> cubre la segunda.</p>
+    <pre><code>SELECT slot_name, active, wal_status,
+       pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn))
+FROM pg_replication_slots;</code></pre>
+  </div>
+
+  <h2 id="probar">Un backup sin restore probado no es un backup</h2>
+
+  <p>Esta es la parte que quiero que digas con énfasis, porque es donde se cae casi toda la
+    gente en la entrevista y también en producción.</p>
+
+  <p>Un mecanismo que nunca corrió en serio tiene probabilidad desconocida de funcionar, y vas a
+    descubrir el resultado durante tu peor incidente. Lo que convierte un diagrama en una
+    garantía es ejercitarlo: restore automático semanal a una instancia descartable, con
+    asserts de cantidad de filas, midiendo cuánto tardó, y con una alerta si ese tiempo supera
+    tu RTO.</p>
+
+  <p>Fijate el detalle: <strong>medir el tiempo del restore</strong> te da un RTO real que podés
+    decirle al negocio, en vez de un número estimado. Y si el restore empieza a tardar más que
+    el objetivo, querés enterarte ese martes, no durante la caída.</p>
+
+  <div class="callout trap">
+    <span class="label">Una opinión discutible, para que la discutas</span>
+    <p>Prefiero un sistema de <strong>tres nueves con un restore probado todas las semanas</strong>
+      antes que uno de cuatro nueves con failover automático que nunca se ejercitó. El segundo
+      se ve mejor en el diagrama y tiene una varianza que no podés acotar.</p>
+    <p>No es una posición unánime: alguien te va a decir, con razón, que el failover automático
+      cubre el caso frecuente (se muere una máquina) y el restore cubre el raro. Mi respuesta es
+      que el caso raro es el que te borra la empresa, y que un mecanismo no probado suele fallar
+      de formas que no anticipaste. Vale la pena que tengas tu propia posición armada acá,
+      porque es el tipo de repregunta con la que un entrevistador te empuja para ver si repetís
+      o pensás.</p>
+  </div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz
+    data-note="Las réplicas protegen contra fallas de hardware. Los backups protegen contra errores humanos y de la aplicación, que son la causa más común de pérdida de datos.">
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Alguien corre <code>DELETE</code> sin <code>WHERE</code> en producción a las
+      14:32 y tenés tres réplicas de streaming sanas. ¿Qué te salva?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="La replicación es fiel: el DELETE llegó a las tres en milisegundos. Solo te salva un backup con PITR.">
+        Ninguna réplica, el delete se replicó también</button>
+      <button class="opt"
+        data-explain="Promover una réplica te da una copia que también tiene las filas borradas.">
+        Promover una réplica devuelve las filas borradas</button>
+      <button class="opt"
+        data-explain="Síncrona significa que el commit espera confirmación, no que guarde versiones anteriores.">
+        La réplica síncrona conserva el estado anterior</button>
+      <button class="opt"
+        data-explain="A milisegundos de latencia no hay ventana humana para reaccionar a tiempo.">
+        Basta con detener la replicación a tiempo</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Tu API está en 99,95 %, tu base en 99,95 % y tu cache en 99,9 %. La API necesita
+      a las dos para responder. ¿Cuál es la disponibilidad del conjunto?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Las dependencias en serie se multiplican: 0,9995 x 0,9995 x 0,999 = 99,8001 %.">
+        99,80 %, unas 17,5 horas al año</button>
+      <button class="opt"
+        data-explain="Ese es el número si la cache es opcional, o sea si la sacás de la cadena.">
+        99,90 %, unas 8,8 horas al año</button>
+      <button class="opt"
+        data-explain="No se toma la peor ni la mejor de las tres: se multiplican todas entre sí.">
+        99,95 %, unas 4,4 horas al año</button>
+      <button class="opt"
+        data-explain="Componer servicios nunca mejora la disponibilidad: solo puede empeorarla.">
+        99,99 %, unos 53 minutos al año</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Medido acá: restaurar el dump de una base de 3251 MB tardó 45,32 s; arrancar sobre el base backup, 1,91 s.">
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Tenés 3 TB de datos y el negocio te pide un RTO de 30 minutos. ¿Qué estrategia
+      de backup elegís como base?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El restore físico es copiar archivos y arrancar. El lógico reejecuta los INSERT y reconstruye todos los índices.">
+        Base backup físico, porque el restore es rápido</button>
+      <button class="opt"
+        data-explain="El tamaño del archivo no es la restricción: la restricción es el tiempo de restore.">
+        Dump lógico, porque el archivo generado pesa menos</button>
+      <button class="opt"
+        data-explain="Una réplica cubre falla de hardware, no error humano ni corrupción de datos.">
+        Réplica en otra región, que ya está lista</button>
+      <button class="opt"
+        data-explain="La frecuencia define el RPO. Acá el requisito es de RTO, que es otra cosa.">
+        Snapshot semanal, porque el RTO no lo exige</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Las tres palabras no son sinónimos</li>
+    <li>Los dos números los pone el negocio</li>
+    <li>La aritmética de las nueves</li>
+    <li>Las réplicas no son backups</li>
+    <li>Snapshot contra PITR</li>
+    <li>Lo que hace que exista de verdad</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Las tres palabras no son sinónimos.</b> Redundancia es tener más de uno, y es una
+      precondición que sola no garantiza nada. Tolerancia a fallos es que el sistema siga
+      andando cuando uno falla, automáticamente, sin que intervenga una persona: dos nodos sin
+      health check y sin promoción automática te dan todo el costo de la redundancia y ninguno
+      de los beneficios, porque la recuperación sigue esperando a que alguien se despierte y
+      actúe. Y disponibilidad es el resultado medido, en nueves. Es una consecuencia, no un
+      diseño.</p>
+
+    <p><b>Los dos números los pone el negocio.</b> Antes de proponer arquitectura pregunto dos
+      cosas: cuántos datos podemos perder, que es el recovery point objective, y cuánto tiempo
+      podemos estar caídos, que es el recovery time objective. Los dos son decisiones de
+      negocio, no técnicas, y hasta que alguien me los dé no puedo decir si una arquitectura
+      alcanza. Solo puedo describir qué hace. Para analytics perder unos segundos está
+      perfecto; para pagos no. Convertir eso en una decisión explícita y documentada, en vez de
+      un default que alguien configuró hace años, es la contribución senior acá.</p>
+
+    <p><b>La aritmética de las nueves.</b> Tres nueves son ocho horas y media de caída por año,
+      cuatro nueves son cincuenta y dos minutos, cinco nueves son cinco minutos, que
+      básicamente saca a cualquier humano del camino de recuperación. Y cada nueve extra
+      multiplica el costo alrededor de diez veces. Lo importante es que las dependencias en
+      serie se multiplican: una API de 99,95 que necesita una base de 99,95 y una cache de 99,9
+      da 99,80, o sea diecisiete horas y media por año. De ahí sale una consecuencia que me
+      gusta mucho: hacer que la cache sea opcional mejora la disponibilidad más que volverla
+      redundante, porque la saca de la ecuación, y eso además es más barato. Esa cuenta explica
+      por qué las cadenas largas de dependencias arruinan la disponibilidad aunque cada pieza se
+      vea sana.</p>
+
+    <p><b>Las réplicas no son backups.</b> Es el punto que siempre hago explícito. Un
+      <code>DROP TABLE</code> o un update mal escrito se replica a todas las réplicas en
+      milisegundos, correctamente, porque la replicación es fiel y ese es el problema. La
+      replicación te protege contra que se rompa una máquina. Los backups te protegen contra
+      que se rompa una persona o una aplicación, que es la causa mucho más frecuente de pérdida
+      de datos. Son dos controles para dos amenazas distintas y ninguno reemplaza al otro.</p>
+
+    <p><b>Snapshot contra PITR.</b> Hay dos tipos de backup: el dump lógico, que es SQL portable
+      y te deja restaurar en otra versión mayor o una sola tabla, y el base backup físico, que
+      copia los archivos de datos y está atado a la misma versión y plataforma. Los medí sobre
+      una base de tres gigas: sacar el backup tardó lo mismo, dieciséis segundos los dos, pero
+      restaurar el dump tardó cuarenta y cinco segundos y arrancar sobre el backup físico tardó
+      dos, unas veinticuatro veces, porque restaurar un dump reejecuta cada insert y reconstruye
+      todos los índices. Y el point-in-time recovery es el base backup más el archivado continuo
+      del WAL, que te deja restaurar a cualquier segundo. Lo que lo justifica es el error
+      humano: con snapshots nocturnos perdés un día de negocio, con PITR restaurás al minuto
+      anterior al desastre.</p>
+
+    <p><b>Lo que hace que exista de verdad.</b> Un backup que nunca se restauró es una hipótesis,
+      no un backup, y lo mismo vale para un failover que nunca se ejercitó. Así que lo que pido
+      es un restore automático programado a una instancia descartable, con asserts sobre los
+      datos y midiendo el tiempo que tarda, con alerta si supera el RTO. Eso te da dos cosas: la
+      confianza de que funciona, y un RTO medido que podés decirle al negocio en vez de
+      estimarlo. Si tengo que elegir, prefiero tres nueves con un restore probado todas las
+      semanas antes que cuatro nueves con un failover automático que nunca corrió, porque de ese
+      segundo no puedo acotar la varianza y me voy a enterar en el peor momento posible.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"Tenemos réplicas, así que estamos cubiertos"</td>
+          <td>"Las réplicas cubren falla de hardware; para error humano necesito backups con PITR"</td>
+        </tr>
+        <tr>
+          <td>"Diseñaría para cinco nueves"</td>
+          <td>"Primero pregunto cuánto cuesta una hora de caída, y de ahí salen los nueves"</td>
+        </tr>
+        <tr>
+          <td>"Tengo redundancia, entonces tengo tolerancia a fallos"</td>
+          <td>"Redundancia sin promoción automática es costo sin beneficio: la recuperación sigue siendo manual"</td>
+        </tr>
+        <tr>
+          <td>"Hacemos backup todas las noches"</td>
+          <td>"Hacemos backup y probamos el restore semanal, midiendo si entra en el RTO"</td>
+        </tr>
+        <tr>
+          <td>"Todos los componentes están en 99,9 %"</td>
+          <td>"En serie se multiplican: cinco de 99,9 % dan 99,5 %, o sea 43 horas al año"</td>
+        </tr>
+        <tr>
+          <td>"El backup físico es más rápido siempre"</td>
+          <td>"Sacarlo tarda parecido; la diferencia está en el restore, y ahí es de 24 veces"</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://www.postgresql.org/docs/16/continuous-archiving.html">PostgreSQL ·
+      Continuous Archiving and Point-in-Time Recovery</a>. La elegí porque explica PITR desde el
+      mecanismo (base backup más replay del WAL) y no desde los comandos de una herramienta,
+      así que te queda el modelo mental y después la herramienta es un detalle. Leé al menos
+      hasta <em>Recovering Using a Continuous Archive Backup</em>.</p>
+    <p>Para la parte de diseño, <strong>DDIA</strong> capítulo 1, <em>Reliable, Scalable and
+      Maintainable Applications</em>, en
+      <code>reader/coding/books/designing-data-intensive-applications-the-big-ideas-behind-r/chapters/</code>.
+      Kleppmann distingue fault y failure con precisión, que es la base de toda esta lección, y
+      argumenta que los errores humanos son la causa dominante de caídas.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Pedime el ejercicio de la cuenta.</strong> Traeme el diagrama de dependencias de
+      algo que hayas trabajado y calculamos juntos la disponibilidad compuesta. Es un ejercicio
+      de diez minutos y suele dar un número bastante peor del esperado, que es la parte útil.
+      También podemos armar tu respuesta a "diseñá para alta disponibilidad" con RPO y RTO
+      inventados por vos, para practicar el reflejo de preguntar antes de proponer.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0501-escalar-una-base.html">&larr; Lección 51</a>
+    <a class="primary" href="0503-como-guarda-los-bytes.html">Siguiente: cómo guarda los bytes &rarr;</a>
+    <a href="../reference/databases.html">Referencia: Databases</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>

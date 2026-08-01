@@ -1,0 +1,338 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 04 · El orden lógico de una query</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 04 · SQL</p>
+    <h1>El orden lógico de una query</h1>
+    <p class="standfirst">"¿Cómo se construyen las queries?" es una pregunta sobre este orden.
+      SQL se escribe en una secuencia y se evalúa en otra, y esa diferencia explica la mitad de
+      las dudas de sintaxis y varios bugs que no dan error.</p>
+    <div class="meta-row">
+      <span>15 minutos</span>
+      <span>Corpus: <code>sql-05</code>, <code>sql-17</code></span>
+      <span>Ejemplos verificados en PostgreSQL 16.13</span>
+    </div>
+  </header>
+
+  <h2 id="los-dos-ordenes">Los dos órdenes</h2>
+
+  <p>Escribís una query en este orden:</p>
+
+  <pre><code>SELECT … FROM … JOIN … WHERE … GROUP BY … HAVING … ORDER BY … LIMIT …</code></pre>
+
+  <p>Pero el motor la evalúa en <strong>este otro</strong>:</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>#</th><th>Etapa</th><th>Qué hace</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><code>FROM</code> / <code>JOIN</code></td>
+          <td>Arma el conjunto de filas de trabajo.</td></tr>
+        <tr><td>2</td><td><code>WHERE</code></td>
+          <td>Descarta <strong>filas</strong>.</td></tr>
+        <tr><td>3</td><td><code>GROUP BY</code></td>
+          <td>Colapsa las filas en grupos.</td></tr>
+        <tr><td>4</td><td><code>HAVING</code></td>
+          <td>Descarta <strong>grupos</strong>.</td></tr>
+        <tr><td>5</td><td><code>SELECT</code></td>
+          <td>Proyecta las columnas, calcula expresiones y
+            <strong>recién acá</strong> existen los alias y las window functions.</td></tr>
+        <tr><td>6</td><td><code>DISTINCT</code></td>
+          <td>Elimina duplicados de lo proyectado.</td></tr>
+        <tr><td>7</td><td><code>ORDER BY</code></td>
+          <td>Ordena. Como viene después del <code>SELECT</code>, acá los alias
+            <strong>sí</strong> existen.</td></tr>
+        <tr><td>8</td><td><code>LIMIT</code> / <code>OFFSET</code></td>
+          <td>Recorta.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <aside class="side">Este es el orden <strong>lógico</strong>, o sea la semántica. El motor
+    después reordena todo lo que quiera para optimizar, siempre que el resultado sea el mismo.
+    Por eso el plan de <a href="0003-leer-explain-analyze.html">la lección anterior</a> no se
+    parece a esta lista.</aside>
+
+  <h2 id="consecuencias">Las cuatro consecuencias que se preguntan</h2>
+
+  <h3>1. El alias existe en <code>ORDER BY</code> pero no en <code>WHERE</code></h3>
+
+  <p>Porque el <code>WHERE</code> se evalúa en el paso 2 y el alias nace en el paso 5. Probado:</p>
+
+  <pre><code>SELECT total * 2 AS doble FROM orders WHERE doble &gt; 100;
+<span class="c">-- ERROR: column "doble" does not exist</span>
+
+SELECT total * 2 AS doble FROM orders ORDER BY doble DESC LIMIT 1;
+<span class="c">-- funciona: 1000.00</span></code></pre>
+
+  <p>Si necesitás filtrar por el alias, repetís la expresión en el <code>WHERE</code> o metés la
+    query en una subquery o CTE. No es un capricho del motor: en el momento de filtrar, esa
+    columna todavía no fue calculada.</p>
+
+  <h3>2. <code>WHERE</code> filtra filas, <code>HAVING</code> filtra grupos</h3>
+
+  <p>El <code>WHERE</code> corre antes de agrupar y el <code>HAVING</code> después, y por eso
+    <code>HAVING</code> puede usar agregaciones y <code>WHERE</code> no.</p>
+
+  <pre><code>SELECT customer_id, count(*) AS pedidos
+FROM orders
+WHERE status = 'paid'        <span class="c">-- descarta filas ANTES de agrupar</span>
+GROUP BY customer_id
+HAVING count(*) &gt; 10;        <span class="c">-- descarta grupos DESPUÉS de agrupar</span></code></pre>
+
+  <p>Como regla de performance: <strong>todo lo que puedas poner en el <code>WHERE</code>,
+    ponelo ahí</strong>. Filtrar antes de agrupar significa agrupar menos filas.</p>
+
+  <h3>3. Las window functions no se pueden usar en el <code>WHERE</code></h3>
+
+  <p>Se calculan en el paso 5, junto con el resto del <code>SELECT</code>, o sea después de
+    filtrar y agrupar. Si querés filtrar por el resultado de una, necesitás envolverla:</p>
+
+  <pre><code><span class="c">-- ERROR: window functions are not allowed in WHERE</span>
+SELECT id, row_number() OVER (ORDER BY total DESC) AS r
+FROM orders WHERE r &lt;= 3;
+
+<span class="c">-- así sí</span>
+SELECT * FROM (
+  SELECT id, row_number() OVER (ORDER BY total DESC) AS r FROM orders
+) t WHERE r &lt;= 3;</code></pre>
+
+  <h3>4. <code>ON</code> contra <code>WHERE</code> en un <code>LEFT JOIN</code></h3>
+
+  <p>Esta es la que produce bugs silenciosos, porque no da error: da un resultado distinto.</p>
+
+  <p>La condición del <code>ON</code> se aplica <strong>mientras</strong> se arma el join, o sea
+    antes de rellenar con <code>NULL</code> las filas sin match. La del <code>WHERE</code> se
+    aplica <strong>después</strong>. Y como cualquier comparación contra <code>NULL</code> da
+    falso, el <code>WHERE</code> elimina justo las filas que el <code>LEFT JOIN</code> agregó.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Estas dos queries buscan clientes de Rosario con sus pedidos cancelados.
+      ¿Dan el mismo resultado? Decidí antes de abrir.</p>
+    <pre><code><span class="c">-- A: la condición en el ON</span>
+SELECT count(*) FROM customers c
+LEFT JOIN orders o ON o.customer_id = c.id AND o.status = 'cancelled'
+WHERE c.city = 'Rosario';
+
+<span class="c">-- B: la condición en el WHERE</span>
+SELECT count(*) FROM customers c
+LEFT JOIN orders o ON o.customer_id = c.id
+WHERE c.city = 'Rosario' AND o.status = 'cancelled';</code></pre>
+    <button class="reveal-btn">Ver el resultado real</button>
+    <div class="hidden-body">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Query</th><th>Filas</th><th>Con pedido</th><th>Qué pasó</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><strong>A</strong> (en el <code>ON</code>)</td>
+              <td><strong>51.561</strong></td><td>49.862</td>
+              <td>Los 1.699 clientes de Rosario <strong>sin</strong> pedidos cancelados
+                aparecen igual, con <code>NULL</code> en las columnas de <code>orders</code>.</td>
+            </tr>
+            <tr>
+              <td><strong>B</strong> (en el <code>WHERE</code>)</td>
+              <td>49.862</td><td>49.862</td>
+              <td>Esos 1.699 <strong>desaparecieron</strong>. El <code>LEFT JOIN</code> se
+                convirtió en un <code>INNER JOIN</code> de hecho.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Si tu pregunta de negocio era "clientes de Rosario y, si tienen, sus cancelaciones",
+        la query B está <strong>mal</strong> y nunca te lo va a decir. Peor: si querías encontrar
+        los clientes <em>sin</em> cancelaciones, con B te da cero y parece un dato válido.</p>
+    </div>
+  </div>
+
+  <div class="callout key">
+    <span class="label">La regla</span>
+    <p>En un <code>LEFT JOIN</code>, las condiciones sobre la tabla <strong>de la derecha</strong>
+      van en el <code>ON</code>. Las condiciones sobre la tabla <strong>de la izquierda</strong>
+      van en el <code>WHERE</code>. Si ponés una de la derecha en el <code>WHERE</code>, estás
+      escribiendo un <code>INNER JOIN</code> con pasos de más.</p>
+  </div>
+
+  <h2 id="performance">De la semántica a la performance</h2>
+
+  <p>Entendido el orden lógico, la segunda mitad de "cómo se construyen las queries" es
+    escribirlas de forma que el motor las pueda optimizar.</p>
+
+  <dl>
+    <dt>Predicados sargables</dt>
+    <dd>No envolver la columna en funciones. Es lo que viste medido en la
+      <a href="0003-leer-explain-analyze.html#planes">lección 03</a>: 422 ms contra 1,5 ms
+      por reescribir <code>date_trunc(col) = X</code> como un rango.</dd>
+
+    <dt>Orden de las columnas en un índice compuesto</dt>
+    <dd>Primero las de <strong>igualdad</strong>, después la de <strong>rango</strong>, después
+      la de <strong>ordenamiento</strong>. Y vale la regla del prefijo izquierdo: un índice
+      sobre <code>(a, b, c)</code> sirve para buscar por <code>a</code>, por <code>a, b</code> y
+      por <code>a, b, c</code>, pero no para buscar solo por <code>b</code>.</dd>
+
+    <dt>Evitar <code>SELECT *</code></dt>
+    <dd>Además de transferir datos que nadie usa, te tapa la posibilidad de un
+      <code>Index Only Scan</code>: si pedís columnas que no están en el índice, hay que ir a la
+      tabla igual.</dd>
+
+    <dt>Paginación por keyset</dt>
+    <dd><code>WHERE id &gt; :ultimo ORDER BY id LIMIT 20</code> en vez de
+      <code>OFFSET 100000</code>, que obliga a leer y descartar cien mil filas para devolver
+      veinte. Tiene un costo que casi nunca se menciona: perdés el "saltar a la página 47" y el
+      contador de páginas totales, porque no sabés cuántas hay sin contar todo. Si el diseño de
+      la UI ya tiene la paginación numerada, esto es una discusión con producto, no un cambio de
+      query.</dd>
+
+    <dt>N+1</dt>
+    <dd>Una query por fila del resultado anterior. Se ataca con un <code>IN</code>, con un join,
+      o con el <em>eager loading</em> del ORM. Es el problema de performance más común de
+      cualquier aplicación con ORM.</dd>
+
+    <dt>CTEs</dt>
+    <dd>Hasta PostgreSQL 11 eran una barrera de optimización: el planner no podía empujar
+      predicados adentro. <strong>Desde la 12 se inlinean</strong> si no son recursivas y se
+      usan una sola vez. Si querés la barrera vieja a propósito, la pedís con
+      <code>MATERIALIZED</code>.</dd>
+  </dl>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">¿Por qué podés usar un alias del <code>SELECT</code> en el <code>ORDER BY</code>
+      pero no en el <code>WHERE</code>?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El WHERE se evalúa en el paso 2 y el SELECT en el 5: cuando filtra, el alias todavía no existe.">
+        Porque el WHERE se evalúa antes del SELECT</button>
+      <button class="opt"
+        data-explain="No es una limitación de sintaxis arbitraria sino del orden de evaluación.">
+        Porque el estándar de SQL lo prohíbe expresamente</button>
+      <button class="opt"
+        data-explain="Los alias son válidos en ORDER BY porque para entonces ya fueron calculados.">
+        Porque los alias no existen fuera del SELECT</button>
+      <button class="opt"
+        data-explain="El índice no tiene nada que ver: es puro orden lógico de evaluación.">
+        Porque el WHERE necesita usar siempre un índice</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Verificado con datos reales: la versión con la condición en el WHERE perdió 1.699 filas sin avisar de nada.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">En un <code>LEFT JOIN</code>, ponés una condición sobre la tabla derecha en el
+      <code>WHERE</code>. ¿Qué pasa?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Como cualquier comparación contra NULL da falso, se eliminan las filas sin match.">
+        Se comporta como un INNER JOIN</button>
+      <button class="opt"
+        data-explain="Da el mismo plan pero un resultado distinto, y ahí está la trampa.">
+        Da el mismo resultado, más lento</button>
+      <button class="opt"
+        data-explain="No hay error: el bug es silencioso, que es lo que lo hace peligroso.">
+        Postgres tira un error de sintaxis</button>
+      <button class="opt"
+        data-explain="Las filas sin match se pierden en vez de conservarse con NULL.">
+        Rellena las filas faltantes con NULL</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Tenés un índice sobre <code>(country, city, signed_up)</code>. De estos cuatro
+      filtros, ¿para cuál <strong>no</strong> sirve?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Sin la primera columna del índice, el prefijo izquierdo se rompe y el índice no aplica.">
+        Filtrar únicamente por la columna city</button>
+      <button class="opt"
+        data-explain="Usa el prefijo izquierdo completo: es el mejor caso para ese índice.">
+        Filtrar por country y también city</button>
+      <button class="opt"
+        data-explain="Usa la primera columna del índice, así que sirve aunque sea parcialmente.">
+        Filtrar únicamente por la columna country</button>
+      <button class="opt"
+        data-explain="Usa las tres columnas en el orden del índice: aprovecha todo el índice.">
+        Filtrar por las tres columnas juntas</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Los dos órdenes</li>
+    <li>El orden lógico</li>
+    <li>Qué resuelve saberlo</li>
+    <li>El caso del ON contra el WHERE</li>
+    <li>Y para que sea rápida</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Los dos órdenes.</b> La clave de cómo se construye una query es que SQL se escribe en
+      un orden y se evalúa en otro. Se escribe <code>SELECT</code>, <code>FROM</code>,
+      <code>WHERE</code>, <code>GROUP BY</code>, <code>HAVING</code>, <code>ORDER BY</code>,
+      <code>LIMIT</code>, pero no es el orden en que las cosas pasan.</p>
+
+    <p><b>El orden lógico.</b> Primero se evalúa el <code>FROM</code> con los joins, que arma el
+      conjunto de filas. Después el <code>WHERE</code>, que descarta filas. Después el
+      <code>GROUP BY</code>, que las colapsa en grupos. Después el <code>HAVING</code>, que
+      descarta grupos. Después la proyección del <code>SELECT</code>, junto con las window
+      functions. Después el <code>DISTINCT</code>, después el <code>ORDER BY</code> y por último
+      el <code>LIMIT</code>.</p>
+
+    <p><b>Qué resuelve saberlo.</b> Ese orden explica de una casi todas las dudas de sintaxis.
+      Por qué no podés usar un alias del <code>SELECT</code> en el <code>WHERE</code>, porque
+      cuando el <code>WHERE</code> corre ese alias todavía no fue calculado, pero sí podés
+      usarlo en el <code>ORDER BY</code>, que viene después. Por qué el <code>WHERE</code>
+      filtra filas y el <code>HAVING</code> filtra grupos. Y por qué una window function no
+      puede ir en el <code>WHERE</code>: se calcula en la proyección, así que hay que envolverla
+      en una subquery o un CTE.</p>
+
+    <p><b>El caso del ON contra el WHERE.</b> Es el que más bugs produce porque no da error. En
+      un <code>LEFT JOIN</code>, una condición en el <code>ON</code> se aplica mientras se arma
+      el join, antes de completar con <code>NULL</code>, así que las filas de la izquierda
+      sobreviven. La misma condición en el <code>WHERE</code> se aplica después, y como comparar
+      contra <code>NULL</code> da falso, elimina justo esas filas y te convierte el
+      <code>LEFT JOIN</code> en un <code>INNER JOIN</code> sin avisarte. La regla que uso: las
+      condiciones sobre la tabla de la derecha van en el <code>ON</code>, las de la izquierda en
+      el <code>WHERE</code>.</p>
+
+    <p><b>Y para que sea rápida.</b> Después de la semántica viene escribirla para que el motor
+      la pueda optimizar. Predicados sargables, o sea sin funciones envolviendo la columna,
+      porque eso inhabilita el índice. Índices compuestos con las columnas de igualdad primero,
+      después el rango y después el orden, respetando el prefijo izquierdo. Nada de
+      <code>SELECT *</code>, que además de transferir de más te tapa el
+      <code>Index Only Scan</code>. Paginación por keyset en vez de <code>OFFSET</code> grande.
+      Y atacar los N+1 con un <code>IN</code> o un join.</p>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://use-the-index-luke.com/">Use The Index, Luke!</a> de Markus Winand. Es
+      un libro entero gratis online sobre cómo escribir queries que los índices puedan servir,
+      agnóstico de motor. Los capítulos de índices compuestos y de paginación son los que más se
+      aplican a lo que viste acá.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Este es un buen tema para practicar al revés.</strong> Pedime que te tire una
+      query con un bug de <code>ON</code>/<code>WHERE</code> o de <code>HAVING</code> y
+      encontralo vos. Detectar el bug ajeno es más difícil que evitar el propio, y es lo que te
+      van a pedir en un code review.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0003-leer-explain-analyze.html">&larr; Lección 03</a>
+    <a class="primary" href="0005-state-props-refs.html">Siguiente: state, props y refs &rarr;</a>
+    <a href="../reference/explain-analyze.html">Referencia: EXPLAIN</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>

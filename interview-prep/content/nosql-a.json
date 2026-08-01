@@ -1,0 +1,465 @@
+{
+  "topic": "nosql",
+  "questions": [
+    {
+      "n": 1,
+      "id": "nosql-01",
+      "tag": "NoSQL families",
+      "question": "What are the main families of NoSQL databases and what is each one actually good at?",
+      "intuition": {
+        "line": "NoSQL is not one thing: it is four different data models, each giving up query flexibility for something specific.",
+        "say": "The term NoSQL is unhelpful because it groups together databases that have almost nothing in common except not being relational. What they do share is a trade. A relational database lets you ask any question you can express in SQL, and pays for that flexibility with joins, coordination, and limits on how far it scales horizontally. Each NoSQL family gives up some of that query flexibility in exchange for something concrete. A key-value store gives up everything except lookup by key, and in return gives you constant-time access and easy horizontal scaling. A document store gives up joins and gives you a data model that matches how your application actually thinks about an object. A wide-column store gives up ad hoc queries and gives you enormous write throughput across many machines. A graph database gives up tabular simplicity and gives you traversal that stays cheap no matter how deep you go. So the useful question is never should I use NoSQL. It is: which specific trade do I need?"
+      },
+      "headline": "Document, key-value, wide-column and graph: four different data models, each optimizing a different access pattern.",
+      "points": [
+        {
+          "point": "Key-value (Redis, DynamoDB): O(1) lookup by key. Fastest possible, zero query flexibility.",
+          "say": "Key-value stores give you constant-time access by primary key and essentially nothing else. That constraint is the feature: because there is only one access pattern, it is trivially fast and trivially shardable. Sessions, caches, feature flags, rate limit counters: anywhere you always know the key."
+        },
+        {
+          "point": "Document (MongoDB, Couchbase): self-contained JSON documents, queryable by any field, flexible schema.",
+          "say": "Document stores hold self-contained JSON-like documents and let you query and index any field inside them. They fit aggregates that are read and written as a unit, a product with its variants, an order with its line items, where the whole object is naturally one record and you rarely need to join."
+        },
+        {
+          "point": "Wide-column (Cassandra, ScyllaDB, HBase): huge write throughput, queries only along the designed key.",
+          "say": "Wide-column stores are built for enormous write volume and linear scalability across many nodes, with no single point of failure. The price is that you can only query along the partition and clustering keys you designed for, so the data model is dictated entirely by the queries you enumerated in advance."
+        },
+        {
+          "point": "Graph (Neo4j, Neptune): relationships are first-class, so multi-hop traversal is constant per hop.",
+          "say": "Graph databases store relationships as direct physical pointers, so following one is a pointer hop rather than an index lookup and a join. That makes deep or variable-length traversal, fraud rings, social connections, dependency chains, dramatically faster than the equivalent recursive SQL."
+        },
+        {
+          "point": "Also: search engines (Elasticsearch), time series (InfluxDB, Timescale), and vector DBs for embeddings.",
+          "say": "Worth naming the adjacent categories too: search engines built on inverted indexes, time series databases optimized for append-heavy metric workloads, and vector databases for embedding similarity, which became mainstream with retrieval augmented generation."
+        },
+        {
+          "point": "The honest 2026 answer: Postgres does JSONB, full text and vectors well enough for most teams.",
+          "say": "And the honest answer for most teams today is that Postgres now covers a surprising amount of this: JSONB with proper indexing for documents, full text search, and pgvector for embeddings. Choosing a specialized store should be driven by a scale or access pattern you can actually name and measure, not by the category sounding modern."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "// key-value: one access pattern, sub-millisecond\nawait redis.setex(`session:${id}`, 3600, JSON.stringify(session));\n\n// document: query any field, aggregate stored together\nawait db.products.find({'variants.sku': sku, active: true});\n\n// wide-column: the key IS the query design\n// PRIMARY KEY ((tenant_id), created_at, event_id)\n//   partition = tenant_id, clustered by time desc\n\n// graph: 4 hops is cheap here, brutal in SQL\n// MATCH (a:User)-[:KNOWS*1..4]->(b:User) WHERE a.id = $id RETURN b",
+        "say": "Look at the wide-column comment specifically, because it captures the fundamental mental shift. That primary key definition is not a detail: it is the entire data model, and it decides which queries are possible before you write a single one. In a relational database you design the data and then write queries against it. Here you enumerate the queries first and design a key that serves them. Getting that backwards is the most common way teams fail with Cassandra."
+      },
+      "tradeoff": {
+        "point": "Trade-off: NoSQL trades query flexibility for scale and shape. If you cannot name the access pattern, use SQL.",
+        "say": "The framing I would give: these databases trade query flexibility for scale, or for a data shape that fits your domain better. Relational databases let you ask questions you did not anticipate, which is enormously valuable early in a product's life when you do not yet know what you will need. So if you cannot state your access patterns up front, that is a strong signal you want relational, because you will be discovering your queries as you go, and a rigid data model will fight you every time."
+      }
+    },
+    {
+      "n": 2,
+      "id": "nosql-02",
+      "tag": "CAP & PACELC",
+      "question": "Explain the CAP theorem. What is the more useful refinement of it?",
+      "intuition": {
+        "line": "When the network splits, you either stop answering or you risk answering wrongly. Pick.",
+        "say": "CAP is usually taught as pick two of three, which is misleading and gets candidates into trouble. Partition tolerance is not something you choose: networks fail, packets drop, and any system spread across machines must cope with that. So the real statement is narrower and more useful: when a partition happens, and you have two nodes that cannot talk to each other, you must choose. Either you refuse to answer, because you cannot be sure your data is current: that is choosing consistency. Or you answer with what you have and reconcile later: that is choosing availability. With a healthy network you get both, which is most of the time. And that is exactly why the more useful formulation is PACELC: if there is a Partition, choose Availability or Consistency; Else, in normal operation, choose Latency or Consistency. That second half is the trade you actually live with every day, because partitions are rare and latency is constant."
+      },
+      "headline": "During a network partition you must choose consistency or availability, and PACELC adds that even without partitions, you trade latency for consistency.",
+      "points": [
+        {
+          "point": "Consistency here means linearizability: every read sees the latest write. Not the C in ACID.",
+          "say": "First, precision, because this catches people out. The C in CAP means linearizability: every read sees the most recent write, as though there were a single copy. That is a completely different thing from the C in ACID, which is about constraints being satisfied. Conflating them is a common mistake and interviewers notice."
+        },
+        {
+          "point": "The choice only applies during a partition. With a healthy network you can have both.",
+          "say": "Second, the choice only applies during a partition. Under normal conditions a well-designed system gives you both consistency and availability. Pick two is misleading because it implies you are permanently giving something up, when actually you are deciding how to behave during a specific failure mode."
+        },
+        {
+          "point": "CP: refuse to answer rather than risk stale data. That is what a quorum system does when it loses quorum.",
+          "say": "A C P system refuses to serve rather than risk returning stale or divergent data. That is what a quorum-based system does when it loses quorum: it deliberately becomes unavailable. Etcd, ZooKeeper and a Mongo replica set that cannot elect a primary all behave this way, and for configuration and coordination data that is exactly right."
+        },
+        {
+          "point": "AP: keep answering with possibly stale data and reconcile later. Cassandra and Dynamo-style systems.",
+          "say": "An A P system keeps answering with possibly stale data and reconciles afterwards, using vector clocks, last-write-wins, or conflict-free replicated data types. Cassandra and Dynamo-style stores default here. The classic example is a shopping cart that accepts writes during a partition and merges the results: better to have a slightly odd cart than a broken checkout."
+        },
+        {
+          "point": "PACELC: if Partition, choose A or C; Else, choose Latency or Consistency. That is the everyday trade-off.",
+          "say": "PACELC is the more useful formulation because it names the everyday trade. Even with a perfectly healthy network, waiting for more replicas to acknowledge means stronger consistency and higher latency. That is a decision you make on every write, all day, and CAP does not describe it at all."
+        },
+        {
+          "point": "Most modern systems are tunable per query, so it is a per-operation decision, not a database-wide one.",
+          "say": "And in practice modern systems make this tunable per operation. Cassandra has consistency levels per query, Mongo has read and write concerns, DynamoDB has strongly and eventually consistent reads. So the real answer is that it is a per-operation decision: strong consistency for a payment, eventual for a view counter, in the same application."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "// same database, different guarantees per operation\n\n// money: must not be stale, CP-ish, slower\nawait col.findOne({_id}, {readConcern: {level: 'majority'}});\nawait col.updateOne(filter, update, {writeConcern: {w: 'majority', j: true}});\n\n// view counter: stale is fine, fast, available\nawait col.findOne({_id}, {readPreference: 'secondaryPreferred'});\nawait col.updateOne(filter, {$inc: {views: 1}}, {writeConcern: {w: 1}});\n\n// DynamoDB: 2x cost for strong consistency\nawait ddb.get({Key, ConsistentRead: true});",
+        "say": "This is the theory made practical: one database, two operations, two deliberate choices. And notice the j true on the write concern: that forces a journal flush to disk, which is durability, a completely separate axis from how many nodes acknowledged. People conflate those two constantly. Write concern is about how many replicas; the journal flag is about whether it survived a crash on the node that took it."
+      },
+      "tradeoff": {
+        "point": "Senior signal: reject the 'pick two' framing and talk about per-operation tunability instead.",
+        "say": "The senior signal in this question is refusing the pick-two framing. CAP is a proof about a narrow formal model, not a menu for choosing databases. What an interviewer actually wants to hear is that you understand consistency as a spectrum you tune per operation, based on what the business can tolerate for that specific piece of data, and that you can give an example of each in the same system."
+      }
+    },
+    {
+      "n": 3,
+      "id": "nosql-03",
+      "tag": "Consistency models",
+      "question": "What is eventual consistency, and what weaker-than-strong guarantees are actually useful?",
+      "intuition": {
+        "line": "Eventual consistency promises everyone agrees eventually, and says nothing about what you see in the meantime.",
+        "say": "Eventual consistency is a much weaker promise than it sounds. Formally it says: if writes stop, all replicas will eventually converge. Notice what that does not say. It does not say when. It does not say what you might read along the way. And critically, it does not stop you from seeing time go backwards: reading a value, then reading an older value a moment later because your second request hit a different replica. That is why the interesting part of this topic is not eventual consistency itself, it is the session guarantees that sit between eventual and strong. Read your writes: you always see your own changes. Monotonic reads: you never go backwards. Causal consistency: things that caused each other are seen in order by everyone. Those are what make an eventually consistent system usable by real humans, because the anomalies users actually notice are almost always violations of those, not of full linearizability."
+      },
+      "headline": "Eventual consistency only promises convergence with no further writes: session guarantees are what make it usable.",
+      "points": [
+        {
+          "point": "Eventual consistency: if writes stop, all replicas eventually converge. It says nothing about when.",
+          "say": "The formal promise is only that replicas converge once writes stop. No bound on how long, and no guarantee about what you observe in the meantime. Stated that plainly, it is obviously not enough on its own to build a good user experience on."
+        },
+        {
+          "point": "Read-your-writes: you always see your own updates. The one users notice immediately if missing.",
+          "say": "Read your writes is the guarantee users notice instantly when it is missing. They post a comment, the page reloads from a replica that has not caught up, and their comment is gone. Users do not interpret that as replication lag: they interpret it as your app losing their data, and they post it again."
+        },
+        {
+          "point": "Monotonic reads: you never see time go backwards, the classic bug when hitting different replicas.",
+          "say": "Monotonic reads means you never see time go backwards. Without it, two consecutive requests landing on different replicas can show a newer value and then an older one. That is what makes a list flicker between states or a counter jump down, and it is maddening to reproduce because it depends on which replica you hit."
+        },
+        {
+          "point": "Causal consistency: operations that are causally related are seen in order by everyone. Usually strong enough.",
+          "say": "Causal consistency preserves the order of causally related operations for every observer: a reply never appears before the message it answers. It is the strongest model that can still be highly available during a partition, and for most applications it is genuinely enough."
+        },
+        {
+          "point": "Practical fixes: route a user to one replica by session, or read from the primary right after a write.",
+          "say": "The practical implementations are simple. Pin a user's session to one replica, which gives monotonic reads for free. Read from the primary for a few seconds after that user writes. Or pass a logical timestamp with the request: Mongo's causally consistent sessions do exactly this, refusing to read from a replica that has not caught up to your own write."
+        },
+        {
+          "point": "Design around it in the UI too: optimistic updates hide replication lag from the user entirely.",
+          "say": "And design the interface for it. An optimistic update renders the user's own change immediately from local state, so replication lag is invisible to the one person who would notice. That is often cheaper and better than forcing strong consistency on the read path, and it is why modern frontends feel fast on eventually consistent backends."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "// read-your-writes via a causally consistent session\nconst session = client.startSession({causalConsistency: true});\nawait orders.insertOne({_id, total}, {session});\nawait orders.findOne({_id}, {session}); // guaranteed to see it\n\n// or: read from primary for N seconds after a write\nconst pref = Date.now() - lastWriteAt < 5000? 'primary': 'secondaryPreferred';\n\n// monitor the actual lag, this is what you alert on\ndb.adminCommand({replSetGetStatus: 1}); // optimeDate per member",
+        "say": "The session approach is the clean one: the driver tracks a cluster time and will not read from a replica that has not caught up to your own write, so you get read-your-writes without giving up replica reads entirely. And the last line matters operationally: replication lag is the metric that turns eventual consistency from an abstract property into a page at three in the morning, so it needs an alert."
+      },
+      "tradeoff": {
+        "point": "Trade-off: eventual consistency buys availability and read scale, and moves complexity into your application.",
+        "say": "The trade-off to be clear about is where the complexity goes. Eventual consistency buys availability, lower latency, and the ability to scale reads across many replicas. It does not remove the consistency problem: it relocates it into your application, which now has to handle staleness, conflicts and ordering. That is a fine trade for a feed and a bad one for an account balance, and the skill is knowing which is which."
+      }
+    },
+    {
+      "n": 4,
+      "id": "nosql-04",
+      "tag": "SQL vs NoSQL",
+      "question": "How do you decide between a relational database and a NoSQL store for a new service?",
+      "intuition": {
+        "line": "Every extra datastore is a permanent tax, so the question is what specifically rules out one Postgres.",
+        "say": "The way this decision usually gets made is by asking which database is best for this workload, in the abstract. That is the wrong question, because it ignores the largest cost. Every datastore you add needs backups that are tested, monitoring that someone watches, upgrades, capacity planning, security review, and at least one person who understands its failure modes at three in the morning. That cost is permanent and it is almost always undercounted, because it does not appear in the benchmark you ran. So I invert the question. Start from one Postgres and ask what specifically rules it out. Postgres today does documents with JSONB, full text search, geospatial, job queues, and vector similarity. If none of your requirements exceed what it does well, adding a second database is buying complexity you did not need. And if something genuinely does exceed it, write volume beyond one machine, sub-millisecond key-value at high rates, then you have a real reason you can defend."
+      },
+      "headline": "Default to Postgres and justify moving away: pick NoSQL when a specific access pattern or scale requirement demands it.",
+      "points": [
+        {
+          "point": "Start from the access patterns and the data shape, never from 'we expect to scale'.",
+          "say": "Start from the access patterns and the shape of the data, never from an abstract expectation of growth. Almost every team that chose a distributed database for anticipated scale paid the operational cost immediately and saw the growth much later, if ever. Optimize for the problem you have."
+        },
+        {
+          "point": "Relational wins when: you need joins, transactions across entities, ad-hoc queries, and strong constraints.",
+          "say": "Relational wins when you need joins across entities, transactions spanning several tables, ad hoc queries you have not thought of yet, and real constraints enforced by the database. Most business data is genuinely relational, orders belong to customers, invoices have line items, and fighting that shape is expensive."
+        },
+        {
+          "point": "Document wins when the aggregate is naturally one object and is read and written as a whole.",
+          "say": "A document store wins when the aggregate is genuinely one object, read and written as a unit, with structure that varies between instances. A content management system with different content types, or a product catalogue where every category has different attributes, is a natural fit that a relational schema handles awkwardly."
+        },
+        {
+          "point": "Key-value wins for one access pattern at extreme volume: sessions, caches, counters, feature flags.",
+          "say": "A key-value store wins when there is exactly one access pattern at high volume: sessions, caches, rate limit counters, feature flags. Do not put those in your primary relational database and then wonder why your connection count spikes and your cache hit ratio collapsed."
+        },
+        {
+          "point": "Wide-column wins for write-heavy time series at multi-node scale with known queries.",
+          "say": "Wide-column wins for write-heavy time series or event data at a scale that genuinely exceeds one machine, with queries you can enumerate in advance. Metrics, sensor data, message history. The key qualifier is genuinely exceeds one machine, which is a higher bar than most people assume."
+        },
+        {
+          "point": "Postgres today covers JSONB, full text, geo, queues (SKIP LOCKED) and vectors: one system to operate.",
+          "say": "And make the operational argument explicitly, because it is the one that usually decides it. One system to back up, monitor, secure, upgrade and staff. Every additional datastore multiplies that, plus it introduces the dual-write problem between them. That cost is real and it is paid every week, not just at design time."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "-- Postgres doing the 'NoSQL' jobs, one system to operate\n\n-- document store with indexed JSON\nCREATE TABLE docs (id bigserial PRIMARY KEY, body jsonb);\nCREATE INDEX ON docs USING gin (body jsonb_path_ops);\nSELECT * FROM docs WHERE body @> '{\"type\": \"invoice\", \"paid\": true}';\n\n-- job queue without a broker\nSELECT * FROM jobs WHERE state = 'ready'\nORDER BY priority DESC LIMIT 10 FOR UPDATE SKIP LOCKED;\n\n-- vector similarity search\nCREATE EXTENSION vector;\nSELECT id FROM chunks ORDER BY embedding <=> $1 LIMIT 5;",
+        "say": "I show this because it reframes the whole conversation. The decision is rarely document versus relational in the abstract: it is whether the specialized store's advantage is large enough to justify running a second database in production. For a team that already runs Postgres, the JSONB path and the SKIP LOCKED queue are available today with no new infrastructure, no new failure modes, and no new on-call knowledge required."
+      },
+      "tradeoff": {
+        "point": "Trade-off: polyglot persistence is powerful and expensive. Each store adds backups, monitoring, expertise and consistency problems.",
+        "say": "The trade-off to close on is polyglot persistence. Using the right tool for each job is genuinely powerful, and it multiplies your operational surface: more backups, more monitoring, more failure modes, more expertise to hire for, and the dual-write consistency problem between them. I would rather add the second datastore when there is a measured reason, not on day one based on a prediction."
+      }
+    },
+    {
+      "n": 5,
+      "id": "nosql-05",
+      "tag": "Document modeling",
+      "question": "In MongoDB, when do you embed a subdocument and when do you reference it?",
+      "intuition": {
+        "line": "Embed what is always read together and stays small. Reference what grows forever or is shared.",
+        "say": "This is the central design decision in a document database, and there is a clean way to think about it. Ask two questions. First, is this thing ever needed on its own, or is it only ever meaningful as part of its parent? Order line items only exist as part of an order: nobody queries line items across all orders. That is a candidate for embedding. Second, does it grow without bound? Comments on a post grow forever, and a Mongo document has a hard sixteen megabyte limit. Worse, long before you hit that limit, a document that keeps growing gets rewritten on every append and your write performance falls off a cliff. So: embed what is bounded and always read together, reference what is unbounded or shared. And there is a third consideration people miss: in Mongo, atomicity is per document. So what must change together should probably live together, because that is the only way to get it atomically without a transaction."
+      },
+      "headline": "Embed what is read together and bounded; reference what is unbounded, shared, or updated independently.",
+      "points": [
+        {
+          "point": "Embed when the child has no life of its own and is always read with the parent: an order's line items.",
+          "say": "Embed when the child has no independent existence and is always read with the parent. Order line items, an address on a user, settings on an account. One read gets everything, atomically, with no join. That is the case document databases are genuinely good at."
+        },
+        {
+          "point": "Reference when the array is unbounded: a post's comments will eventually blow the 16MB document limit.",
+          "say": "Reference when the relationship is unbounded. Comments grow forever. And the sixteen megabyte limit is not the real problem: the real problem arrives much earlier, when a growing document has to be rewritten and possibly relocated on every single append, which destroys write performance long before you approach the cap."
+        },
+        {
+          "point": "Reference when the data is shared: a product embedded in 10,000 orders means 10,000 updates on a price change.",
+          "say": "Reference when data is shared across many parents. Embedding a product in every order means a name change requires updating ten thousand documents. Though be careful here: for an order you actually want the historical snapshot of price and name, so that is a case where duplication is correct rather than a mistake."
+        },
+        {
+          "point": "The extended reference pattern: embed the 2-3 fields you display, reference the rest.",
+          "say": "The pattern that resolves most cases is the extended reference: embed just the two or three fields you actually display, the author's name and avatar, and keep a reference for everything else. You avoid the join for the common read and accept that those few denormalized fields need updating when they change."
+        },
+        {
+          "point": "The subset pattern: embed the most recent or top N, reference the full collection.",
+          "say": "The subset pattern is the other one worth naming: embed the ten most recent comments in the post document so the initial page render is one read, and keep the full set in a separate collection for when the user asks for more. That bounds the document while keeping the common case fast."
+        },
+        {
+          "point": "The rule: model for your read patterns, because a document write is atomic only within one document.",
+          "say": "And the governing rule is that atomicity is per document. So the question is not only what is read together, but what must change together. Anything that has to be updated atomically without reaching for a multi-document transaction should be in the same document: that constraint often decides the design on its own."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "// EMBED: bounded, always read together, must update atomically\n{ _id: 1, status: 'paid',\n  items: [{sku: 'A1', qty: 2, unitPriceCents: 999}],   // price snapshot\n  shippingAddress: {street: '...', city: '...'} }\n\n// EXTENDED REFERENCE: embed what you render, reference the rest\n{ _id: 9, title: 'Post',\n  author: {_id: 3, name: 'Agus', avatar: '/a.png'},    // denormalized\n  commentCount: 412 }                                   // full set elsewhere\n\n// ANTI-PATTERN: unbounded array\n{ _id: 9, comments: [ /* ...40,000 and growing forever */ ] }",
+        "say": "The last one is the mistake that appears in every Mongo post-mortem, and it is worth understanding why it fails in two directions at once. Reads get slow because you fetch forty thousand comments to display ten. And writes get slow because appending rewrites the entire document. It works beautifully with fifty comments in development, which is exactly why it ships."
+      },
+      "tradeoff": {
+        "point": "Trade-off: embedding optimizes reads and duplicates data. Every duplicate needs a plan for staying correct.",
+        "say": "The trade-off is the same as denormalization in SQL, just more visible and more tempting. Embedding optimizes reads at the cost of duplicated data, and every duplicate needs an update strategy and ideally a reconciliation job. The difference in Mongo is that no schema stops you, so the discipline has to come from the team and from code review rather than from the database."
+      }
+    },
+    {
+      "n": 6,
+      "id": "nosql-06",
+      "tag": "Sharding",
+      "question": "How does sharding work, and how do you choose a shard key?",
+      "intuition": {
+        "line": "The shard key decides which machine owns each row, and it is nearly impossible to change later.",
+        "say": "Sharding splits your data across independent machines, each owning a slice. What decides the slice is the shard key, and that single choice determines almost everything about how the system performs. It has to satisfy three things at once, and they pull against each other. It needs high cardinality, so there are enough distinct values to spread across many machines. It needs even distribution, so no single value dominates and creates a hotspot. And, this is the one people miss, your queries need to include it, because a query without the shard key has to ask every shard and wait for all of them, which is slower than not sharding at all. Get it wrong and the fix is a migration of your entire dataset, which is why this is the highest-stakes design decision in a distributed database. The classic failure is picking a timestamp: perfectly high cardinality, and every new write goes to the same shard, so you built a distributed system with one busy machine."
+      },
+      "headline": "The shard key decides everything: it must have high cardinality, even distribution, and match your query filters.",
+      "points": [
+        {
+          "point": "Sharding splits data horizontally across nodes by a key: each shard owns a range or hash bucket.",
+          "say": "Sharding partitions data horizontally across independent nodes, each owning a range or a hash bucket of the key space. It is how you scale writes and storage beyond a single machine, and in practice it is a one-way door: resharding a large production system is a project, not a config change."
+        },
+        {
+          "point": "Requirement 1: high cardinality: a boolean or country code gives you a handful of possible chunks.",
+          "say": "First requirement: high cardinality. The key must have enough distinct values to split into many chunks. A boolean gives you two. A country code gives you a couple of hundred, most of them tiny and a few enormous. Neither can spread meaningfully across fifty nodes."
+        },
+        {
+          "point": "Requirement 2: even distribution: no single value should dominate, or that shard becomes a hotspot.",
+          "say": "Second: even distribution. If one tenant is forty percent of your traffic and tenant id is the shard key, that shard saturates while the others idle. That is the classic multi-tenant failure, and it typically appears right after you land your biggest customer, which is the worst possible timing."
+        },
+        {
+          "point": "Requirement 3: query alignment: queries that omit the shard key must scatter-gather across every shard.",
+          "say": "Third, and most often missed: your queries must include the shard key. A query without it becomes a scatter-gather: every shard runs it and the coordinator merges the results, waiting for the slowest. That is slower than an unsharded database, because you added coordination on top of the same work."
+        },
+        {
+          "point": "Monotonic keys (timestamps, ObjectId) are the classic mistake: every write goes to the last shard.",
+          "say": "The classic anti-pattern is a monotonically increasing key: a timestamp, an auto-increment id, a Mongo ObjectId. Every new write lands in the highest range, so one shard takes one hundred percent of the write traffic while the rest sit idle. Hashing fixes distribution and destroys range query efficiency, so it is a real trade rather than a free fix."
+        },
+        {
+          "point": "Compound keys often win: hashed tenant for spread plus a time component for locality.",
+          "say": "The usual resolution is a compound shard key: something with good distribution first, like a tenant or user identifier, plus a time component for locality within the partition. That gives you spread across shards and efficient range scans inside one, which is what most real workloads actually need."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "// BAD: monotonic, all writes hit the newest shard\nsh.shardCollection('app.events', {createdAt: 1});\n\n// BAD: low cardinality, only 2 possible chunks\nsh.shardCollection('app.users', {isActive: 1});\n\n// GOOD: high cardinality + queries filter on tenantId\nsh.shardCollection('app.events', {tenantId: 1, createdAt: 1});\n\n// Any query missing tenantId = scatter-gather across every shard\ndb.events.find({createdAt: {$gt: x}}); // slow: all shards\ndb.events.find({tenantId: 't1', createdAt: {$gt: x}}); // fast: one shard",
+        "say": "The last two lines are the whole lesson in two queries. Same collection, same index, and one of them gets slower with every shard you add while the other stays constant. That is the property to internalize: sharding does not make everything faster. It makes queries aligned with the shard key faster and everything else worse, which is why enumerating your queries before choosing the key is not optional."
+      },
+      "tradeoff": {
+        "point": "Trade-off: exhaust vertical scaling and read replicas first. Sharding costs you joins, transactions and operational simplicity.",
+        "say": "The advice I would actually give is to shard last. Vertical scaling goes remarkably far on modern hardware: a single machine with hundreds of gigabytes of R A M handles workloads people assume need a cluster. Read replicas and caching handle most read scaling. Sharding costs you cross-shard joins, cross-shard transactions, rebalancing, and a much harder operational story. Do it when you have measured that you must."
+      }
+    },
+    {
+      "n": 7,
+      "id": "nosql-07",
+      "tag": "Replication",
+      "question": "How does replication work in MongoDB, and what do write concern and read preference control?",
+      "intuition": {
+        "line": "Write concern asks how many copies before I say yes. Read preference asks which copy to read from.",
+        "say": "A replica set is one primary that takes all writes and several secondaries that copy from it. Two settings control how you interact with that, and they answer completely different questions. Write concern is about durability: how many members must confirm a write before the driver tells you it succeeded? With the loosest setting, only the primary has it, and if that primary dies before replicating, the write is silently rolled back and your user's order never existed, even though you told them it did. With majority, it survives a failover. Read preference is about where reads go: the primary, which is always current, or a secondary, which is cheaper but may be behind. Once you frame it that way the decisions become obvious per operation. A payment needs majority write concern and primary reads. A view counter does not, and paying for those guarantees on a view counter is wasted latency."
+      },
+      "headline": "A replica set has one primary and several secondaries; write concern controls durability, read preference controls where reads go.",
+      "points": [
+        {
+          "point": "One primary takes all writes; secondaries replicate the oplog asynchronously by default.",
+          "say": "A replica set has exactly one primary that accepts all writes, and secondaries that tail the primary's operation log and apply the same changes. Replication is asynchronous by default, which is why secondaries can fall behind under load, and that lag is the thing you monitor."
+        },
+        {
+          "point": "Automatic failover: if the primary is unreachable, the members hold a Raft-like election.",
+          "say": "If the primary becomes unreachable, the remaining members hold an election using a Raft-like protocol and promote a secondary. This is why you want an odd number of voting members: an even number can split into two equal halves, neither of which has a majority, and then nobody gets elected and the set is unavailable."
+        },
+        {
+          "point": "Write concern w:'majority' means acknowledged by a majority, it is what makes a write survive failover.",
+          "say": "Write concern controls how many members must acknowledge before the write returns. With w one, only the primary has it, so a crash before replication silently loses an acknowledged write. Majority guarantees it survives a failover, because any newly elected primary must have it. For anything that matters, that is what you want."
+        },
+        {
+          "point": "j:true forces a journal flush, durability against process crash, separate from replication.",
+          "say": "The j flag is a different axis entirely: it forces the write to the on-disk journal before acknowledging, protecting against a process or machine crash. Write concern is about how many nodes; the journal flag is about whether it reached disk on those nodes. People conflate them and then are surprised by what they lost."
+        },
+        {
+          "point": "Read preference routes reads: primary, primaryPreferred, secondary, secondaryPreferred, nearest.",
+          "say": "Read preference routes reads. Primary is the default and always current. Secondary preferred spreads read load across replicas but can serve stale data. Nearest optimizes for latency in a geographically distributed deployment, at the cost of any consistency guarantee at all."
+        },
+        {
+          "point": "Reading from secondaries scales reads but does NOT scale writes: one primary is always the write bottleneck.",
+          "say": "And the limit to be explicit about: replicas scale reads only. Every write still goes through one primary, so replication does nothing for write throughput. When you have exhausted a single primary's write capacity, your options are a bigger machine or sharding: adding replicas will not help and people try it anyway."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "// durable: survives a failover\nawait payments.insertOne(doc, {\n writeConcern: {w: 'majority', j: true, wtimeout: 5000},\n});\n\n// analytics: offload from the primary, staleness acceptable\nawait events.find(q).readPref('secondaryPreferred', [], {maxStalenessSeconds: 90});\n\n// the metric that turns lag into an incident\nrs.printSecondaryReplicationInfo();\n\n// wtimeout does NOT roll back, it only stops waiting. Write may still apply.",
+        "say": "That last comment is a subtle and important detail that catches people. If the write concern times out, the write is not undone: it may still replicate a moment later and succeed. So a timeout is not a failure you can safely retry as if nothing happened; you might apply it twice. Which means your writes need to be idempotent, and this is one of the concrete reasons why."
+      },
+      "tradeoff": {
+        "point": "Trade-off: w:'majority' costs a network round trip per write. Choose it per operation, not globally.",
+        "say": "The trade-off is latency per write. Majority write concern adds at least one cross-node round trip, and on a geographically distributed replica set that can be tens of milliseconds on every single write. So it is a per-operation decision: majority for payments and account changes, w one for telemetry and view counters where losing a handful on failover is genuinely acceptable."
+      }
+    },
+    {
+      "n": 8,
+      "id": "nosql-08",
+      "tag": "Indexes",
+      "question": "How do indexes work in MongoDB, and what is the ESR rule?",
+      "intuition": {
+        "line": "Same B-trees as SQL, plus one ordering rule that decides whether the database has to sort in memory.",
+        "say": "Mongo's indexes are B-trees, so everything you know from relational databases transfers: sorted structure, left-prefix rule for compound indexes, cost on every write. What is specific to Mongo interviews is a rule called E S R, which tells you what order to put the fields in: Equality first, then Sort, then Range. The reason is worth understanding rather than memorizing. Within a range scan, the fields after the range column are no longer in a single sorted order across the rows you are reading, so if your sort field comes after the range field, the index cannot provide the ordering and the database must collect everything and sort it in memory. And in Mongo that is not just slow: an in-memory sort over thirty-two megabytes fails outright with an error. So getting the field order wrong does not degrade your endpoint, it breaks it, which is why this rule gets asked."
+      },
+      "headline": "Same B-tree fundamentals as SQL, with one crucial ordering rule: Equality, then Sort, then Range.",
+      "points": [
+        {
+          "point": "Mongo uses B-trees too, so compound indexes follow the same left-prefix rule.",
+          "say": "Mongo's indexes are B-trees, so compound indexes follow the same left-prefix rule as any relational database: an index on A, B, C serves queries on A, on A and B, or on all three, but never on B alone."
+        },
+        {
+          "point": "ESR: put Equality fields first, then Sort fields, then Range fields. This ordering is the single biggest win.",
+          "say": "The Mongo-specific rule is E S R: equality fields first, then the fields you sort by, then range fields. Getting this order right is the difference between an index scan that also provides the ordering, and one that fetches a pile of documents and then sorts them in memory."
+        },
+        {
+          "point": "Why sort before range: once a range is scanned, the following fields are no longer in sorted order.",
+          "say": "The reason sort comes before range is structural. Within a range scan you are reading across many different values of the range field, and the fields after it are only sorted within each of those values, not globally. So the index can no longer supply the ordering. Put the sort field before the range and the entries are already in the right order."
+        },
+        {
+          "point": "An in-memory sort over 32MB fails outright: that is a real production error, not just slowness.",
+          "say": "And in Mongo this is not merely a performance concern. A blocking in-memory sort has a thirty-two megabyte limit, and exceeding it makes the query fail with an error rather than run slowly. So a missing or badly ordered index can take an endpoint down completely once the data grows, which is a nastier failure mode than gradual slowness."
+        },
+        {
+          "point": "Multikey indexes on arrays index every element, but you cannot compound two array fields.",
+          "say": "Indexes on array fields are called multikey: Mongo creates one index entry per element, which is what makes querying inside arrays fast. The restriction is that you cannot have a compound index over two array fields, because the number of entries would be the product of both lengths."
+        },
+        {
+          "point": "Use explain('executionStats') and check totalKeysExamined vs nReturned: close to 1:1 is the goal.",
+          "say": "For diagnosis, use explain with executionStats and compare keys examined to documents returned. A ratio near one to one means the index is doing the work precisely. Examining a hundred thousand keys to return ten means your index matches part of the query but not the selective part. And check the stage names: a COLLSCAN or a SORT stage is exactly what you are trying to eliminate."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "// query: equality on tenant+status, sort by createdAt, range on total\ndb.orders.find({tenantId: 't1', status: 'paid', total: {$gt: 100}})\n         .sort({createdAt: -1});\n\n// ESR: Equality, Sort, Range\ndb.orders.createIndex({tenantId: 1, status: 1, createdAt: -1, total: 1});\n\n// verify: keysExamined should be close to nReturned, no SORT stage\ndb.orders.find(...).sort(...).explain('executionStats');\n\n// TTL index: self-expiring documents, great for sessions and events\ndb.sessions.createIndex({createdAt: 1}, {expireAfterSeconds: 3600});",
+        "say": "The index order maps exactly onto E S R: two equality fields, then the sort field, then the range field. Swap the last two and Mongo has to sort in memory, which fails once the result set is large enough. And the T T L index at the bottom is a genuinely nice feature: the database deletes expired documents for you in a background thread, which removes an entire category of cleanup job you would otherwise have to write and monitor."
+      },
+      "tradeoff": {
+        "point": "Trade-off: same as SQL, every index slows writes. Mongo makes it worse by making indexes easy to add and forget.",
+        "say": "The trade-off is identical to relational: every index costs write throughput and R A M, since Mongo wants your working set of indexes in memory. What makes it worse in practice is that indexes are trivially easy to add from a shell during an incident, and nobody ever removes them afterwards. Auditing index usage with the index stats aggregation stage should be a routine task, not something you do once."
+      }
+    },
+    {
+      "n": 9,
+      "id": "nosql-09",
+      "tag": "Aggregation",
+      "question": "Explain the MongoDB aggregation pipeline and how you optimize one.",
+      "intuition": {
+        "line": "A conveyor belt of stages, and everything you do not filter out early gets carried through all of them.",
+        "say": "The aggregation pipeline is a sequence of stages, each transforming the stream of documents it receives and passing the result to the next. Match filters, group aggregates, lookup joins, unwind flattens arrays. It composes beautifully, and it has one optimization rule that dominates all the others: filter as early as possible. The reason is mechanical. Only the first stages can use an index: once you have transformed the documents, there is no index on the transformed shape. And every document that survives a stage is carried into the next one, so a match at the end of the pipeline means the engine processed millions of documents through every stage only to discard almost all of them. Writing the stages in the order that reads naturally, compute everything, then filter, is exactly backwards from the order that performs. That single reordering is usually worth more than every other optimization combined."
+      },
+      "headline": "A pipeline of stages transforming documents: the optimization is to filter and project as early as possible.",
+      "points": [
+        {
+          "point": "Each stage transforms the stream: $match, $group, $project, $sort, $lookup, $unwind, $facet.",
+          "say": "The pipeline is a sequence of stages. Match filters, group aggregates, project reshapes, sort orders, lookup joins against another collection, unwind flattens arrays into separate documents, and facet runs several sub-pipelines over the same input at once."
+        },
+        {
+          "point": "Put $match first: only the first stage can use an index, and it cuts the volume for everything after.",
+          "say": "Match goes first, always. Only stages before any transformation can use an index, and filtering early reduces the volume every subsequent stage has to handle. A match after a group is a full scan of the grouped output, which the index cannot help with at all."
+        },
+        {
+          "point": "$project or $unset early to drop big fields you do not need: less data moving through the pipeline.",
+          "say": "Project early to drop fields you do not need, especially large embedded arrays or blobs. Everything downstream then moves less data through memory, which matters a great deal on wide documents and is nearly free to do."
+        },
+        {
+          "point": "$lookup is a left outer join: it is expensive, so make sure the foreign field is indexed.",
+          "say": "Lookup performs a left outer join against another collection. It is genuinely expensive, and it absolutely requires an index on the foreign field: without one it becomes a collection scan per input document, which is an N plus one running inside the database engine."
+        },
+        {
+          "point": "$unwind multiplies documents: one doc with 100 array items becomes 100 documents.",
+          "say": "Unwind explodes arrays into separate documents, so one document with a hundred elements becomes a hundred documents. Often necessary, and it multiplies the work of every stage after it, so filter the array first, with a match or a filter expression, before unwinding."
+        },
+        {
+          "point": "100MB memory limit per stage: exceed it and you need allowDiskUse, which is much slower.",
+          "say": "Each stage has a hundred megabyte memory limit. Beyond that you must enable allowDiskUse, which spills to disk and is dramatically slower. Hitting that limit is a signal to filter earlier or precompute the result, not just to enable the flag and move on: the flag makes it work, not fast."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "db.orders.aggregate([\n // 1. filter FIRST: uses the index, cuts volume\n {$match: {tenantId: 't1', createdAt: {$gte: start}, status: 'paid'}},\n // 2. drop what you do not need before joining\n {$project: {customerId: 1, total: 1, createdAt: 1}},\n // 3. join on an INDEXED foreign field\n {$lookup: {from: 'customers', localField: 'customerId',\n foreignField: '_id', as: 'customer'}},\n {$unwind: '$customer'},\n {$group: {_id: '$customer.country', revenue: {$sum: '$total'},\n orders: {$sum: 1}}},\n {$sort: {revenue: -1}},\n {$limit: 20},\n]);",
+        "say": "The stage order here is deliberate: filter, shrink, join, aggregate. Now imagine moving that match to the end, which is how the requirement reads in English: give me revenue by country for this tenant this month. The pipeline would scan the entire collection, join every document against customers, and then discard almost everything. Same result, orders of magnitude more work, and the code looks perfectly reasonable."
+      },
+      "tradeoff": {
+        "point": "Trade-off: complex aggregations belong in a precomputed collection. Running them per request will not scale.",
+        "say": "The trade-off worth raising: a heavy aggregation on a hot request path does not scale no matter how well optimized it is. If a dashboard runs the same expensive pipeline on every page load, the right answer is to precompute it into a rollup collection on a schedule or with a change stream, and serve a simple indexed read. Optimizing the pipeline is treating the symptom."
+      }
+    },
+    {
+      "n": 10,
+      "id": "nosql-10",
+      "tag": "Transactions",
+      "question": "Does MongoDB support transactions? When should you use them, and when is that a design smell?",
+      "intuition": {
+        "line": "Yes, and needing them often means your documents are drawn in the wrong shape.",
+        "say": "Mongo has had multi-document transactions since version four, with real snapshot isolation. So the factual answer is yes. But the interesting answer is about when you should want them. Remember that a single document write has always been atomic, including all its embedded arrays and subdocuments. That is not a limitation, it is the design: the document is meant to be the transactional boundary, and you shape your documents so that things which change together live together. So when you find yourself needing a transaction across three collections, that is worth pausing on. It usually means those three things are actually one aggregate that got split apart, often because someone modelled it relationally out of habit. Transactions exist as a safety valve for the genuine exceptions. If your hot path needs them constantly, you have chosen a relational workload and implemented it in a document database, and Postgres would serve you better."
+      },
+      "headline": "Yes since 4.0, with snapshot isolation across documents, but needing them often means your document model is wrong.",
+      "points": [
+        {
+          "point": "A single document write has always been atomic: including updates across its embedded arrays.",
+          "say": "Start with what has always been true: a write to a single document is atomic, including every embedded subdocument and array within it. That covers a surprising share of real cases, and it is why the embed-versus-reference decision is partly a transactional decision, not just a performance one."
+        },
+        {
+          "point": "Multi-document transactions arrived in 4.0 (replica sets) and 4.2 (sharded clusters), with snapshot isolation.",
+          "say": "Multi-document transactions came in version four point zero for replica sets and four point two across sharded clusters. They give snapshot isolation and real commit and abort semantics, so they are genuine transactions rather than an approximation."
+        },
+        {
+          "point": "They cost: locks held across documents, a 60-second default limit, and much higher overhead than a single write.",
+          "say": "They are expensive though. They hold resources across documents, there is a sixty-second default runtime limit, and the overhead is considerably higher than a single-document write. Across a sharded cluster the coordination cost is higher still, because it becomes a distributed transaction."
+        },
+        {
+          "point": "Transient errors are expected: you MUST implement retry on TransientTransactionError.",
+          "say": "And retries are mandatory, not optional. Mongo signals transient transaction errors and expects the application to retry the whole transaction. Code that does not retry will fail intermittently under load, which is exactly the kind of bug that never appears in testing and appears immediately in production."
+        },
+        {
+          "point": "The design smell: if you need a transaction across three collections, those documents probably belong together.",
+          "say": "The design point worth making: reaching for a multi-document transaction is often a signal that the model is wrong. If three collections must change atomically every time, that is evidence they form one aggregate and should probably be one document, which would give you atomicity for free."
+        },
+        {
+          "point": "Alternatives: model as one document, or use the outbox/saga pattern for genuinely cross-service consistency.",
+          "say": "The alternatives are restructuring so the atomic unit is one document, or, when the boundary genuinely crosses services, the outbox pattern with sagas and compensating actions. That is a more honest answer to distributed consistency than stretching a transaction across a cluster and hoping."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "const session = client.startSession();\ntry {\n  await session.withTransaction(async () => {          // retries transients\n    await accounts.updateOne({_id: from}, {$inc: {balance: -amt}}, {session});\n    await accounts.updateOne({_id: to},   {$inc: {balance:  amt}}, {session});\n    await ledger.insertOne({from, to, amt}, {session});\n  }, {readConcern: {level: 'snapshot'}, writeConcern: {w: 'majority'}});\n} finally {\n  await session.endSession();\n}\n\n// Often better: make the atomic unit ONE document\nawait carts.updateOne({_id}, {$push: {items: item}, $inc: {total: price}});",
+        "say": "Use withTransaction rather than manual start and commit, because it implements the required retry logic for transient errors for you: hand-rolling that is a common source of flaky production behaviour. And the last line is the point of the whole question: a single update with two operators changes an array and a total atomically, with no session, no retry logic, and a fraction of the cost."
+      },
+      "tradeoff": {
+        "point": "Trade-off: transactions in Mongo are a safety valve, not a foundation. Design so you rarely need them.",
+        "say": "My summary would be that transactions in Mongo are a safety valve rather than a foundation. They exist so the rare cross-document case is possible and correct. If your application needs them on a hot path, you have effectively chosen a relational workload with a document database, and the honest engineering answer is to ask whether Postgres would serve you better, which is a much better thing to say in an interview than defending the choice."
+      }
+    }
+  ]
+}

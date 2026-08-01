@@ -1,0 +1,465 @@
+{
+  "topic": "nestjs",
+  "questions": [
+    {
+      "n": 1,
+      "id": "nestjs-01",
+      "tag": "Architecture",
+      "question": "Explain NestJS's architecture. What are modules, controllers and providers?",
+      "intuition": {
+        "line": "Nest is not a server: it is structure and dependency injection layered on top of Express or Fastify.",
+        "say": "Nest does not implement H T T P. Underneath it is Express by default, or Fastify if you choose. What Nest contributes is architecture: a module system, a dependency injection container, and a consistent request pipeline. And the reason that matters is a problem every growing Express codebase hits. Express gives you complete freedom, which means every developer organizes things differently, business logic ends up inside route handlers where it cannot be tested without H T T P, and after two years nobody can find anything. Nest imposes enough structure that any Nest developer can open an unfamiliar codebase and immediately know where things live. Modules group a feature and declare explicitly what they expose. Controllers handle transport and nothing else. Providers hold the logic and get injected rather than imported. That is the same argument that made Spring and Rails successful, and on a growing team the consistency is worth more than the flexibility you give up."
+      },
+      "headline": "Nest is an opinionated layer over Express or Fastify: modules group features, controllers handle routes, providers hold logic, wired by an IoC container.",
+      "points": [
+        {
+          "point": "Nest is a framework on top of Express (default) or Fastify: it does not implement HTTP itself.",
+          "say": "Nest is not an H T T P server. It is an architectural layer over an underlying platform: Express by default, or Fastify for roughly double the throughput. What it contributes is structure, dependency injection, and a consistent request lifecycle across whatever transport you use."
+        },
+        {
+          "point": "Modules are the organizing unit: each declares its controllers, providers, imports and exports.",
+          "say": "The module is the unit of organization. Each declares its controllers, its providers, what it imports from other modules, and, most importantly, what it exports. That export list is a genuine public interface: a provider that is not exported is truly private to its module and cannot be injected elsewhere."
+        },
+        {
+          "point": "Controllers are thin: parse and validate the request, delegate, and shape the response. No business logic.",
+          "say": "Controllers should be thin. Their job is mapping an H T T P route to a call, validating input through pipes, and shaping the response. Business logic in a controller is the most common structural mistake I see, because it becomes untestable without H T T P and unreachable from a queue consumer or a C L I command."
+        },
+        {
+          "point": "Providers are anything injectable: services, repositories, factories, helpers, marked with @Injectable.",
+          "say": "Providers are anything the container can inject: services, repositories, factories, configuration objects, external clients. The Injectable decorator marks a class as a candidate, and listing it in a module's providers array registers it with that module's container."
+        },
+        {
+          "point": "The IoC container resolves the dependency graph at bootstrap and caches singletons.",
+          "say": "At bootstrap Nest builds the entire dependency graph, instantiates providers in the right order, and caches them as singletons. That is why a missing or unexported provider fails at startup rather than on the first request, which is genuinely valuable, because a deploy that cannot start gets rolled back automatically."
+        },
+        {
+          "point": "The structural benefit: consistency. Any Nest developer can navigate any Nest codebase.",
+          "say": "The real benefit is consistency. Nest imposes enough structure that any Nest developer can open an unfamiliar codebase and know where things live. On a growing team, that consistency is worth more than the flexibility you give up, which is exactly the argument that made Spring and Rails successful before it."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "@Module({\n  imports: [TypeOrmModule.forFeature([Order]), PaymentsModule],\n  controllers: [OrdersController],\n  providers: [OrdersService, OrdersRepository],\n  exports: [OrdersService],        // the module's public API\n})\nexport class OrdersModule {}\n\n@Controller('orders')\nexport class OrdersController {\n  constructor(private readonly orders: OrdersService) {}   // injected\n\n  @Post()\n  create(@Body() dto: CreateOrderDto) {\n    return this.orders.create(dto);      // thin: no business logic here\n  }\n}",
+        "say": "Notice that OrdersRepository is a provider but is not exported. Other modules can use OrdersService but cannot reach into the repository directly, so the module enforces its own boundary at the framework level rather than by convention. That is the encapsulation people miss when they export everything by habit: at which point the module system is just folders."
+      },
+      "tradeoff": {
+        "point": "Trade-off: Nest's structure costs boilerplate and a learning curve. For a small API, Express or Fastify alone is lighter.",
+        "say": "The trade-off is ceremony. For a small service with five endpoints, plain Fastify is less code, starts faster, and has nothing to learn. Nest earns its keep as the codebase and team grow: when you need testability through injection, consistent cross-cutting concerns, and a structure that does not depend on each developer's personal discipline."
+      }
+    },
+    {
+      "n": 2,
+      "id": "nestjs-02",
+      "tag": "Dependency injection",
+      "question": "How does dependency injection work in NestJS? How does the container know what to inject?",
+      "intuition": {
+        "line": "TypeScript emits the constructor's parameter types into runtime metadata: that is the entire trick.",
+        "say": "This is the question where knowing the mechanism changes how you debug. TypeScript types are erased at compile time, so how does Nest look at a constructor taking a UsersService and know what to provide? The answer is a compiler feature: with emitDecoratorMetadata enabled, TypeScript emits the parameter types of decorated classes into runtime metadata, and reflect-metadata exposes it. Nest reads that array, takes the class reference from it, and looks it up in the module's provider registry. So the class itself is the injection token. Once you know that, two things that seem arbitrary become obvious. You cannot inject an interface: interfaces do not exist at runtime, so there is no value to look up, which is why you need string or symbol tokens for abstractions. And resolution respects module boundaries, which is why the most common Nest error is that a provider exists but was never exported by its module."
+      },
+      "headline": "TypeScript emits constructor parameter types as metadata, and Nest looks each one up as a token in the module's provider registry.",
+      "points": [
+        {
+          "point": "emitDecoratorMetadata makes TS emit design:paramtypes, the constructor's parameter types, at runtime.",
+          "say": "The mechanism is compiler metadata. With emitDecoratorMetadata enabled, TypeScript emits a design paramtypes array containing the constructor's parameter types for decorated classes. Reflect-metadata exposes it at runtime, so Nest can read what a constructor requires despite types being erased everywhere else."
+        },
+        {
+          "point": "The class itself is the token: Nest looks up that class reference in the module's provider registry.",
+          "say": "For class dependencies, the class reference itself is the injection token. Nest takes the constructor parameter type, looks it up among the module's providers and its imported modules' exports, and injects the cached instance. There is no name matching or convention involved: it is object identity."
+        },
+        {
+          "point": "Interfaces cannot be injected: they do not exist at runtime, so there is no token to look up.",
+          "say": "This immediately explains a common question: you cannot inject an interface. Interfaces are erased at compile time, so there is no runtime value to use as a key. To depend on an abstraction you register a provider under a string or symbol token and request it explicitly with the Inject decorator."
+        },
+        {
+          "point": "Providers are singletons by default, cached per application, not per request.",
+          "say": "By default every provider is a singleton for the application's lifetime, created once at bootstrap. Which means you must not store request-specific state on a service instance: it is shared across every concurrent request, and doing so leaks one user's data into another's response. That is a genuinely severe bug and an easy one to write."
+        },
+        {
+          "point": "Resolution is module-scoped: a provider must be exported by its module and imported by the consumer.",
+          "say": "Resolution respects module boundaries. A provider is visible if it is declared in the same module, or exported by a module that this module imports. That is why the classic Nest error is that it cannot resolve a dependency: the provider exists, it was just never exported, and the error message names the token rather than the missing export."
+        },
+        {
+          "point": "The payoff is testability: swap any dependency for a mock through the same container in tests.",
+          "say": "The payoff for all this ceremony is testability. Because nothing constructs its own dependencies, a test can build a testing module and override any provider with a mock, using the exact same wiring the application uses. That is the practical justification, and it is worth stating explicitly rather than treating D I as an end in itself."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "// depend on an abstraction, not a concrete class\nexport const PAYMENT_GATEWAY = Symbol('PAYMENT_GATEWAY');\nexport interface PaymentGateway { charge(amount: number): Promise<string>; }\n\n@Module({\n  providers: [{provide: PAYMENT_GATEWAY, useClass: StripeGateway}],\n  exports: [PAYMENT_GATEWAY],\n})\nexport class PaymentsModule {}\n\n@Injectable()\nexport class OrdersService {\n  constructor(\n    private readonly repo: OrdersRepository,              // by class\n    @Inject(PAYMENT_GATEWAY) private readonly gw: PaymentGateway,  // by token\n  ) {}\n}\n\n// swapping Stripe for Adyen is a one-line change in the module",
+        "say": "This is dependency inversion done properly in Nest, and it is worth showing in an interview. OrdersService declares that it needs something that can charge: an interface. The module decides that today it is Stripe. Swapping to a different provider, or injecting a fake in tests, is a one-line change in one file, and OrdersService never knows. Compare that to importing the Stripe client directly, where the dependency is welded in."
+      },
+      "tradeoff": {
+        "point": "Trade-off: DI adds indirection. Finding what actually runs means reading module config, not following an import.",
+        "say": "The trade-off is indirection. With a plain import you follow one link to the implementation. With a token you have to find which module bound that token, and in a large codebase with dynamic modules and conditional providers that can genuinely take a while. It is a real cost, paid for by testability and swappability, so I use tokens where substitution has actual value, not everywhere by default."
+      }
+    },
+    {
+      "n": 3,
+      "id": "nestjs-03",
+      "tag": "Injection scopes",
+      "question": "What are injection scopes in NestJS, and why should you avoid REQUEST scope?",
+      "intuition": {
+        "line": "Marking one provider REQUEST-scoped makes everything that depends on it request-scoped too: the scope bubbles upward.",
+        "say": "This is the Nest performance trap that catches almost everyone once. By default providers are singletons: created at startup, shared by every request, essentially free. Request scope creates a fresh instance per request, which is useful when you genuinely need the request object: say a service that reads the current tenant. The problem is what happens next. Scope bubbles upward through the dependency graph. If a low-level provider is request-scoped, every provider that injects it becomes request-scoped, and every controller that injects those does too. One decorator can convert most of your application from cached singletons to per-request instantiation, and now every request constructs a chain of objects instead of reusing them. That is measurable latency and garbage collection pressure for something you probably did not need. The better pattern is AsyncLocalStorage: keep everything a singleton and put the request context in async local storage instead."
+      },
+      "headline": "DEFAULT is a shared singleton, REQUEST creates an instance per request, TRANSIENT per consumer, and REQUEST scope bubbles up the whole graph.",
+      "points": [
+        {
+          "point": "DEFAULT: one instance shared across the whole application. Fastest, and the right choice almost always.",
+          "say": "Default scope means one instance for the application lifetime, shared by everyone, created once at bootstrap. There is no per-request allocation and no construction cost. It is the correct choice for the overwhelming majority of providers, and you should need a specific reason to deviate."
+        },
+        {
+          "point": "REQUEST: a new instance per incoming request, and it can inject the REQUEST object itself.",
+          "say": "Request scope creates a fresh instance for every incoming request, and such a provider can inject the request object directly. That is genuinely useful for request-bound state like the current tenant, the authenticated user, or a correlation identifier for tracing."
+        },
+        {
+          "point": "TRANSIENT: a distinct instance for every consumer that injects it, not per request.",
+          "say": "Transient scope gives each consumer its own instance, which is different from per request. The classic use is a logger that needs to know which class it was injected into so it can prefix messages with that context automatically."
+        },
+        {
+          "point": "The killer: scope bubbles up. If a service is REQUEST-scoped, every controller and service depending on it becomes REQUEST-scoped too.",
+          "say": "Here is the critical behaviour and the reason for the warning. Scope bubbles upward through the dependency graph. If a low-level provider is request-scoped, everything that depends on it, directly or transitively, also becomes request-scoped. One decorator on a small utility can convert most of your application."
+        },
+        {
+          "point": "That means per-request instantiation of a chain of services, plus loss of the singleton cache. Measurable latency cost.",
+          "say": "The consequence is that Nest constructs a chain of objects on every single request instead of reusing cached singletons. On a hot path that is measurable latency and garbage collection pressure, and it is a very common cause of a Nest application being unexpectedly slow for reasons nobody can find in the profiler."
+        },
+        {
+          "point": "Better: AsyncLocalStorage for request context, keeping every provider a singleton.",
+          "say": "The better pattern is Node's AsyncLocalStorage. You store request context, tenant, user, trace id, in async local storage set by middleware, and every provider stays a singleton while still being able to read the current request's context. Same capability, none of the instantiation cost."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "// ❌ this makes every dependent provider REQUEST-scoped too\n@Injectable({scope: Scope.REQUEST})\nexport class TenantService {\n  constructor(@Inject(REQUEST) private readonly req: Request) {}\n  get tenantId() { return this.req.headers['x-tenant-id'] as string; }\n}\n\n// ✅ singleton + AsyncLocalStorage: same capability, no per-request graph\n@Injectable()\nexport class TenantContext {\n  private readonly als = new AsyncLocalStorage<{tenantId: string}>();\n  run<T>(tenantId: string, fn: () => T) { return this.als.run({tenantId}, fn); }\n  get tenantId() {\n    const store = this.als.getStore();\n    if (!store) throw new Error('no tenant context');\n    return store.tenantId;\n  }\n}\n// middleware calls ctx.run(tenantId, next) once per request",
+        "say": "The second approach keeps every provider a singleton while still providing per-request data, because AsyncLocalStorage propagates automatically through the async call chain: any code running inside that run callback, however deep, sees the same store. This is what most mature Nest codebases converge on after being bitten by scope bubbling once."
+      },
+      "tradeoff": {
+        "point": "Trade-off: REQUEST scope is simpler to reason about; AsyncLocalStorage is implicit context that can be harder to trace.",
+        "say": "To be fair to the other side: request scope is explicit and easy to reason about, because the dependency is right there in the constructor. AsyncLocalStorage is implicit ambient context, which is harder to trace and throws confusingly if something runs outside a request: a scheduled job, for instance. I still prefer it on hot paths, but it is a genuine trade rather than a free win."
+      }
+    },
+    {
+      "n": 4,
+      "id": "nestjs-04",
+      "tag": "Custom providers",
+      "question": "Explain the different provider types: useClass, useValue, useFactory and useExisting.",
+      "intuition": {
+        "line": "Four ways to answer 'when someone asks for this token, what do they get?'",
+        "say": "A provider is a binding between a token and something that satisfies it, and there are four ways to express that. useClass says instantiate this class. useValue says here is an object I already have, which is what you use for configuration and, constantly, for test mocks. useExisting is an alias, so two tokens resolve to the same single instance rather than two. And useFactory is the powerful one: run this function to produce the value, with its own injected dependencies, and it may be async. That last property is what unlocks fail-fast startup. If your database connection is created by an async factory, and the database is unreachable, the factory rejects and the application refuses to boot. Your orchestrator sees a failed health check and rolls back the deploy. Compare that to booting successfully and failing on the first user request, where the deploy looks green and users see errors: the difference between a blocked rollout and an outage."
+      },
+      "headline": "Four ways to bind a token to an implementation: useFactory is the one that unlocks async and configuration-driven wiring.",
+      "points": [
+        {
+          "point": "useClass: bind a token to a class the container instantiates. The default when you list a class directly.",
+          "say": "useClass binds a token to a class that Nest instantiates and injects. Listing a class directly in the providers array is shorthand for providing it as its own token with useClass. Its real power is binding an abstract token to different implementations per environment: a real gateway in production, a fake in tests."
+        },
+        {
+          "point": "useValue: bind to an existing object or primitive, ideal for config objects and test mocks.",
+          "say": "useValue binds a token to a value you already have: a configuration object, a constant, a pre-built client. It is what you use most often in tests, overriding a provider with a plain object containing jest mocks, which requires no framework knowledge from whoever writes the test."
+        },
+        {
+          "point": "useFactory: run a function to produce the value, with its own injected dependencies, and it may be async.",
+          "say": "useFactory runs a function to produce the value, and that function can declare its own injected dependencies through the inject array. Critically it can be async, and Nest awaits it during bootstrap. That is how you create a database connection or fetch secrets before the application starts serving traffic."
+        },
+        {
+          "point": "useExisting: an alias, two tokens resolving to the same single instance, not two instances.",
+          "say": "useExisting creates an alias so two tokens resolve to the same instance. That matters when migrating a token name, or exposing one service under both a concrete class and an abstract interface: without it you would get two separate instances holding two separate sets of state, which is a subtle and confusing bug."
+        },
+        {
+          "point": "Async factories are how you fail fast: bad config or an unreachable DB crashes at boot, not at first request.",
+          "say": "The async factory is the mechanism behind fail-fast startup. If the database is unreachable or a required secret is missing, the application refuses to start rather than booting successfully and failing on the first request. In a rolling deploy that is the difference between a blocked rollout that nobody notices and an outage."
+        },
+        {
+          "point": "Symbols make better tokens than strings, no collisions, and they cannot be typo-matched by accident.",
+          "say": "For token choice, prefer symbols or exported constants over inline strings. Two modules using the same string token silently collide, and a typo produces a resolution error at bootstrap that is annoying to trace. An exported symbol cannot collide and cannot be mistyped, because the compiler checks it."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "@Module({\n providers: [\n // pick the implementation from config\n {provide: PAYMENT_GATEWAY,\n useClass: process.env.NODE_ENV === 'test'? FakeGateway: StripeGateway},\n\n // a plain value\n {provide: APP_CONFIG, useValue: {retries: 3, timeoutMs: 5000}},\n\n // async factory with injected deps, fails fast at boot\n {\n provide: REDIS,\n inject: [ConfigService],\n useFactory: async (cfg: ConfigService) => {\n const client = createClient({url: cfg.getOrThrow('REDIS_URL')});\n await client.connect(); // boot fails here if unreachable\n return client;\n },\n },\n\n // alias: same instance under two tokens\n {provide: 'LEGACY_MAILER', useExisting: MailerService},\n ],\n})\nexport class InfraModule {}",
+        "say": "The Redis factory is the pattern I would highlight. The await inside means bootstrap will not complete if Redis is unreachable, so a misconfigured deploy fails at startup where your orchestrator notices and rolls back: rather than starting successfully and throwing on every request that touches the cache. That is a meaningful operational property from three lines of code."
+      },
+      "tradeoff": {
+        "point": "Trade-off: custom providers make wiring flexible and harder to follow. Keep tokens few and centralized.",
+        "say": "The trade-off is discoverability. Every custom provider adds a level of indirection between the code and what actually runs, and a codebase with fifty string tokens scattered across modules becomes genuinely hard to navigate for someone new. I keep tokens few, export them from one place per domain, and use plain class injection wherever substitution has no real value."
+      }
+    },
+    {
+      "n": 5,
+      "id": "nestjs-05",
+      "tag": "Dynamic modules",
+      "question": "What are dynamic modules and why do libraries use the forRoot / forRootAsync pattern?",
+      "intuition": {
+        "line": "A module that takes arguments, because a reusable module cannot know your connection string.",
+        "say": "A normal module always registers the same providers. That works for your own code, and it fails for anything reusable, because a database module cannot hardcode a connection string and a logging module cannot hardcode a destination. A dynamic module solves that: instead of decorating a class, you expose a static method that takes options and returns a module definition built from them. By convention forRoot configures it once globally, the connection, the config source, and forFeature registers per-module pieces like the repositories for specific entities. And then forRootAsync exists because in production your options come from configuration that is itself a provider, so you need to inject ConfigService into a factory that builds them. That is the version you actually use. It is more machinery than it first appears, which is why since Nest nine there is a builder that generates all of it for you."
+      },
+      "headline": "A dynamic module is one configured at import time: forRoot returns a module definition built from the options you pass.",
+      "points": [
+        {
+          "point": "A static module is fixed. A dynamic module is a static method returning a module definition with providers built from options.",
+          "say": "A static module always registers the same providers. A dynamic module exposes a static method that receives options and returns a module definition, so the providers it registers depend on what the consumer passed in. That is the whole difference, and it is what makes a module reusable across applications."
+        },
+        {
+          "point": "forRoot: configure once globally, the database connection, the config source, the logger.",
+          "say": "By convention forRoot configures a module once for the whole application: the database connection, the configuration source, the logging transport. You call it in the root module, and the resulting providers are typically registered globally so every other module can use them."
+        },
+        {
+          "point": "forFeature: register per-feature pieces, the repositories for this module's entities.",
+          "say": "forFeature registers feature-scoped pieces in each module that needs them. TypeORM's forFeature is the familiar example: it registers repository providers for the specific entities that module works with, without re-establishing the connection that forRoot already created."
+        },
+        {
+          "point": "forRootAsync: build the options asynchronously, injecting ConfigService, the standard for real deployments.",
+          "say": "forRootAsync is what you actually use in production, because the options depend on configuration that is itself a provider. It lets you inject ConfigService into a factory that builds the options, so your connection string comes from validated configuration rather than a raw environment read at import time, which would run before validation."
+        },
+        {
+          "point": "ConfigurableModuleBuilder (Nest 9+) generates the whole forRoot/forRootAsync boilerplate for you.",
+          "say": "Since Nest nine there is ConfigurableModuleBuilder, which generates the register, registerAsync and options-token boilerplate automatically. If you are writing a shared internal module, that is the modern way rather than hand-writing all four overloads and getting the async one subtly wrong."
+        },
+        {
+          "point": "Mark shared infrastructure global sparingly: isGlobal removes the import, and also removes the visible dependency.",
+          "say": "Many of these accept an isGlobal flag, making the providers available everywhere without importing. It is convenient for config and logging, and it also hides dependencies: a module no longer declares what it uses, so you cannot tell from reading it. I use it for genuinely ambient infrastructure and nothing else."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "@Module({})\nexport class StorageModule {\n  static forRootAsync(options: {\n    inject: any[];\n    useFactory: (...args: any[]) => Promise<StorageOptions>;\n  }): DynamicModule {\n    return {\n      module: StorageModule,\n      providers: [\n        {provide: STORAGE_OPTIONS, useFactory: options.useFactory,\n         inject: options.inject},\n        StorageService,\n      ],\n      exports: [StorageService],\n    };\n  }\n}\n\n// consumer: options built from validated config\nStorageModule.forRootAsync({\n  inject: [ConfigService],\n  useFactory: async (cfg: ConfigService) => ({\n    bucket: cfg.getOrThrow('S3_BUCKET'),\n    region: cfg.getOrThrow('AWS_REGION'),\n  }),\n});",
+        "say": "The pattern is that the module exposes a configuration surface without knowing where the values come from. The consumer decides, environment variables, a secrets manager, a hardcoded object in a test, and the module stays reusable across all of them. That inversion is the entire reason the machinery exists, and it is why library modules look like this and your own usually should not."
+      },
+      "tradeoff": {
+        "point": "Trade-off: dynamic modules make libraries reusable and application wiring more indirect. Do not build them for internal single-use modules.",
+        "say": "The trade-off is that this machinery exists to make a module reusable across applications with different configuration. For an internal module used in exactly one application, a plain static module reading ConfigService directly is simpler and far clearer. I would only reach for the dynamic module pattern when there is genuine reuse across projects, or a real need for multiple differently-configured instances."
+      }
+    },
+    {
+      "n": 6,
+      "id": "nestjs-06",
+      "tag": "Circular dependencies",
+      "question": "How do you handle circular dependencies in NestJS, and what do they usually mean?",
+      "intuition": {
+        "line": "forwardRef makes the error go away. The cycle usually means a concept you have not named yet.",
+        "say": "Two services import each other, so neither can be constructed first, and Nest either fails or injects undefined, which is worse, because it fails later at an unrelated call site. The mechanical fix is forwardRef, which wraps the reference in a function so evaluation is deferred until both classes exist. It works, and it is a workaround: it hides the true dependency graph and makes initialization order harder to reason about. What I would actually do is treat the cycle as information. A cycle almost always means there is a concept neither module has named: some shared responsibility that got split across both. Extract it into a third module and the cycle disappears, and that third module is usually the one that should have existed from the start. The other clean fix is inverting the direction with an event: instead of calling the other service, emit something it subscribes to, and the compile-time dependency vanishes entirely."
+      },
+      "headline": "forwardRef resolves them mechanically, but a circular dependency is almost always a design signal you should act on.",
+      "points": [
+        {
+          "point": "The cause: two modules or services import each other, so neither can be constructed first.",
+          "say": "A circular dependency happens when A needs B and B needs A. The container cannot construct either first, so resolution fails, or you get undefined injected, which is worse, because it fails much later at a call site that looks innocent and gives you no clue about the cycle."
+        },
+        {
+          "point": "forwardRef defers resolution: it wraps the reference in a function evaluated after both classes are defined.",
+          "say": "forwardRef is the mechanical fix. It wraps the reference in a function so evaluation is deferred until both classes exist. You need it in two places for a service cycle, on both constructors, and in the module imports as well if the modules themselves are circular."
+        },
+        {
+          "point": "It works, but it hides the problem and breaks some tooling and lazy-loading assumptions.",
+          "say": "It works, and it is a workaround rather than a fix. It obscures the true dependency graph, complicates reasoning about initialization order, and I have seen it interact badly with test module construction. Treat it as temporary, with a comment explaining why it is there."
+        },
+        {
+          "point": "Fix 1: extract the shared logic into a third module both depend on. The cycle usually hides a missing concept.",
+          "say": "The first real fix is extraction. A cycle usually means there is a concept neither module has named yet: some shared responsibility living in both. Pull it into a third module that both depend on, and the cycle disappears. That third module is often the one that should have existed from the beginning."
+        },
+        {
+          "point": "Fix 2: invert the direction with an event: instead of calling B, emit an event B subscribes to.",
+          "say": "The second fix is inversion through events. If users needs to notify orders about something, it emits an event rather than calling the orders service. Orders subscribes. The compile-time dependency disappears entirely and the coupling becomes one-directional, which is usually more accurate to the domain anyway."
+        },
+        {
+          "point": "Fix 3: question the boundary. If two modules constantly need each other, they may be one module.",
+          "say": "The third option is questioning the boundary itself. If two modules genuinely need each other in both directions all the time, they may be one cohesive concept that was split for the wrong reason. Merging them is sometimes the honest answer, and it is a better one than scattering forwardRef through the codebase."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "// mechanical fix: needed on BOTH sides\n@Injectable()\nexport class UsersService {\n constructor(@Inject(forwardRef(() => OrdersService))\n private readonly orders: OrdersService) {}\n}\n\n@Module({imports: [forwardRef(() => OrdersModule)]})\nexport class UsersModule {}\n\n// ✅ better: invert with an event, no compile-time dependency\n@Injectable()\nexport class UsersService {\n constructor(private readonly events: EventEmitter2) {}\n async deactivate(id: string) {\n await this.repo.deactivate(id);\n this.events.emit('user.deactivated', {userId: id}); // orders listens\n }\n}",
+        "say": "The event version is what I would actually ship. Users no longer knows that orders exists, so the cycle is structurally impossible rather than merely deferred. The cost is that the flow is less explicit, you have to search for the listener to see what happens next, which is a fair trade for genuinely decoupling two modules that were fighting each other."
+      },
+      "tradeoff": {
+        "point": "Trade-off: events remove coupling and reduce traceability. Use a typed event map so the contract is still checked.",
+        "say": "The trade-off with events is losing the compile-time trace: you can no longer follow a call to see what happens next, and a renamed event fails silently at runtime with nothing listening. I mitigate that with a typed event map so payloads and names are type-checked, and by keeping event names in one constants file. That keeps most of the safety while removing the structural coupling."
+      }
+    },
+    {
+      "n": 7,
+      "id": "nestjs-07",
+      "tag": "Request lifecycle",
+      "question": "Walk me through the NestJS request lifecycle. What is the difference between middleware, guards, interceptors, pipes and filters?",
+      "intuition": {
+        "line": "Five layers wrap your handler, and the order they run in is not arbitrary: it saves work and protects you.",
+        "say": "A request passes through five kinds of layer before reaching your handler, and knowing the order matters for more than trivia. Middleware runs first and is platform-level: it has no Nest context, so it does not know which handler will run. Then guards, which answer one question: is this request allowed? Then interceptors, which wrap the handler on both sides. Then pipes, which validate and transform the arguments. Then your handler. Then interceptors again on the way out. And filters catch anything thrown anywhere in that chain. Now notice why the order is right: guards run before pipes, so an unauthenticated request is rejected before you spend C P U validating a large payload, that is both a performance property and a denial-of-service defence. And interceptors start before pipes, so a timing interceptor measures validation time too, which is what you want when validation turns out to be your bottleneck."
+      },
+      "headline": "Middleware → Guards → Interceptors (before) → Pipes → Handler → Interceptors (after) → Filters on error.",
+      "points": [
+        {
+          "point": "Middleware runs first, before Nest's context exists: it is Express/Fastify middleware, so no ExecutionContext.",
+          "say": "Middleware runs first and is essentially platform middleware. It has request and response objects and a next function, but no Nest execution context, so it does not know which controller or handler will run. Use it for genuinely protocol-level concerns: request id assignment, raw body capture, C O R S, security headers."
+        },
+        {
+          "point": "Guards run next and answer one question: is this request allowed? Return true or throw.",
+          "say": "Guards run next and answer exactly one question: is this request permitted to proceed. They return a boolean or throw. They do have the execution context, so they can read metadata attached to the handler, which is how role decorators work. Authentication and authorization belong here and nowhere else."
+        },
+        {
+          "point": "Interceptors wrap the handler on both sides: logging, timing, caching, response shaping, timeouts.",
+          "say": "Interceptors wrap the handler, running code before and after via an RxJS stream. That makes them the right place for cross-cutting concerns needing both sides: timing, logging, response transformation, caching, and timeouts using RxJS operators."
+        },
+        {
+          "point": "Pipes run last before the handler: transform and validate the arguments.",
+          "say": "Pipes run immediately before the handler and operate on individual arguments. They transform, a string route parameter into a number, and they validate, typically against a D T O with class-validator. If a pipe throws, the handler never runs at all."
+        },
+        {
+          "point": "Order matters practically: guards before pipes means auth is checked before you spend time validating a body.",
+          "say": "The ordering has real consequences. Guards run before pipes, so an unauthenticated request is rejected before you spend C P U validating a potentially large payload. That is both a performance property and a denial-of-service consideration: an attacker cannot make you do expensive validation work without credentials."
+        },
+        {
+          "point": "Exception filters catch anything thrown anywhere in that chain and shape the error response.",
+          "say": "Exception filters sit around everything, catching whatever is thrown by any layer and turning it into a response. That is where you normalize error shape, map domain exceptions to status codes, and make sure internal details never leak to the client: one place rather than every handler."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "// 1. Middleware, no ExecutionContext, platform-level\n// 2. Guard: allowed? reads handler metadata\n// 3. Interceptor (pre): start timer, open span\n// 4. Pipe: validate + transform the DTO\n// 5. HANDLER\n// 6. Interceptor (post): map/shape response, stop timer\n// 7. Exception filter: on any throw above\n\n@UseGuards(JwtAuthGuard, RolesGuard)\n@UseInterceptors(TimeoutInterceptor, TransformInterceptor)\n@UseFilters(DomainExceptionFilter)\n@Controller('orders')\nexport class OrdersController {\n @Post()\n @Roles('admin')\n create(@Body() dto: CreateOrderDto) { /* dto is already validated */ }\n}",
+        "say": "Being able to recite that order is a common Nest interview checkpoint, and the detail that impresses is explaining why rather than just listing. Guards before pipes means unauthorized requests are cheap to reject. Interceptors before pipes means your timing includes validation. Filters outermost means nothing escapes unshaped. The order encodes design decisions, not just implementation."
+      },
+      "tradeoff": {
+        "point": "Trade-off: this is powerful and makes control flow implicit. A request passes through code that is not visible in the handler.",
+        "say": "The trade-off is implicit control flow. Reading a controller method tells you almost nothing about the five layers that ran before it, and debugging means knowing where to look and in what order. It is the same criticism levelled at aspect-oriented programming generally. Keeping these layers few, well-named, and applied at predictable levels is what keeps it manageable rather than magical."
+      }
+    },
+    {
+      "n": 8,
+      "id": "nestjs-08",
+      "tag": "Validation",
+      "question": "How do you validate input in NestJS? What does ValidationPipe actually do?",
+      "intuition": {
+        "line": "The DTO must be a class, not an interface, because the validation rules have to exist at runtime.",
+        "say": "That constraint tells you how the whole thing works. TypeScript types are erased, so a pipe cannot inspect an interface to know what to validate. The decorators on a class attach metadata that survives compilation, and ValidationPipe reads it. Mechanically it does two steps: class-transformer converts the plain parsed JSON into an instance of your D T O class, and class-validator then runs the decorator rules against that instance. Two options matter beyond the obvious. Whitelist strips properties that have no validation decorator, which prevents mass assignment: a client sending isAdmin true into a profile update. And transform with implicit conversion coerces route and query parameters from strings into the declared types, without which a numeric id arrives as a string and your comparisons silently fail. Register it globally, because validation you have to remember to apply is validation that will be missing on the endpoint someone adds under deadline pressure."
+      },
+      "headline": "DTOs decorated with class-validator, enforced by a global ValidationPipe that transforms plain objects into class instances and validates them.",
+      "points": [
+        {
+          "point": "The DTO is a class with decorators: it exists at runtime, unlike an interface, which is why validation works.",
+          "say": "The D T O must be a class, not an interface, because the validation metadata attaches to the class and survives compilation. This is the same erasure point as dependency injection: interfaces vanish, classes do not. If you write your D T O as an interface, validation silently does nothing."
+        },
+        {
+          "point": "ValidationPipe uses class-transformer to instantiate the DTO, then class-validator to check the decorators.",
+          "say": "ValidationPipe does two steps. class-transformer converts the plain parsed object into an instance of your D T O class. Then class-validator runs the decorator rules against that instance. If anything fails you get a four hundred with all the collected messages, not just the first one."
+        },
+        {
+          "point": "whitelist strips unknown properties; forbidNonWhitelisted rejects them outright. Both matter for security.",
+          "say": "Two options matter for security. Whitelist strips properties that have no validation decorator, which prevents mass assignment: a client sending isAdmin true into a user update and having it reach your O R M. forbidNonWhitelisted goes further and rejects the request entirely, which surfaces client bugs instead of silently ignoring them."
+        },
+        {
+          "point": "transform: true enables implicit conversion so route params and query strings become numbers and booleans.",
+          "say": "Transform enables converting the plain object into a class instance, and with implicit conversion it coerces query and path parameters from strings into their declared types. Without it, a numeric route parameter arrives as the string version and comparisons against numbers silently fail: a genuinely confusing bug."
+        },
+        {
+          "point": "Register it globally with useGlobalPipes so nobody can forget it on a new endpoint.",
+          "say": "Register it globally rather than per controller. Validation you have to remember to apply is validation that will be missing on the endpoint someone adds at the end of a sprint. Global by default, with narrower configuration only where genuinely needed, means the safe path is the default path."
+        },
+        {
+          "point": "Zod is the modern alternative: one schema gives you both the runtime check and the inferred type.",
+          "say": "Worth knowing the alternative: many teams now use Zod with a custom pipe instead of class-validator. The advantage is that the schema and the TypeScript type come from a single definition and cannot drift, and it does not depend on decorator metadata. Nest supports both, and it is a genuine trend rather than a fringe preference."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "export class CreateOrderDto {\n  @IsUUID() customerId: string;\n  @IsInt() @Min(1) @Max(100) quantity: number;\n  @IsOptional() @IsString() @MaxLength(500) note?: string;\n  @Type(() => AddressDto) @ValidateNested() address: AddressDto;  // required for nesting\n}\n\napp.useGlobalPipes(new ValidationPipe({\n  whitelist: true,              // strip unknown props (mass-assignment guard)\n  forbidNonWhitelisted: true,   // ...or reject them outright\n  transform: true,\n  transformOptions: {enableImplicitConversion: true},\n}));",
+        "say": "The Type decorator on the nested address is essential and very easy to forget. Without it, class-transformer does not know which class to instantiate for the nested object, so it stays a plain object, and ValidateNested then validates nothing at all. It fails silently, which means invalid nested data passes straight through to your database while the code looks correct."
+      },
+      "tradeoff": {
+        "point": "Trade-off: class-validator ties validation to decorator metadata and duplicates the type. Zod gives one source of truth.",
+        "say": "The trade-off I would name is that class-validator requires stating the shape twice, once as TypeScript types and once as decorators, and nothing enforces that they agree, so they drift. Zod derives the type from the schema so they cannot diverge. Against that, class-validator is more idiomatic in Nest and integrates directly with the Swagger generator, so on an existing Nest codebase I would usually stay with it."
+      }
+    },
+    {
+      "n": 9,
+      "id": "nestjs-09",
+      "tag": "Guards & auth",
+      "question": "How do you implement authentication and authorization in NestJS?",
+      "intuition": {
+        "line": "Two different questions, who are you, and may you do this, so two different guards.",
+        "say": "Authentication verifies a credential and establishes identity. Authorization decides whether that identity may perform this action. They are different concerns with different failure modes and different rates of change, so they should be two guards rather than one. Merging them produces something hard to test and impossible to reuse. Beyond that, two decisions matter a lot in practice. First, register the authentication guard globally and opt specific routes out with a Public decorator. If you apply it per controller instead, one forgotten decorator silently exposes an endpoint, and nobody notices until a security review: whereas with the global default, forgetting means the route is protected, which is the safe failure. Second, be clear about the limits of role checks. Roles are coarse: they can say this user is an editor, and they cannot say this user may edit this specific order, because the guard runs before the resource is loaded. That needs a policy layer."
+      },
+      "headline": "Authentication verifies who you are and populates the request; authorization decides what you may do: both in guards, but separate ones.",
+      "points": [
+        {
+          "point": "Keep them separate: an auth guard verifies the token, a roles guard checks permissions. Different concerns.",
+          "say": "First: these are two distinct concerns and should be two guards. Authentication verifies the credential and attaches the user to the request. Authorization decides whether that user may perform this action. Merging them produces a guard that is hard to test and cannot be reused independently."
+        },
+        {
+          "point": "Passport integrates via @nestjs/passport: a strategy validates, and its return value becomes request.user.",
+          "say": "Nest integrates Passport through its passport package. You define a strategy, J W T, local, O Auth, whose validate method returns the user, and Nest attaches that return value to request dot user. The AuthGuard with the strategy name wires it into the pipeline with no extra plumbing."
+        },
+        {
+          "point": "Authorization metadata comes from decorators, read by the guard via Reflector: that is how @Roles works.",
+          "say": "The authorization guard reads metadata set by a decorator using the Reflector service. A Roles decorator attaches required roles to the handler, and the guard reads them with getAllAndOverride so a method-level decorator overrides the controller-level one. That override behaviour is the detail people get wrong."
+        },
+        {
+          "point": "Make guards global and opt out with @Public: the safe default is authenticated.",
+          "say": "Register the authentication guard globally and use a Public decorator to opt specific routes out. That way the default for any new endpoint is protected. The opposite arrangement means one forgotten decorator silently exposes an endpoint, and you find out from a penetration test rather than from your own code review."
+        },
+        {
+          "point": "Beyond roles: for resource-level checks (can this user edit THIS order?) use CASL or a policy-based guard.",
+          "say": "Role checks are coarse. Real applications need resource-level authorization: can this user edit this specific order, not just are they an editor. That needs a policy layer, often C A S L in the Nest ecosystem, evaluated where you have the resource in hand. A pure role guard cannot express it because it runs before the resource is loaded."
+        },
+        {
+          "point": "For JWTs: short-lived access tokens, rotating refresh tokens, and store refresh tokens hashed and revocable.",
+          "say": "On tokens: keep access tokens short-lived, use rotating refresh tokens stored hashed server-side so they can be revoked, and remember that a stateless J W T cannot be invalidated before it expires. That is the fundamental trade-off of J W Ts, and knowing it, plus the mitigation of a short lifetime with a revocable refresh token, is what an interviewer is listening for."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "export const IS_PUBLIC = 'isPublic';\nexport const Public = () => SetMetadata(IS_PUBLIC, true);\nexport const Roles = (...roles: string[]) => SetMetadata('roles', roles);\n\n@Injectable()\nexport class JwtAuthGuard extends AuthGuard('jwt') {\n  constructor(private reflector: Reflector) { super(); }\n  canActivate(ctx: ExecutionContext) {\n    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC,\n      [ctx.getHandler(), ctx.getClass()]);       // method overrides controller\n    return isPublic ? true : super.canActivate(ctx);\n  }\n}\n\n// secure by default; opt out explicitly\napp.useGlobalGuards(app.get(JwtAuthGuard));\n\n@Public() @Post('login') login(@Body() dto: LoginDto) {}",
+        "say": "The getAllAndOverride call checking handler first and then class is the detail worth knowing. It means a decorator on the method takes precedence over one on the controller, which is what people intuitively expect: you mark a whole controller as admin-only and then make one endpoint public. Using getAllAndMerge instead would combine them and produce behaviour nobody wants."
+      },
+      "tradeoff": {
+        "point": "Trade-off: JWTs scale statelessly but cannot be revoked before expiry. Sessions revoke instantly but need shared storage.",
+        "say": "The core trade-off is stateless versus revocable. J W Ts need no lookup so they scale beautifully across services and regions, and a compromised token stays valid until it expires: you cannot log someone out. Server-side sessions revoke instantly and require shared storage hit on every request. The common middle ground is a short-lived J W T with a revocable refresh token, and being able to articulate that trade is exactly what separates a senior answer here."
+      }
+    },
+    {
+      "n": 10,
+      "id": "nestjs-10",
+      "tag": "Interceptors",
+      "question": "What are interceptors good for, and how do they differ from middleware?",
+      "intuition": {
+        "line": "Middleware only sees the way in. An interceptor wraps the handler, so it sees the way out too.",
+        "say": "That is the practical difference and it decides which one you reach for. Middleware runs before your handler and then hands off: it cannot easily do anything after the response is produced. An interceptor calls the handler itself, receives its result as an observable, and can transform it, time it, cache it or add a timeout. So anything needing both sides: measuring duration, wrapping every response in a consistent envelope, caching results: is an interceptor. The second difference is context. Middleware is platform middleware and does not know which controller will handle the request. An interceptor has the execution context, so it can read decorator metadata on the handler, which is what makes things like a per-endpoint cache T T L possible. And a third that matters if you use microservices: interceptors work for every transport, not just H T T P, because they operate on the abstract context rather than on a request object."
+      },
+      "headline": "Interceptors wrap the handler on both sides with access to the execution context: middleware only runs before, with no Nest context.",
+      "points": [
+        {
+          "point": "An interceptor implements intercept(context, next) and returns an Observable: that is where the 'after' comes from.",
+          "say": "An interceptor receives the execution context and a call handler, and returns an observable. Calling next dot handle invokes the handler and gives you the stream of its result, so anything before that call runs before the handler, and RxJS operators applied to the stream run after it."
+        },
+        {
+          "point": "Unlike middleware, it knows the target class and handler, so it can read decorator metadata.",
+          "say": "Unlike middleware, an interceptor has the execution context, so it knows which controller and method will handle the request and can read their metadata. That is what makes decorator-driven behaviour possible: a cache T T L or a serialization group declared on the handler and read by the interceptor."
+        },
+        {
+          "point": "Use for: response shaping, logging with duration, caching, timeouts, and transaction wrapping.",
+          "say": "The main uses are wrapping responses in a consistent envelope, logging with the duration, caching responses, enforcing timeouts with the RxJS timeout operator, and in some architectures wrapping the handler in a database transaction."
+        },
+        {
+          "point": "It works for every transport, not just HTTP: the same interceptor runs for microservice and WebSocket handlers.",
+          "say": "A significant advantage is transport independence. The same interceptor runs for H T T P requests, microservice message handlers and WebSocket events, because it operates on the execution context rather than on an H T T P request object. Middleware is H T T P only, which matters as soon as you add a queue consumer."
+        },
+        {
+          "point": "ClassSerializerInterceptor plus @Exclude is how you keep password hashes out of responses.",
+          "say": "One built-in worth naming is ClassSerializerInterceptor. Combined with class-transformer's Exclude decorator on an entity, it strips sensitive fields like password hashes from every response automatically. That is far more reliable than remembering to delete the field in each handler, which fails the first time someone adds a new endpoint."
+        },
+        {
+          "point": "Careful with RxJS: an interceptor that does not return the stream silently hangs the request.",
+          "say": "The pitfall is RxJS. If you forget to return the observable, or you subscribe to it manually instead of returning it, the request hangs with no error at all. And subscribing twice can execute the handler twice. Interceptors are the one place in Nest where you genuinely need to understand observables rather than treating them as promises."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "@Injectable()\nexport class TimingInterceptor implements NestInterceptor {\n  private readonly log = new Logger(TimingInterceptor.name);\n\n  intercept(ctx: ExecutionContext, next: CallHandler): Observable<unknown> {\n    const started = process.hrtime.bigint();\n    const handler = `${ctx.getClass().name}.${ctx.getHandler().name}`;\n\n    return next.handle().pipe(\n      timeout(5_000),                                   // after: enforce a limit\n      tap(() => this.log.log(\n        `${handler} ${Number(process.hrtime.bigint() - started) / 1e6}ms`)),\n      catchError((err) => throwError(() =>\n        err instanceof TimeoutError ? new RequestTimeoutException() : err)),\n    );\n  }\n}",
+        "say": "This shows both halves clearly: the timer starts before next dot handle, and the operators in the pipe run after the handler resolves. Note that it returns the piped observable rather than subscribing to it: returning is what lets Nest manage the lifecycle, and subscribing yourself is the mistake that causes the handler to run twice or the request to hang forever."
+      },
+      "tradeoff": {
+        "point": "Trade-off: global interceptors run on every request. An expensive one, deep serialization, is a cost you pay everywhere.",
+        "say": "The trade-off is that a globally registered interceptor runs on every single request, so anything expensive in it is a tax on your whole application. Deep serialization or object cloning in a global interceptor shows up clearly in profiles and is easy to overlook because it is not in any handler. I keep global ones cheap and apply expensive behaviour selectively at the controller or handler level."
+      }
+    }
+  ]
+}

@@ -1,0 +1,280 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 05 · State, prop y ref</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 05 · React</p>
+    <h1><code>state</code>, <code>prop</code> y <code>ref</code></h1>
+    <p class="standfirst">Tres formas de guardar un valor que se distinguen por dos preguntas:
+      quién lo produce, y si al cambiar tiene que repintarse la pantalla. Con esas dos, la
+      respuesta sale sola para cualquier caso nuevo.</p>
+    <div class="meta-row">
+      <span>12 minutos</span>
+      <span>Corpus: <code>react-08</code></span>
+      <span>Fuente: react.dev</span>
+    </div>
+  </header>
+
+  <h2 id="la-definicion">Un ref es más simple de lo que parece</h2>
+
+  <p><code>useRef</code> devuelve un objeto con una sola propiedad, <code>current</code>, que
+    <strong>persiste entre renders</strong> y que cuando cambia <strong>no dispara un
+    re-render</strong>. Con esas dos características se explica todo lo demás.</p>
+
+  <p>La confusión típica es creer que un ref sirve solo para agarrar nodos del DOM. Ese es apenas
+    uno de sus dos usos:</p>
+
+  <dl>
+    <dt>Un handle imperativo al DOM</dt>
+    <dd>Lo pasás como <code>&lt;input ref={inputRef} /&gt;</code> y React te deja el nodo en
+      <code>inputRef.current</code>. Sirve para lo que React no expone declarativamente:
+      <code>focus()</code>, <code>scrollIntoView()</code>, <code>play()</code> y
+      <code>pause()</code> en un video, medir con <code>getBoundingClientRect()</code>, o
+      integrar una librería que no es de React y quiere un contenedor propio, como un mapa o un
+      chart de D3.</dd>
+
+    <dt>Una caja mutable que sobrevive al render</dt>
+    <dd>Cualquier valor que tenga que persistir entre renders pero no forme parte de lo que se
+      pinta: el id que devuelve <code>setInterval</code> para poder limpiarlo, el valor anterior
+      de una prop, un <code>AbortController</code> para cancelar el fetch en curso, un flag de
+      "esto ya se inicializó", un contador de reintentos.</dd>
+  </dl>
+
+  <h2 id="la-tabla">La diferencia entre los tres</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th></th><th>prop</th><th>state</th><th>ref</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>De dónde viene</strong></td>
+          <td>Del componente padre</td>
+          <td>Del propio componente</td>
+          <td>Del propio componente</td>
+        </tr>
+        <tr>
+          <td><strong>Se puede modificar</strong></td>
+          <td>No, desde adentro es de solo lectura</td>
+          <td>Solo con su setter</td>
+          <td>Sí, directamente y en el momento</td>
+        </tr>
+        <tr>
+          <td><strong>Al cambiar re-renderiza</strong></td>
+          <td>Sí</td>
+          <td>Sí</td>
+          <td><strong>No</strong></td>
+        </tr>
+        <tr>
+          <td><strong>Qué valor ves al leerlo</strong></td>
+          <td>El de este render</td>
+          <td>El de este render, <strong>congelado</strong></td>
+          <td>Siempre el <strong>último</strong></td>
+        </tr>
+        <tr>
+          <td><strong>Se puede leer en el render</strong></td>
+          <td>Sí</td>
+          <td>Sí</td>
+          <td><strong>No</strong> (salvo la init perezosa)</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <aside class="side">La fila que más rinde en una entrevista es la anteúltima. El state está
+    <strong>congelado</strong> por render y el ref siempre te da el último valor. Esa diferencia
+    es la que convierte al ref en la solución de los <em>stale closures</em>.</aside>
+
+  <div class="callout key">
+    <span class="label">Lo que hay que entender de la fila "congelado"</span>
+    <p>Cada render tiene su propio snapshot del state. El valor que ve un closure es el de
+      <em>ese</em> render, no el actual. Por eso esto suma uno solo, no tres:</p>
+    <pre><code>setCount(count + 1);   <span class="c">// count vale 0 en las tres líneas</span>
+setCount(count + 1);
+setCount(count + 1);   <span class="c">// resultado: 1</span>
+
+setCount(c =&gt; c + 1);  <span class="c">// la forma funcional sí acumula</span>
+setCount(c =&gt; c + 1);
+setCount(c =&gt; c + 1);  <span class="c">// resultado: 3</span></code></pre>
+    <p>Un ref no tiene ese problema porque no está congelado, y por eso a veces se usa para
+      "ver" el valor actual desde un callback viejo. Es válido, pero es una escape hatch: si te
+      encontrás haciéndolo seguido, lo que falta es repensar de quién es ese estado.</p>
+  </div>
+
+  <h2 id="arbol">Practicá la regla, no los ejemplos</h2>
+
+  <p>En una entrevista no te van a preguntar por un caso que ya viste: te van a dar uno nuevo.
+    Lo que tiene que estar automatizado es el <strong>criterio</strong>. Recorré el árbol con
+    tres o cuatro casos inventados y fijate si tu intuición coincide.</p>
+
+  <div class="dtree full" data-dtree="react-state"></div>
+
+  <h2 id="reglas">Las reglas de uso que se preguntan</h2>
+
+  <ul>
+    <li><strong>No leas ni escribas <code>ref.current</code> durante el render.</strong> La doc
+      es literal: <em>"you shouldn't read (or write) the <code>current</code> value during
+      rendering"</em>. Rompe la pureza del componente y con rendering concurrente da bugs que no
+      podés reproducir. Se toca en effects y en handlers.</li>
+
+    <li><strong>La única excepción es la inicialización perezosa.</strong>
+      <code>if (!ref.current) ref.current = new Cosa()</code>, que corre una sola vez. Existe
+      porque <code>useRef(new Cosa())</code> construiría el objeto en cada render aunque solo
+      use el del primero.</li>
+
+    <li><strong>En React 19 <code>ref</code> es una prop normal</strong> y ya no hace falta
+      <code>forwardRef</code>. En versiones anteriores sí.</li>
+
+    <li><strong><code>useImperativeHandle</code></strong> sirve para exponer una API acotada en
+      vez del nodo crudo, por ejemplo solo <code>{ focus, clear }</code>. Es lo que mantiene
+      encapsulado un componente que igual necesita ser manejado desde afuera.</li>
+  </ul>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Guardás el id de un <code>setInterval</code> para poder limpiarlo al
+      desmontar. ¿Dónde va?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="No se lee durante el render y no debe disparar re-render: es el caso de manual de un ref.">
+        En un ref, porque el render lo ignora</button>
+      <button class="opt"
+        data-explain="Guardarlo en state provocaría un re-render inútil cada vez que lo actualices.">
+        En el state, porque cambia con el tiempo</button>
+      <button class="opt"
+        data-explain="Una variable suelta del componente se reinicia en cada render y perderías el id.">
+        En una variable común dentro de la función</button>
+      <button class="opt"
+        data-explain="No lo produce el padre, lo produce este componente al montarse.">
+        En una prop que baja desde el padre</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="La regla corta: si el render lo lee, es state. No importa si se pinta o no; importa si el render lo toca.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Un valor no se muestra en pantalla, pero el render lo usa para decidir qué
+      clase CSS aplicar. ¿Ref o state?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El render lo lee, así que es state: React necesita saber cuándo cambió para repintar.">
+        State, porque el render lo lee</button>
+      <button class="opt"
+        data-explain="Un ref leído durante el render rompe la pureza y no avisa a React del cambio.">
+        Ref, porque no aparece en pantalla</button>
+      <button class="opt"
+        data-explain="La decisión no depende del tipo de dato sino de si el render lo usa.">
+        Depende del tipo de dato usado</button>
+      <button class="opt"
+        data-explain="Sí hay una regla clara acá, y es si el render lo lee o no.">
+        Cualquiera de los dos sirve igual</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">¿Por qué <code>useRef(new WebSocket(url))</code> está mal?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El argumento se evalúa en cada render, así que abrirías un socket nuevo cada vez aunque solo se use el primero.">
+        Crea un socket nuevo en cada render</button>
+      <button class="opt"
+        data-explain="Un ref sí puede guardar objetos: es uno de sus usos previstos.">
+        Un ref no puede guardar objetos así</button>
+      <button class="opt"
+        data-explain="El valor del ref sí persiste entre renders; ese no es el problema acá.">
+        El valor se pierde entre dos renders</button>
+      <button class="opt"
+        data-explain="El problema no es el re-render sino la construcción repetida del objeto.">
+        Dispara un re-render cada vez que cambia</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Qué es un ref</li>
+    <li>Los dos usos</li>
+    <li>La regla para decidir</li>
+    <li>La diferencia entre los tres</li>
+    <li>Las reglas de uso</li>
+    <li>El cierre</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Qué es un ref.</b> <code>useRef</code> devuelve un objeto mutable con una sola
+      propiedad, <code>current</code>, que persiste entre renders y que cuando lo cambiás no
+      dispara un re-render. Esa es toda la definición y de ahí sale todo lo demás. Es una cajita
+      que sobrevive al ciclo de vida del componente pero vive fuera del flujo de datos
+      declarativo.</p>
+
+    <p><b>Los dos usos.</b> El primero es el conocido: agarrar un nodo del DOM para usar una API
+      imperativa que React no expone, un <code>focus</code>, un <code>scrollIntoView</code>, una
+      medición, o integrar una librería que no es de React. El segundo se menciona menos y es
+      igual de importante: guardar cualquier valor mutable que tenga que sobrevivir entre
+      renders sin formar parte de lo que se pinta. El id de un <code>setInterval</code>, el
+      valor anterior de una prop, un <code>AbortController</code>, un flag de inicialización.</p>
+
+    <p><b>La regla para decidir.</b> Si el valor se lee durante el render, o sea si termina
+      influyendo en lo que ve el usuario, va en state. Si solo se usa fuera del render, en un
+      effect o en un handler, va en ref. La pregunta que me hago es: si este valor cambia, ¿la
+      pantalla tiene que cambiar? Si es sí, state. Si es no, ref.</p>
+
+    <p><b>La diferencia entre los tres.</b> Una prop es la entrada del componente: viene del
+      padre, es de solo lectura desde adentro, y al cambiar re-renderiza. Es el contrato
+      público. El state es dato propio: se cambia con su setter, al cambiar re-renderiza, y
+      dentro de un render está congelado, o sea que el valor que ve el closure es el de ese
+      render. Por eso tres <code>setCount(count + 1)</code> seguidos suman uno solo y para eso
+      existe la forma funcional. El ref es lo opuesto en las dos dimensiones: es mutable en el
+      momento, no re-renderiza, y cuando lo leés siempre ves el último valor. Por eso es la
+      salida a los stale closures.</p>
+
+    <p><b>Las reglas de uso.</b> No se lee ni se escribe <code>current</code> durante el render,
+      porque rompe la pureza y con rendering concurrente y StrictMode da bugs reales; se toca en
+      effects y handlers. La única excepción es la inicialización perezosa, el
+      <code>if (!ref.current) ref.current = new Cosa()</code>, que existe porque
+      <code>useRef(new Cosa())</code> construiría el objeto en cada render. Y en React 19
+      <code>ref</code> pasó a ser una prop normal, así que <code>forwardRef</code> ya no hace
+      falta.</p>
+
+    <p><b>El cierre.</b> El ref es una escape hatch. React es declarativo: vos describís el
+      estado y él sincroniza el DOM. El ref es la puerta para salir de ese modelo cuando el
+      mundo real es imperativo. Está perfecto usarlo, pero si encuentro lógica de negocio
+      viviendo en refs, eso es olor a que estoy peleando contra el framework en vez de modelar
+      bien el estado.</p>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://react.dev/learn/referencing-values-with-refs">react.dev · Referencing
+      Values with Refs</a>. Trae la tabla oficial de refs contra state y la sección de buenas
+      prácticas. Seguí con
+      <a href="https://react.dev/learn/manipulating-the-dom-with-refs">Manipulating the DOM with
+      Refs</a> para el otro uso, y con
+      <a href="https://react.dev/learn/state-as-a-snapshot">State as a Snapshot</a>, que es la
+      mejor explicación de por qué el state está congelado.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Un buen ejercicio para pedirme:</strong> que te tire cinco casos de valores y me
+      digas dónde va cada uno y por qué. Es lo mismo que hace el árbol de decisión pero sin las
+      opciones a la vista, que es como aparece en la entrevista real.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0004-orden-logico-sql.html">&larr; Lección 04</a>
+    <a class="primary" href="0006-context-costo.html">Siguiente: el costo de Context &rarr;</a>
+    <a href="../reference/react-state-props-refs.html">Referencia: React</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/decision-tree.js"></script>

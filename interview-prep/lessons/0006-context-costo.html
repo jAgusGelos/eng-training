@@ -1,0 +1,300 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 06 · El costo real de Context</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 06 · React</p>
+    <h1>El costo real de Context</h1>
+    <p class="standfirst">"¿Cuándo se justifica y cuál es el problema?" se contesta con criterio,
+      no repasando la API. La respuesta buena nombra tres costos distintos y sabe qué herramienta
+      corresponde en cada caso que Context no cubre.</p>
+    <div class="meta-row">
+      <span>12 minutos</span>
+      <span>Corpus: <code>react-09</code></span>
+      <span>Requiere: <a href="0005-state-props-refs.html">Lección 05</a></span>
+    </div>
+  </header>
+
+  <h2 id="que-resuelve">Qué resuelve, y qué no</h2>
+
+  <p>Context resuelve <strong>prop drilling</strong>: pasar un valor por cinco niveles de
+    componentes que no lo usan para que llegue al sexto. Te deja publicar un valor en un nodo
+    del árbol y consumirlo desde cualquier descendiente.</p>
+
+  <p>Lo que sigue es donde se define la respuesta: <strong>Context no es un state
+    manager</strong>. Es un mecanismo de <em>transporte</em>. No trae normalización, ni
+    middleware, ni devtools, ni persistencia, ni control de suscripciones. Cuando se lo usa como
+    reemplazo de Redux, se termina reimplementando la mitad de Redux a mano y con peor
+    performance.</p>
+
+  <h2 id="cuando">Cuándo se justifica</h2>
+
+  <p>Cuando el valor cumple <strong>tres condiciones a la vez</strong>: es transversal a un
+    subárbol amplio, <strong>cambia poco</strong>, y el camino por props sería largo y
+    atravesaría componentes que no tienen nada que ver.</p>
+
+  <p>Los casos que la doc oficial lista: tema claro y oscuro, idioma, el usuario autenticado, y
+    el routing (todos los routers lo usan internamente para que cada link sepa si está activo).
+    A esos yo agrego la inyección de dependencias, o sea el cliente de API o el logger.</p>
+
+  <div class="callout win">
+    <span class="label">El caso que casi no se menciona</span>
+    <p><strong>Componentes compuestos.</strong> Un <code>&lt;Tabs&gt;</code> que provee contexto
+      a sus <code>&lt;Tab&gt;</code> y <code>&lt;TabPanel&gt;</code> internos. Ahí el context es
+      local, acotado por el propio componente, y evita una API de props horrible. Nombrar este
+      caso en una entrevista muestra que entendés Context como herramienta de diseño de API y no
+      solo como estado global.</p>
+  </div>
+
+  <h2 id="los-tres-problemas">Los tres problemas</h2>
+
+  <h3>1. Re-renders sin granularidad</h3>
+
+  <p>Cuando cambia el <code>value</code> del provider, <strong>todos</strong> los consumidores
+    re-renderizan, sin importar qué parte del value usaban. No hay selectores: no podés decir
+    "yo solo me suscribo a <code>value.theme</code>".</p>
+
+  <p>Y hay una trampa muy fácil de pisar:</p>
+
+  <pre><code><span class="c">// mal: el objeto se crea nuevo en CADA render del provider,</span>
+<span class="c">// así que cambia de identidad siempre y todos re-renderizan siempre</span>
+&lt;Ctx.Provider value={{ user, setUser }}&gt;
+
+<span class="c">// mejor</span>
+const value = useMemo(() =&gt; ({ user, setUser }), [user]);
+&lt;Ctx.Provider value={value}&gt;</code></pre>
+
+  <div class="callout trap">
+    <span class="label">Acá se cae mucha gente</span>
+    <p>Este problema <strong>no se arregla con <code>React.memo</code></strong> en el consumidor.
+      <code>memo</code> compara props, y el consumidor no se entera del cambio por props: se
+      entera por el hook <code>useContext</code>. Un componente memoizado que consume un context
+      re-renderiza igual.</p>
+    <p>Las mitigaciones reales son otras: memoizar el <code>value</code>, <strong>partir en
+      varios contexts</strong> (el patrón oficial es uno para el state y otro para el dispatch,
+      porque el dispatch es estable), o usar una librería con suscripción granular.</p>
+  </div>
+
+  <h3>2. Acopla el componente al árbol</h3>
+
+  <p>Un componente que consume un context deja de ser autónomo. No lo podés reutilizar fuera del
+    provider, no lo podés testear sin montarlo, y no lo podés mover de rama sin pensarlo. La
+    dependencia además es <strong>invisible</strong>: mirando la firma no ves de qué depende,
+    hay que leer el cuerpo. Es acción a distancia.</p>
+
+  <p>Y muchas veces la alternativa correcta ni siquiera es una librería, es
+    <strong>composición</strong>. Es la recomendación explícita de la doc, en la sección
+    <em>"Before you use context"</em>:</p>
+
+  <pre><code><span class="c">// si los del medio solo reenvían el dato, faltó extraer un componente</span>
+&lt;Layout posts={posts} /&gt;
+
+<span class="c">// esto acorta las capas sin acoplar nada</span>
+&lt;Layout&gt;&lt;Posts posts={posts} /&gt;&lt;/Layout&gt;</code></pre>
+
+  <h3>3. Para estado de servidor es directamente la herramienta equivocada</h3>
+
+  <p>Si lo que compartís son datos que vienen de una API, con su loading, su error, su caché, su
+    revalidación y su deduplicación de requests, eso no es un problema de transporte: es un
+    problema de caché. La respuesta es <strong>React Query o SWR</strong>, y como traen caché
+    global propio, el prop drilling desaparece de todos modos.</p>
+
+  <h2 id="arbol">La herramienta según el caso</h2>
+
+  <p>Recorré el árbol pensando en algo real de tu trabajo. La decisión casi siempre se define
+    por dos ejes: <strong>frecuencia de cambio</strong> y <strong>cantidad de
+    consumidores</strong>.</p>
+
+  <div class="dtree full" data-dtree="react-context"></div>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Tipo de estado</th><th>Herramienta</th><th>Por qué</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Transversal y casi inmutable<br><span class="pill">tema, idioma, usuario</span></td>
+          <td><strong>Context</strong></td>
+          <td>Cambia tan poco que el costo de re-render no importa.</td>
+        </tr>
+        <tr>
+          <td>Datos de una API<br><span class="pill">listas, detalles, cualquier fetch</span></td>
+          <td><strong>React Query / SWR</strong></td>
+          <td>Necesitás caché, revalidación y dedupe, no transporte.</td>
+        </tr>
+        <tr>
+          <td>Estado de cliente que cambia seguido<br><span class="pill">carrito, filtros</span></td>
+          <td><strong>Zustand / Jotai / RTK</strong></td>
+          <td>Suscripción granular: cada componente se suscribe a su porción.</td>
+        </tr>
+        <tr>
+          <td>Prop drilling de dos o tres niveles<br><span class="pill">el caso más común</span></td>
+          <td><strong>Composición</strong></td>
+          <td>Pasar JSX por <code>children</code> acorta las capas sin acoplar.</td>
+        </tr>
+        <tr>
+          <td>API interna de un componente compuesto<br><span class="pill">Tabs, Accordion</span></td>
+          <td><strong>Context local</strong></td>
+          <td>Acotado por el propio componente: el mejor uso que tiene.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Esa tabla es más discutible de lo que parece, y conviene que lo sepas antes de defenderla.
+    Hay gente con buenos argumentos que dice que dos contexts bien partidos y unos
+    <code>useMemo</code> te alcanzan para el 95% de las apps, y que meter Zustand es sumar una
+    dependencia y un modelo mental nuevo para un problema que todavía no tenés. No están locos.
+    Mi posición es que la línea se cruza cuando te encontrás escribiendo el tercer context
+    solamente para evitar re-renders: ahí ya estás construyendo un store peor que el que podrías
+    instalar. Pero es una posición, no un hecho, y si el entrevistador empuja del otro lado lo
+    honesto es decir dónde está el límite, no cambiar de opinión de golpe.</p>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz
+    data-note="Esta es la pregunta que más gente responde mal, porque memo suena a la solución universal de re-renders.">
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Un componente envuelto en <code>React.memo</code> consume un context que cambia.
+      ¿Re-renderiza?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="memo compara props, y el aviso del context llega por el hook useContext, no por props.">
+        Sí, porque memo solo compara props</button>
+      <button class="opt"
+        data-explain="memo no puede frenar una actualización que llega por un hook de suscripción.">
+        No, memo lo frena sin problema</button>
+      <button class="opt"
+        data-explain="El comportamiento es determinista: siempre re-renderiza al cambiar el value.">
+        Depende de si el value cambió</button>
+      <button class="opt"
+        data-explain="No hay selectores en Context: se notifica a todos los consumidores por igual.">
+        Solo si consume esa parte específica</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">¿Por qué conviene partir un context en dos, uno de state y otro de dispatch?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El dispatch es estable, así que los que solo despachan nunca se enteran de los cambios de estado.">
+        Porque el dispatch nunca cambia de identidad</button>
+      <button class="opt"
+        data-explain="La cantidad de providers no mejora la performance por sí sola.">
+        Porque dos providers rinden mejor que uno</button>
+      <button class="opt"
+        data-explain="React no impone ningún límite de tamaño al value de un context.">
+        Porque un value grande no entra completo</button>
+      <button class="opt"
+        data-explain="Los contexts anidados no se combinan automáticamente de ninguna forma.">
+        Porque React los combina de forma automática</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Tenés que compartir la lista de pedidos que devuelve tu API entre varias
+      pantallas. ¿Qué usás?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Es estado de servidor: necesitás caché, revalidación y deduplicación, no transporte.">
+        React Query, porque es estado de servidor</button>
+      <button class="opt"
+        data-explain="Terminarías reimplementando a mano el caché, el loading y la revalidación.">
+        Un Context con useState y un fetch</button>
+      <button class="opt"
+        data-explain="Funciona, pero seguís sin resolver caché ni revalidación, que es el problema real.">
+        Un store de Zustand con la lista</button>
+      <button class="opt"
+        data-explain="Con varias pantallas lejanas, pasar props se vuelve inmanejable rápido.">
+        Props bajadas desde el componente de arriba</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Qué resuelve</li>
+    <li>Cuándo se justifica</li>
+    <li>El primer problema: los re-renders</li>
+    <li>El segundo: el acoplamiento</li>
+    <li>El tercero: no es un state manager</li>
+    <li>La heurística</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Qué resuelve.</b> Context resuelve el prop drilling: pasar un valor por cinco niveles
+      de componentes que no lo usan solo para que llegue al sexto. Te deja publicar un valor en
+      un nodo del árbol y consumirlo desde cualquier descendiente sin cablearlo por props.</p>
+
+    <p><b>Cuándo se justifica.</b> Cuando el valor cumple tres condiciones juntas: es
+      genuinamente transversal a un subárbol amplio, cambia poco, y el camino por props sería
+      largo y atravesaría componentes que no tienen nada que ver. Los casos canónicos son tema,
+      idioma, el usuario autenticado, feature flags y la inyección de dependencias. Y hay un
+      cuarto que me parece el mejor uso de todos y se menciona menos: los componentes compuestos,
+      un <code>Tabs</code> que provee contexto a sus <code>Tab</code> internos. Ahí el context es
+      local y está acotado por el propio componente.</p>
+
+    <p><b>El primer problema: los re-renders.</b> Cuando cambia el value del provider, todos los
+      consumidores re-renderizan, sin importar qué parte usaban. No hay selectores. Y hay una
+      trampa fácil de pisar: si armás el value inline, ese objeto se crea nuevo en cada render,
+      cambia de identidad siempre, y entonces todos re-renderizan siempre aunque el dato no haya
+      cambiado. Se mitiga con <code>useMemo</code> en el value, o partiendo en varios contexts,
+      típicamente uno de state y otro de dispatch, porque el dispatch es estable. Lo importante
+      es que esto no se arregla con <code>memo</code> en el consumidor: <code>memo</code> compara
+      props y el consumidor se entera por el hook, no por props.</p>
+
+    <p><b>El segundo: el acoplamiento.</b> Un componente que consume un context deja de ser
+      autónomo. No lo podés reutilizar fuera del provider, no lo podés testear sin montarlo, y la
+      dependencia es invisible: mirando la firma no ves de qué depende. Es acción a distancia. Y
+      muchas veces la alternativa correcta no es una librería sino composición: en vez de que el
+      nieto se suscriba, el abuelo le pasa el nodo ya armado por <code>children</code> y el prop
+      drilling desaparece sin acoplar nada.</p>
+
+    <p><b>El tercero: no es un state manager.</b> Context es transporte, no gestión de estado. No
+      da normalización, ni middleware, ni devtools, ni control fino de suscripciones. Y hay un
+      caso donde es directamente la herramienta equivocada: el estado de servidor. Si lo que
+      compartís son datos de una API con su loading, su caché y su revalidación, eso es React
+      Query o SWR, no un context con <code>useState</code> adentro.</p>
+
+    <p><b>La heurística.</b> Context para dependencias estables y de bajo cambio. Composición
+      para evitar prop drilling cuando se puede. Una librería con selectores para estado de
+      cliente que cambia seguido y se lee desde muchos lados. React Query para estado de
+      servidor. La pregunta que decide es la frecuencia de cambio cruzada con la cantidad de
+      consumidores: si cambia mucho y lo consume mucha gente, Context es la peor opción de las
+      cuatro.</p>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://react.dev/learn/passing-data-deeply-with-context">react.dev · Passing
+      Data Deeply with Context</a>, sobre todo la sección <em>"Before you use context"</em>, que
+      es literalmente la lista de cosas a probar antes. Y para la parte de re-renders, que la doc
+      oficial cubre poco, <a href="https://blog.isquaredsoftware.com/2020/05/blogged-answers-a-mostly-complete-guide-to-react-rendering-behavior/">
+      A (Mostly) Complete Guide to React Rendering Behavior</a> de Mark Erikson, mantenedor de
+      Redux. Es la mejor explicación que existe de por qué <code>memo</code> no salva al
+      consumidor.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Este tema se defiende con criterio.</strong> Si querés, hacé de cuenta que yo soy
+      el entrevistador escéptico: proponé Context para un caso y yo lo ataco. Aguantar la
+      repregunta es la habilidad que están midiendo acá.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0005-state-props-refs.html">&larr; Lección 05</a>
+    <a href="../reference/react-state-props-refs.html">Referencia: React</a>
+    <a href="../index.html#siguiente">¿Qué sigue?</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/decision-tree.js"></script>

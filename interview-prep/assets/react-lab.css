@@ -1,0 +1,295 @@
+/* ============================================================================
+   react-lab.css · componentes interactivos del tema React (rango 06xx).
+
+   Solo lo que course.css no cubre. Usa sus tokens, así que hereda tema claro,
+   oscuro e impresión sin configurar nada.
+
+     [data-keylab]      laboratorio de keys: key={i} contra key={item.id}
+     [data-hookslist]   la lista enlazada de hooks y qué pasa al saltear uno
+     [data-rendertrace] stepper sobre una traza de renders medida
+     [data-dombench]    benchmark de nodos DOM que corre en la máquina del lector
+     [data-rtree]       árbol de decisión con datos propios del tema
+   ========================================================================= */
+
+.rlab {
+  border: 1px solid var(--rule-hard);
+  border-radius: var(--radius);
+  background: var(--paper-sunk);
+  margin: 1.75rem 0;
+  font-family: var(--sans);
+  overflow: hidden;
+}
+
+.rlab-head {
+  padding: 0.55rem 0.9rem;
+  border-bottom: 1px solid var(--rule);
+  background: var(--paper);
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--ink-faint);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+.rlab-head .rlab-sub {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+  font-size: 0.7rem;
+  color: var(--ink-soft);
+}
+
+.rlab-body { padding: 0.9rem; }
+
+.rlab-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 0.9rem;
+}
+
+.rlab-btn {
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 0.36rem 0.7rem;
+  border: 1px solid var(--rule-hard);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+}
+.rlab-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.rlab-btn:disabled { opacity: 0.45; cursor: default; }
+.rlab-btn.is-on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+
+.rlab-note {
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  margin: 0.75rem 0 0;
+}
+.rlab-note code { font-size: 0.9em; }
+.rlab-note strong { color: var(--ink); }
+
+.rlab-verdict {
+  margin-top: 0.85rem;
+  padding: 0.6rem 0.75rem;
+  border-left: 3px solid var(--rule-hard);
+  background: var(--paper);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+.rlab-verdict.good { border-left-color: var(--good); }
+.rlab-verdict.bad  { border-left-color: var(--bad); }
+.rlab-verdict.warn { border-left-color: var(--warn); }
+.rlab-verdict p { margin: 0 0 0.4rem; }
+.rlab-verdict p:last-child { margin: 0; }
+
+/* --- keylab -------------------------------------------------------------- */
+
+.kl-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0.9rem;
+}
+.kl-col {
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--paper);
+  overflow: hidden;
+}
+.kl-col-head {
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--rule);
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  color: var(--ink-soft);
+  background: var(--paper-sunk);
+}
+.kl-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--rule);
+  font-size: 0.8rem;
+}
+.kl-row:last-child { border-bottom: 0; }
+.kl-row.is-nuevo { background: var(--good-soft); }
+.kl-row.is-mal { background: var(--bad-soft); }
+.kl-nombre { width: 4.2rem; flex: none; font-weight: 600; }
+.kl-key {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  color: var(--ink-faint);
+  width: 4.6rem;
+  flex: none;
+}
+.kl-row input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 0.76rem;
+  font-family: var(--mono);
+  padding: 0.22rem 0.4rem;
+  border: 1px solid var(--rule-hard);
+  border-radius: 3px;
+  background: var(--paper-sunk);
+  color: var(--ink);
+}
+
+/* --- hookslist ----------------------------------------------------------- */
+
+.hl-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 0.9rem;
+  align-items: start;
+}
+.hl-col-head {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--ink-faint);
+  margin-bottom: 0.45rem;
+}
+.hl-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.36rem 0.55rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--paper);
+  margin-bottom: 0.3rem;
+  font-family: var(--mono);
+  font-size: 0.74rem;
+}
+.hl-item.is-skip { opacity: 0.38; border-style: dashed; }
+.hl-item.is-mal { border-color: var(--bad); background: var(--bad-soft); }
+.hl-item.is-bien { border-color: var(--good); background: var(--good-soft); }
+.hl-slot {
+  flex: none;
+  width: 3.1rem;
+  font-size: 0.64rem;
+  color: var(--ink-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.hl-val { color: var(--ink-soft); }
+.hl-arrow { color: var(--ink-faint); }
+
+/* --- rendertrace --------------------------------------------------------- */
+
+.rt-code {
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  line-height: 1.65;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: 0.6rem 0.75rem;
+  margin: 0 0 0.85rem;
+  overflow-x: auto;
+  white-space: pre;
+}
+.rt-code .ln { display: block; padding: 0 0.25rem; border-radius: 2px; }
+.rt-code .ln.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.rt-code .ln.done { color: var(--ink-faint); }
+
+.rt-state {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+}
+.rt-chip {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  padding: 0.24rem 0.5rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink-soft);
+}
+.rt-chip b { color: var(--ink); font-weight: 650; }
+.rt-chip.hot { border-color: var(--accent); color: var(--accent); }
+.rt-chip.hot b { color: var(--accent); }
+
+.rt-step {
+  font-size: 0.82rem;
+  line-height: 1.55;
+  min-height: 3.2rem;
+}
+.rt-step b { color: var(--accent); }
+
+.rt-dots { display: flex; gap: 0.28rem; margin-left: auto; }
+.rt-dot {
+  width: 0.42rem; height: 0.42rem; border-radius: 50%;
+  background: var(--rule-hard);
+}
+.rt-dot.on { background: var(--accent); }
+
+/* --- dombench ------------------------------------------------------------ */
+
+.db-out {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  line-height: 1.7;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: 0.6rem 0.75rem;
+  margin: 0;
+  overflow-x: auto;
+  white-space: pre;
+  min-height: 2.5rem;
+  color: var(--ink-soft);
+}
+.db-out b { color: var(--ink); font-weight: 650; }
+.db-out .win { color: var(--good); }
+.db-out .lose { color: var(--bad); }
+.db-sandbox { position: absolute; left: -9999px; top: 0; width: 320px; height: 400px; overflow: auto; }
+
+/* --- rtree --------------------------------------------------------------- */
+
+.rt-q { font-size: 0.92rem; font-weight: 600; margin: 0 0 0.7rem; color: var(--ink); }
+.rt-opts { display: flex; flex-direction: column; gap: 0.4rem; }
+.rt-opt {
+  text-align: left;
+  font: inherit;
+  font-size: 0.82rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--rule-hard);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+}
+.rt-opt:hover { border-color: var(--accent); }
+.rt-opt small { display: block; color: var(--ink-faint); font-size: 0.74rem; margin-top: 0.12rem; }
+.rt-opt:hover small { color: var(--ink-soft); }
+
+.rt-path {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  font-size: 0.7rem;
+  color: var(--ink-faint);
+  margin-bottom: 0.6rem;
+}
+.rt-path span::after { content: " ›"; color: var(--rule-hard); }
+.rt-path span:last-child::after { content: ""; }
+
+@media print {
+  .rlab-controls, .rlab-btn, .rt-dots { display: none; }
+  .rlab { break-inside: avoid; }
+  .db-out { min-height: 0; }
+}

@@ -1,0 +1,65 @@
+{
+  "tema": "databases",
+  "rango": "05xx",
+  "lecciones": [
+    {
+      "file": "lessons/0501-escalar-una-base.html",
+      "titulo": "Escalar una base de datos",
+      "resumen": "La escalera de seis escalones en orden de costo, con el pool y el hashing consistente medidos.",
+      "minutos": 18,
+      "corpus": ["databases-01", "databases-02", "databases-04", "databases-06"]
+    },
+    {
+      "file": "lessons/0502-que-no-se-caiga.html",
+      "titulo": "Que no se caiga, y poder volver",
+      "resumen": "Redundancia contra tolerancia a fallos contra disponibilidad, aritmética de las nueves, y backup contra PITR.",
+      "minutos": 18,
+      "corpus": ["databases-03", "databases-11"]
+    },
+    {
+      "file": "lessons/0503-como-guarda-los-bytes.html",
+      "titulo": "Cómo la base guarda los bytes",
+      "resumen": "B-tree contra LSM, particionar por tiempo, y por qué analytics necesita columnar.",
+      "minutos": 20,
+      "corpus": ["databases-07", "databases-09", "databases-12"]
+    },
+    {
+      "file": "lessons/0504-modelar.html",
+      "titulo": "Modelar para que el error sea imposible",
+      "resumen": "Invariantes en la base, los tres modelos de multi-tenancy con RLS medido, y el costo del soft delete.",
+      "minutos": 20,
+      "corpus": ["databases-08", "databases-10", "databases-19"]
+    },
+    {
+      "file": "lessons/0505-mas-de-una-base.html",
+      "titulo": "Cuando ya no entra en una sola base",
+      "resumen": "ACID contra BASE por tipo de dato, sagas con compensación semántica, colas y event sourcing.",
+      "minutos": 20,
+      "corpus": ["databases-05", "databases-13", "databases-14", "databases-15"]
+    },
+    {
+      "file": "lessons/0506-operar.html",
+      "titulo": "Operar: migrar, medir, proteger y elegir",
+      "resumen": "Migración sin downtime en cinco fases, qué alertar, qué no protege el cifrado, y cómo elegir base.",
+      "minutos": 20,
+      "corpus": ["databases-16", "databases-17", "databases-18", "databases-20"]
+    }
+  ],
+  "referencia": "reference/databases.html",
+  "componentes_nuevos": [
+    {
+      "file": "assets/databases-dtree.js",
+      "que_es": "Árboles de decisión propios del tema, con el atributo data-db-tree para no chocar con decision-tree.js. Reusa las clases .dtree* de course.css sin duplicarlas ni tocarlas.",
+      "arboles": ["db-escalar", "db-elegir", "db-tenancy", "db-consistencia"],
+      "usado_en": ["0501", "0504", "0505", "0506"],
+      "promocionable": "Sí. Si querés unificar, lo más limpio es mover estos cuatro árboles al TREES de decision-tree.js y borrar este archivo: el motor de render es idéntico, solo cambia el atributo. No lo hice yo porque decision-tree.js es un asset compartido."
+    },
+    {
+      "file": "assets/databases-viz.css",
+      "que_es": "Barras comparativas (.dbbars/.dbbar) y comparación cara a cara (.dbvs) para mostrar números medidos. Usa los tokens de course.css, no los redefine. Tiene reglas de impresión.",
+      "usado_en": ["0501", "0502", "0503", "0504", "0505", "0506"],
+      "promocionable": "Sí, y creo que le sirve a todos los temas: cualquier lección con un número medido gana bastante mostrándolo como barra. Si lo promovés, renombralo a algo como assets/measure-viz.css y avisá, que hay que actualizar los link de las seis lecciones."
+    }
+  ],
+  "notas_para_el_orquestador": "Seis lecciones, numeración 0501 a 0506, todas verificadas con Chrome headless (componentes montados por JS presentes en el DOM), cero em-dashes, cero links internos rotos, y todas las opciones de cada quiz con la misma cantidad de palabras (verificado contando con script, no a ojo). El docnav de la 0501 apunta hacia atrás a lessons/0006-context-costo.html: si en el índice final el tema databases no va inmediatamente después de la 0006, hay que corregir ese único link. La 0506 cierra apuntando a la referencia y de vuelta a la 0501, sin lección siguiente, porque no sé qué tema va después. Dos datos del corpus corregidos y documentados en el learning record: el código de databases-19 no compila sin CREATE EXTENSION btree_gist, y la afirmación de databases-12 sobre que un scan analítico desaloja el buffer cache es falsa para sequential scans en Postgres (ring buffer de 256 kB). No toqué ningún asset existente, ni index.html, ni las lecciones 0001 a 0006, ni content/. Todos los containers levantados (teach-pg-databases en el puerto 54333, más una réplica interna en 54334) fueron bajados al terminar."
+}

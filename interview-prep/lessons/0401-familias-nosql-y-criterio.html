@@ -1,0 +1,347 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0401 · Las familias NoSQL y el criterio para elegir</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0401 · NoSQL</p>
+    <h1>Las familias y el criterio para elegir</h1>
+    <p class="standfirst">Cinco modelos de datos que no tienen casi nada en común, salvo que
+      cada uno resigna flexibilidad de consulta a cambio de algo concreto. Y una pregunta que
+      ordena la decisión mejor que cualquier comparativa de features.</p>
+    <div class="meta-row">
+      <span>15 minutos</span>
+      <span>Corpus: <code>nosql-01</code>, <code>nosql-04</code></span>
+      <span>Sin prerequisitos</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">El problema con la pregunta</h2>
+
+  <p>La conversación arranca casi siempre igual: alguien pregunta cuál base es mejor para este
+    workload. Suena razonable y lleva a la respuesta equivocada, porque deja afuera el costo más
+    grande de todos.</p>
+
+  <p>Cada datastore que agregás necesita backups que alguien probó restaurar, monitoreo que
+    alguien mira, upgrades, planificación de capacidad, revisión de seguridad, y por lo menos una
+    persona que entienda sus modos de falla a las tres de la mañana. Ese costo se paga todas las
+    semanas y no aparece en el benchmark que corriste el martes.</p>
+
+  <p>Por eso la pregunta que rinde en una entrevista está invertida: <strong>qué cosa específica
+    descarta a un solo Postgres</strong>. Si la podés nombrar y medir, tenés un argumento. Si no,
+    estás comprando complejidad.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer nada: nombrá en voz alta todas las familias de bases NoSQL
+      que te acuerdes, y para cada una decí <em>qué resigna</em>. No qué es buena, qué resigna.
+      Aunque te salgan dos.</p>
+    <button class="reveal-btn">Ya las dije</button>
+    <div class="hidden-body">
+      <p>Si te salieron los nombres pero no lo que resignan, ese es el hueco. Nombrar familias
+        es memoria; explicar el intercambio es lo que se evalúa. Y el ejercicio de intentarlo
+        antes de leer fija la lista mucho mejor que leerla dos veces, aunque el intento salga
+        mal.</p>
+    </div>
+  </div>
+
+  <h2 id="familias">Cada familia resigna algo distinto</h2>
+
+  <p>Una base relacional te deja preguntar cualquier cosa que puedas expresar en SQL, y paga esa
+    flexibilidad con joins, coordinación y un techo para escalar horizontal. Cada familia NoSQL
+    agarra parte de esa flexibilidad y la cambia por algo puntual.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Familia</th><th>Qué resigna</th><th>Qué te da</th><th>Dónde encaja</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Clave-valor</strong><br><small>Redis, DynamoDB</small></td>
+          <td>Todo salvo el acceso por clave</td>
+          <td>Acceso de tiempo constante y sharding trivial</td>
+          <td>Sesiones, cache, contadores de rate limit, feature flags</td>
+        </tr>
+        <tr>
+          <td><strong>Documento</strong><br><small>MongoDB, Couchbase</small></td>
+          <td>Los joins</td>
+          <td>Un modelo que coincide con cómo tu aplicación piensa el objeto</td>
+          <td>Agregados que se leen y escriben como una unidad, con estructura variable</td>
+        </tr>
+        <tr>
+          <td><strong>Wide-column</strong><br><small>Cassandra, ScyllaDB, HBase</small></td>
+          <td>Las consultas ad hoc</td>
+          <td>Escritura enorme y escalabilidad lineal sin punto único de falla</td>
+          <td>Series de tiempo, eventos, historial de mensajes</td>
+        </tr>
+        <tr>
+          <td><strong>Grafo</strong><br><small>Neo4j, Neptune</small></td>
+          <td>La simplicidad tabular</td>
+          <td>Traversal que se mantiene barato por salto</td>
+          <td>Anillos de fraude, recomendaciones, jerarquías de permisos</td>
+        </tr>
+        <tr>
+          <td><strong>Búsqueda</strong><br><small>Elasticsearch, OpenSearch</small></td>
+          <td>Ser fuente de verdad</td>
+          <td>Índice invertido, análisis lingüístico y ranking por relevancia</td>
+          <td>Buscadores de producto, logs, cualquier caso donde el orden es el producto</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <aside class="side">Vale nombrar también las adyacentes: <strong>series de tiempo</strong>
+    (InfluxDB, TimescaleDB) para métricas con escritura append-heavy, y <strong>bases
+    vectoriales</strong> para embeddings, que se volvieron mainstream con RAG. Las dos están en
+  la <a href="0407-especializados-dynamo-grafo-vector-busqueda.html">lección 0407</a>.</aside>
+
+  <h2 id="clave-diseno">El cambio mental que se pregunta</h2>
+
+  <p>Mirá este bloque de definición de clave primaria en Cassandra:</p>
+
+  <pre><code>PRIMARY KEY ((tenant_id), created_at, event_id)
+<span class="c">--            ^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^</span>
+<span class="c">--            partición   orden dentro de ella</span></code></pre>
+
+  <p>Eso no es un detalle de implementación: <strong>es el modelo de datos completo</strong>, y
+    decide qué consultas son posibles antes de que escribas la primera. En una base relacional
+    diseñás los datos y después escribís consultas contra ellos. Acá enumerás las consultas
+    primero y diseñás una clave que las sirva. Invertir ese orden es la forma más común de
+    fracasar con Cassandra, y con DynamoDB pasa igual.</p>
+
+  <div class="callout key">
+    <span class="label">La pregunta que ordena la decisión</span>
+    <p>¿Podés enumerar hoy los patrones de acceso? Si la respuesta es no, esa es la señal más
+      fuerte que vas a tener a favor de relacional, porque vas a ir descubriendo las consultas
+      sobre la marcha y un modelo rígido te va a pelear en cada descubrimiento.</p>
+  </div>
+
+  <h2 id="postgres">Lo que Postgres ya cubre en 2026</h2>
+
+  <p>Buena parte de lo que se busca afuera está adentro, y decirlo en una entrevista te posiciona
+    como alguien que pensó el costo y no como alguien que no conoce las alternativas:</p>
+
+  <pre><code><span class="c">-- documento con JSON indexado</span>
+CREATE TABLE docs (id bigserial PRIMARY KEY, body jsonb);
+CREATE INDEX ON docs USING gin (body jsonb_path_ops);
+SELECT * FROM docs WHERE body @&gt; '{"type": "invoice", "paid": true}';
+
+<span class="c">-- cola de trabajos sin broker</span>
+SELECT * FROM jobs WHERE state = 'ready'
+ORDER BY priority DESC LIMIT 10 FOR UPDATE SKIP LOCKED;
+
+<span class="c">-- similitud vectorial</span>
+CREATE EXTENSION vector;
+SELECT id FROM chunks ORDER BY embedding &lt;=&gt; $1 LIMIT 5;</code></pre>
+
+  <p>Para un equipo que ya corre Postgres, esas tres cosas están disponibles hoy sin
+    infraestructura nueva, sin modos de falla nuevos y sin conocimiento de guardia nuevo.</p>
+
+  <div class="callout trap">
+    <span class="label">Dónde me parece que esto se pasa de rosca</span>
+    <p>El consejo de "usá Postgres para todo" se volvió tan repetido que ahora se aplica sin
+      pensar, igual que antes se aplicaba "usá Mongo". Postgres como cola de trabajos anda bien
+      hasta que la tabla de jobs compite por I/O con tus queries de negocio en la misma
+      instancia. Postgres como cache anda bien hasta que descubrís que cada lectura sigue
+      atravesando el planner, el MVCC y el pool de conexiones para devolver 200 bytes.</p>
+    <p>Mi posición, y es discutible: el default correcto es un Postgres, y el momento de
+      quebrarlo llega antes de lo que sugiere el discurso actual, sobre todo con clave-valor de
+      alto volumen. Lo que no cambia es que la decisión se defiende con un número, no con una
+      preferencia.</p>
+  </div>
+
+  <h2 id="arbol">Practicá el criterio, no los ejemplos</h2>
+
+  <p>En la entrevista te van a dar un caso que no viste. Lo que tiene que estar automatizado es
+    el recorrido de preguntas. Pasá tres o cuatro casos inventados por el árbol y fijate si tu
+    intuición coincide con el veredicto.</p>
+
+  <div class="dtree full" data-nosql-tree="elegir-store"></div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Un equipo propone Cassandra para un producto nuevo porque "vamos a escalar".
+      ¿Cuál es la objeción más fuerte?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El modelo de Cassandra se diseña a partir de las consultas. Si todavía no las conocés, cada consulta nueva es una migración.">
+        No pueden enumerar todavía sus consultas</button>
+      <button class="opt"
+        data-explain="Cassandra escribe rapidísimo: su motor log-structured hace las escrituras secuenciales y baratas.">
+        Cassandra escribe más lento que Postgres</button>
+      <button class="opt"
+        data-explain="El almacenamiento es lo más barato del problema y no es lo que decide esta elección.">
+        Les va a faltar espacio pronto</button>
+      <button class="opt"
+        data-explain="Un grafo resuelve traversal profundo, que es un problema distinto al de escritura masiva.">
+        Neo4j resuelve mejor ese mismo caso</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="El costo operativo es el argumento que suele decidir la discusión, y es el que menos se menciona: se paga todas las semanas, no una sola vez en el diseño.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">¿Cuál es el costo de la persistencia políglota que más se subestima?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Backups, monitoreo, upgrades, seguridad y expertise se multiplican por cada store, todas las semanas.">
+        Operar y saber operar cada store</button>
+      <button class="opt"
+        data-explain="La licencia rara vez decide: la mayoría de estas bases tienen versiones abiertas usables.">
+        La licencia comercial de cada motor</button>
+      <button class="opt"
+        data-explain="El disco extra es de lo más barato del problema y se resuelve con plata, no con gente.">
+        El espacio en disco que consumen</button>
+      <button class="opt"
+        data-explain="Aprender la sintaxis es lo rápido; entender los modos de falla es lo que cuesta.">
+        Aprender la sintaxis de consulta nueva</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Un catálogo donde cada categoría tiene atributos distintos y el objeto se lee
+      entero. ¿Qué familia encaja?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El agregado es una unidad natural con estructura variable: es el caso donde un document store gana.">
+        Documento, porque el agregado varía</button>
+      <button class="opt"
+        data-explain="Clave-valor sirve cuando siempre conocés la clave; acá vas a querer filtrar por atributos.">
+        Clave-valor, porque siempre lee entero</button>
+      <button class="opt"
+        data-explain="Wide-column exige enumerar consultas y sirve para escritura masiva, no para un catálogo.">
+        Wide-column, porque escala sin límite</button>
+      <button class="opt"
+        data-explain="Un grafo gana con traversal profundo, y un catálogo no tiene esa necesidad.">
+        Grafo, porque relaciona muchas cosas</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Por qué el término no ayuda</li>
+    <li>Las familias y su intercambio</li>
+    <li>El cambio mental del diseño</li>
+    <li>Cómo decido</li>
+    <li>Lo que Postgres ya hace</li>
+    <li>El costo que cierra la discusión</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Por qué el término no ayuda.</b> NoSQL agrupa bases que no tienen casi nada en común,
+      salvo no ser relacionales. Lo que sí comparten es un intercambio. Una base relacional te
+      deja preguntar cualquier cosa que puedas expresar en SQL, y paga esa flexibilidad con
+      joins, coordinación y un techo para escalar horizontal. Cada familia NoSQL resigna parte de
+      esa flexibilidad a cambio de algo concreto, así que la pregunta útil nunca es si conviene
+      NoSQL, es cuál intercambio necesito.</p>
+
+    <p><b>Las familias y su intercambio.</b> Clave-valor resigna todo salvo el acceso por clave,
+      y a cambio da acceso de tiempo constante y sharding trivial: sesiones, cache, contadores,
+      feature flags. Documento resigna los joins y te da un modelo que coincide con cómo la
+      aplicación piensa el objeto, para agregados que se leen y escriben como una unidad.
+      Wide-column resigna las consultas ad hoc y te da escritura enorme con escalabilidad lineal
+      y sin punto único de falla. Grafo resigna la simplicidad tabular y te da traversal que se
+      mantiene barato por salto, porque las relaciones son punteros físicos en vez de índices y
+      joins. Y agrego los motores de búsqueda, que resignan ser fuente de verdad a cambio de
+      índice invertido, análisis lingüístico y ranking.</p>
+
+    <p><b>El cambio mental del diseño.</b> En una base relacional diseñás los datos y después
+      escribís las consultas. En wide-column y en DynamoDB es al revés: enumerás las consultas y
+      diseñás una clave primaria que las sirva. Esa definición de clave primaria no es un detalle
+      de implementación, es el modelo de datos entero, porque decide qué preguntas son posibles
+      antes de que escribas la primera. Invertir ese orden es la forma más común de fracasar con
+      esas bases.</p>
+
+    <p><b>Cómo decido.</b> Arranco de los patrones de acceso y de la forma del dato, nunca de una
+      expectativa abstracta de crecimiento. Si no puedo enumerar hoy las consultas, esa es la
+      señal más fuerte a favor de relacional, porque las voy a ir descubriendo y un modelo rígido
+      me va a pelear en cada descubrimiento. Y arranco desde un solo Postgres preguntando qué
+      cosa específica lo descarta: volumen de escritura que excede una máquina, o latencia
+      sub-milisegundo por clave a tasa alta. Si puedo nombrar eso y medirlo, tengo una razón
+      defendible.</p>
+
+    <p><b>Lo que Postgres ya hace.</b> Hoy cubre bastante de lo que se busca afuera. JSONB con un
+      índice GIN para documentos, full text search, geoespacial, cola de trabajos con
+      <code>SKIP LOCKED</code>, y pgvector para embeddings. Para un equipo que ya lo corre, eso
+      está disponible sin infraestructura nueva, sin modos de falla nuevos y sin conocimiento de
+      guardia nuevo. Elegir un store especializado tiene que salir de un patrón de acceso o una
+      escala que puedas nombrar y medir, no de que la categoría suene moderna.</p>
+
+    <p><b>El costo que cierra la discusión.</b> La persistencia políglota es potente y es cara.
+      Cada store suma backups, monitoreo, modos de falla, expertise para contratar, y el problema
+      de dual write entre ellos, que ya no tiene una solución trivial. Prefiero agregar el
+      segundo datastore cuando hay una razón medida, no el primer día basándome en una
+      predicción. Y esa razón la digo con un número.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"NoSQL escala y SQL no"</td>
+          <td>"Postgres particionado escala mucho más de lo que se asume. Lo que NoSQL cambia es
+            qué consultas son posibles"</td>
+        </tr>
+        <tr>
+          <td>"Elegimos Mongo porque el schema es flexible"</td>
+          <td>"El agregado es una unidad natural con estructura variable, y se lee y escribe
+            entero"</td>
+        </tr>
+        <tr>
+          <td>"NoSQL no tiene schema"</td>
+          <td>"El schema existe igual, vive en el código de la aplicación en vez de en la base"</td>
+        </tr>
+        <tr>
+          <td>"Vamos a necesitar escalar, así que empecemos con Cassandra"</td>
+          <td>"¿Puedo enumerar las consultas hoy? Si no, relacional, y mido antes de moverme"</td>
+        </tr>
+        <tr>
+          <td>"Usamos la mejor herramienta para cada trabajo"</td>
+          <td>"Cada store suma backups, monitoreo, expertise y el problema de dual write. Lo pago
+            cuando tengo la medición"</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://martinfowler.com/bliki/PolyglotPersistence.html">Martin Fowler ·
+      Polyglot Persistence</a>, y sobre todo su corolario
+      <a href="https://martinfowler.com/bliki/DatabaseThaw.html">Database Thaw</a>. Elegí esta y
+      no la documentación de un motor porque el contenido de esta lección es una decisión de
+      arquitectura, y la doc de cada base está escrita para convencerte de usar esa base.</p>
+    <p>Para la parte técnica de cada familia, el capítulo 2 de
+      <em>Designing Data-Intensive Applications</em> de Kleppmann (Data Models and Query
+      Languages) es la mejor comparación que existe entre relacional, documento y grafo, con la
+      historia de por qué el modelo relacional ganó la primera vez.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Pedime que te tome la decisión al revés.</strong> Te tiro cinco servicios reales
+      (un carrito, un feed de notificaciones, un catálogo de productos, un log de auditoría, un
+      buscador interno) y en vez de elegir la base, tenés que decirme <em>qué tendría que ser
+      cierto</em> para que un solo Postgres no alcance. Es la forma que aparece en la entrevista
+      cuando el entrevistador te está midiendo el criterio y no el vocabulario.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0006-context-costo.html">&larr; Lección 06</a>
+    <a class="primary" href="0402-cap-pacelc-consistencia.html">Siguiente: CAP, PACELC y consistencia &rarr;</a>
+    <a href="../reference/nosql.html">Referencia: NoSQL</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/nosql-dtree.js"></script>

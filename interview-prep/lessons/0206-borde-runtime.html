@@ -1,0 +1,568 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0206 · El borde con el runtime</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/typescript-lab.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0206 · TypeScript</p>
+    <h1>El borde con el runtime</h1>
+    <p class="standfirst">Casi todo lo que TypeScript agrega desaparece al compilar. Esta lección
+      es sobre las excepciones (enums y decorators), sobre los flags que deciden cuánto te miente
+      el compilador, y sobre qué hacés con los datos que el compilador nunca vio.</p>
+    <div class="meta-row">
+      <span>20 minutos</span>
+      <span>Corpus: <code>typescript-14</code>, <code>typescript-15</code>,
+        <code>typescript-16</code>, <code>typescript-19</code>, <code>typescript-20</code></span>
+      <span>tsc 7.0.2, esbuild 0.28.1, zod 4.4.3, Node v25.1.0</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">El problema</h2>
+
+  <p>Escribís esto y el editor te pinta todo verde:</p>
+
+  <pre><code>const res = await fetch(`/api/users/${id}`);
+const user: User = await res.json();
+render(user.createdAt);</code></pre>
+
+  <p><strong>No chequeaste nada.</strong> Hiciste una afirmación. El compilador verificó que tu
+    código sea consistente con lo que vos afirmaste; no tiene forma de verificar que tu afirmación
+    coincida con la realidad, porque en el momento en que ese dato llega, TypeScript ya no
+    existe.</p>
+
+  <p>Es fácil olvidarse de esto porque el editor transmite una confianza que no corresponde a
+    nada: autocompletado, tipos al pasar el mouse, cero errores en rojo, sobre un dato del que
+    nadie verificó una sola propiedad.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer: nombrá todo lo que escribís en TypeScript que <strong>sí</strong>
+      deja código JavaScript en el bundle. Son dos cosas y media.</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>Los <strong>enums</strong>, que emiten un objeto real (y los numéricos, además, un mapeo
+        inverso). Los <strong>decorators</strong>, que son funciones que corren de verdad al
+        definirse la clase, y que con <code>emitDecoratorMetadata</code> además hacen que el
+        compilador escriba los tipos de los parámetros en el output. Y la media: los
+        <strong>parameter properties</strong> (<code>constructor(private repo: Repo)</code>), que
+        se expanden a asignaciones en el constructor.</p>
+      <p>Todo lo demás (tipos, interfaces, genéricos, <code>satisfies</code>, <code>as const</code>,
+        los brands) se borra sin dejar rastro.</p>
+    </div>
+  </div>
+
+  <h2 id="enums">Enums: la excepción que trae problemas</h2>
+
+  <p>Un enum emite un objeto JavaScript de verdad. Compilado con <code>tsc 7.0.2</code>, target
+    ES2022:</p>
+
+  <pre><code><span class="c">// lo que escribís</span>
+export enum Nivel { Bajo, Medio, Alto }
+
+<span class="c">// lo que sale</span>
+export var Nivel;
+(function (Nivel) {
+    Nivel[Nivel["Bajo"] = 0] = "Bajo";
+    Nivel[Nivel["Medio"] = 1] = "Medio";
+    Nivel[Nivel["Alto"] = 2] = "Alto";
+})(Nivel || (Nivel = {}));</code></pre>
+
+  <p>Esa línea doble es el <strong>mapeo inverso</strong>: el objeto guarda nombre a número y
+    número a nombre. Corriendo eso en Node v25.1.0:</p>
+
+  <pre><code>Object.keys(Nivel)   <span class="c">// ["0","1","2","Bajo","Medio","Alto"]</span>
+Nivel[1]             <span class="c">// "Medio"</span></code></pre>
+
+  <p>Seis claves donde declaraste tres. Es la sorpresa clásica de la primera vez que iterás un
+    enum numérico.</p>
+
+  <div class="tslab full" data-tslab>
+    <script type="application/json">
+    {
+      "title": "Los tres agujeros de los enums",
+      "version": "tsc 7.0.2 · --strict · esbuild 0.28.1",
+      "cases": [
+        {
+          "label": "el enum numérico",
+          "code": "enum Nivel { Bajo, Medio, Alto }\n\ndeclare function tomaNivel(n: Nivel): void;\ndeclare const cualquierNumero: number;\n\ntomaNivel(cualquierNumero);\ntomaNivel(1);\ntomaNivel(7);",
+          "out": "i1-enum.ts(8,11): error TS2345: Argument of type '7' is not assignable to parameter of type 'Nivel'.",
+          "status": "error",
+          "note": "Lo interesante es lo que <strong>no</strong> falló. La línea 8, con un literal fuera de rango, sí: eso lo arregló TypeScript 5.0 al convertir todos los enums en union enums. Pero la línea 6, con una variable tipada <code>number</code> cualquiera, <strong>pasa sin error</strong>. O sea que el agujero de soundness sigue abierto para cualquier valor que no sea un literal. El corpus decía que la 5.0 lo cerró; medido, lo cerró a medias."
+        },
+        {
+          "label": "el string enum es nominal",
+          "code": "enum Rol { Admin = 'admin', Viewer = 'viewer' }\n\ndeclare function tomaRol(r: Rol): void;\n\ntomaRol('admin');\ntomaRol(Rol.Admin);",
+          "out": "i2-string-enum.ts(5,9): error TS2345: Argument of type '\"admin\"' is not assignable to parameter of type 'Rol'.",
+          "status": "error",
+          "note": "Un string con el valor idéntico no es asignable al enum: los string enums se comportan de forma <strong>nominal</strong>, que es inconsistente con el resto del lenguaje. Consecuencia práctica: cada función que recibe un enum obliga a sus callers a importar el enum. Si publicás una librería, eso es un costo que le imponés a todo el que la use."
+        },
+        {
+          "label": "el const object",
+          "code": "const Rol = { Admin: 'admin', Viewer: 'viewer' } as const;\ntype Rol = (typeof Rol)[keyof typeof Rol];\n\ndeclare function tomaRol(r: Rol): void;\n\ntomaRol('admin');\ntomaRol(Rol.Admin);",
+          "out": "(sin errores)",
+          "status": "ok",
+          "note": "Las dos formas de llamarlo andan. Tenés un objeto real para iterar con <code>Object.values</code>, un tipo derivado que no puede desincronizarse, comportamiento estructural, y cero features especiales del lenguaje. Es la razón por la que este es el default moderno."
+        },
+        {
+          "label": "const enum contra esbuild",
+          "code": "// color.ts\nexport const enum Color { Rojo = 'rojo', Azul = 'azul' }\n\n// tsc, compilando uso.ts:\nconsole.log(\"rojo\" /* Color.Rojo */);\n\n// esbuild, transpilando color.ts sola:\nvar Color = /* @__PURE__ */ ((Color2) => {\n  Color2[\"Rojo\"] = \"rojo\";\n  Color2[\"Azul\"] = \"azul\";\n  return Color2;\n})(Color || {});",
+          "outLabel": "lo que pasa de verdad",
+          "out": "tsc:     inlinea el valor, no emite objeto\nesbuild: emite el objeto, o sea lo degrada a enum común\n(ninguno de los dos da error)",
+          "status": "error",
+          "note": "Esto lo medí porque el corpus decía que los <code>const enum</code> \"rompen\" con esbuild y Babel. <strong>No rompen: se degradan en silencio.</strong> esbuild no te avisa nada, simplemente emite el objeto que el <code>const enum</code> existía para evitar. O sea que te quedás con todas las desventajas del enum y sin la única ventaja que lo justificaba. Es peor que un error, porque un error lo ves."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <div class="dtree full" data-ts-dtree="ts-enum"></div>
+
+  <h2 id="decorators">Decorators: la otra cosa que emite código</h2>
+
+  <p>Un decorator es una función con sintaxis especial. Corre <strong>una vez, cuando se define la
+    clase</strong>, no por instancia, y recibe lo que decora. Puede envolverlo, reemplazarlo, o
+    simplemente anotar algo sobre él. Eso último es lo que los frameworks usan de verdad.</p>
+
+  <p>Cuando escribís <code>@Get()</code> en un controller de NestJS, ese decorator no crea una
+    ruta: le cuelga metadata a la clase diciendo "este método atiende GET en este path". Después,
+    al arrancar, Nest recorre todas las clases registradas, lee esa metadata y construye las rutas
+    de verdad. Los decorators son una capa declarativa; el framework es el intérprete.</p>
+
+  <p>Lo que hace posible la inyección de dependencias es una feature del compilador, y la
+    medición lo muestra mejor que cualquier explicación:</p>
+
+  <pre><code><span class="c">// lo que escribís</span>
+export interface Logger { log(m: string): void }
+export class Repo {}
+
+@Injectable()
+export class Servicio {
+  constructor(private a: Repo, private b: Logger, private c: string) {}
+}
+
+<span class="c">// lo que emite con --experimentalDecorators --emitDecoratorMetadata</span>
+__metadata("design:paramtypes", [Repo, Object, String])</code></pre>
+
+  <pre><code><span class="c">// y en runtime, con reflect-metadata:</span>
+Reflect.getMetadata('design:paramtypes', Servicio)
+<span class="c">// [ 'Repo', 'Object', 'String' ]</span></code></pre>
+
+  <div class="callout key">
+    <span class="label">Ahí está toda la magia, y también su límite</span>
+    <p>El compilador escribió los tipos del constructor en el output, y el container los lee para
+      saber qué inyectar. Sin esa emisión, los tipos se borrarían como todo lo demás y la inyección
+      por tipo sería imposible.</p>
+    <p>Y fijate el segundo elemento: la interface <code>Logger</code> salió como
+      <code>Object</code>. <strong>Por eso no podés inyectar una interface</strong>: no existe
+      ningún valor en runtime que sirva de clave de búsqueda. Para depender de una abstracción hay
+      que registrar el provider bajo un token string o symbol y pedirlo con <code>@Inject</code>.
+      Esa es la explicación completa de una limitación que suele contarse como capricho del
+      framework.</p>
+  </div>
+
+  <p>Hay dos sabores incompatibles de decorators y conviene saber cuál estás mirando: los
+    <em>legacy</em>, detrás del flag <code>experimentalDecorators</code>, sobre los que están
+    construidos Angular y NestJS; y los estándar de TC39, que TypeScript 5.0 trajo y que funcionan
+    <strong>sin ningún flag</strong>. Lo verifiqué: un decorator estándar de método compila y corre
+    sin tocar el tsconfig. Y verifiqué también por qué los frameworks no pueden migrar:</p>
+
+  <pre><code>export class S { constructor(@Inject('X') private x: unknown) {} }</code></pre>
+
+  <pre><code><span class="c">// sin experimentalDecorators (o sea, con los decorators estándar):</span>
+i15c-param.ts(4,30): error TS1206: Decorators are not valid here.
+
+<span class="c">// con --experimentalDecorators:</span>
+<span class="ok">(sin errores)</span></code></pre>
+
+  <p>Los decorators estándar todavía no tienen <strong>parameter decorators</strong>, que es
+    lo que la inyección de dependencias necesita. Hasta que TC39 los agregue, Nest y
+    Angular se quedan donde están.</p>
+
+  <h2 id="tsconfig">Los flags que deciden cuánto te miente el compilador</h2>
+
+  <p><code>strict</code> no es un setting, es un paquete de ocho. Y el valor está muy mal
+    repartido entre ellos: <code>strictNullChecks</code> se lleva casi todo, porque es lo que
+    elimina la categoría entera de "cannot read property of undefined". Sin eso,
+    <code>null</code> y <code>undefined</code> son asignables a todo y el sistema de tipos te
+    miente de base.</p>
+
+  <div class="callout note">
+    <span class="label">Un cambio de TypeScript 7 que conviene tener presente</span>
+    <p>Midiendo para esta lección me encontré con que en <code>tsc 7.0.2</code>
+      <strong><code>strict</code> viene activado por defecto</strong> en la línea de comandos: un
+      archivo con un parámetro sin tipo da <code>TS7006</code> sin que le pases nada, y hay que
+      escribir <code>--strict false</code> explícito para apagarlo. En 5.9.3 el default seguía
+      siendo apagado. También desapareció <code>moduleResolution: node10</code>, que ahora tira
+      <code>error TS5108: Option 'moduleResolution=node10' has been removed</code>.</p>
+    <p>No lo pondría como dato central en una entrevista, porque depende de qué versión tenga el
+      equipo. Sí lo tendría a mano por si sale el tema de migrar: son dos cosas que se rompen al
+      subir de major.</p>
+  </div>
+
+  <p>Y hay dos flags valiosos que <code>strict</code> <em>no</em> incluye:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Flag</th><th>Qué hace</th><th>Error medido</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><code>noUncheckedIndexedAccess</code></td>
+          <td><code>arr[i]</code> y <code>obj[k]</code> devuelven <code>T | undefined</code>, que
+            es la verdad: el índice 5 puede no existir</td>
+          <td><code>TS18048: 'primero' is possibly 'undefined'</code></td>
+        </tr>
+        <tr>
+          <td><code>exactOptionalPropertyTypes</code></td>
+          <td>Distingue "la propiedad no está" de "está y vale <code>undefined</code>"</td>
+          <td><code>TS2375: Type '{ nombre: undefined; }' is not assignable…</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>El segundo parece una sutileza de purista y es load-bearing en cualquier API estilo PATCH,
+    donde "ausente" significa dejalo como está y "null" significa borralo. Si eso se confunde, los
+    usuarios pierden datos.</p>
+
+  <p>El contra honesto de <code>noUncheckedIndexedAccess</code>: mete fricción real en código con
+    muchos arrays, y el riesgo es que la gente responda poniendo <code>!</code> en todos lados, con
+    lo cual queda la molestia sin el beneficio. En codebases grandes lo he visto activar por
+    paquete, arrancando por los que manejan datos externos, en vez de prenderlo global y ahogar al
+    equipo el primer día.</p>
+
+  <p>Para migrar un codebase JavaScript grande, lo que funciona es incremental:
+    <code>allowJs</code> y <code>checkJs</code>, comentarios <code>// @ts-check</code> archivo por
+    archivo, y renombrar a <code>.ts</code> a medida que cada uno queda limpio. Un rewrite de una
+    sola vez se estanca por la mitad y te deja peor. Y para las excepciones que vas a necesitar,
+    <code>@ts-expect-error</code> antes que <code>@ts-ignore</code>:</p>
+
+  <pre><code>// @ts-expect-error el error que suprimía ya no existe
+const a: string = 'todo bien';</code></pre>
+
+  <pre><code><span class="c">i6-suppress.ts(1,1): error TS2578: Unused '@ts-expect-error' directive.</span></code></pre>
+
+  <p>Las supresiones se limpian solas a medida que el código mejora. Un <code>@ts-ignore</code> se
+    queda ahí para siempre, tapando un error que quizás ya se convirtió en otro.</p>
+
+  <h2 id="dts">Archivos de declaración</h2>
+
+  <p>Cuando instalás una librería, lo que te llega es JavaScript compilado, sin ninguna información
+    de tipos adentro. El <code>.d.ts</code> es cómo sobreviven: un archivo aparte que describe las
+    formas, sin implementación. Y la propiedad crítica es que <strong>nada lo verifica</strong>: el
+    compilador nunca contrasta la declaración contra el JavaScript real, no puede. Así que un
+    <code>.d.ts</code> puede estar mal, y cuando lo está tenés autocompletado seguro de sí mismo
+    para una función que no existe.</p>
+
+  <div class="tslab full" data-tslab>
+    <script type="application/json">
+    {
+      "title": "Una librería sin tipos",
+      "version": "tsc 7.0.2 · --strict · moduleResolution bundler",
+      "cases": [
+        {
+          "label": "sin nada",
+          "code": "import { conectar } from 'sin-tipos';\n\nconst c = conectar('x');\nc.metodoQueNoExiste();",
+          "out": "uso-sin-tipos.ts(1,26): error TS7016: Could not find a declaration file for module 'sin-tipos'. '.../node_modules/sin-tipos/index.js' implicitly has an 'any' type.\n  Try `npm i --save-dev @types/sin-tipos` if it exists or add a new declaration (.d.ts) file containing `declare module 'sin-tipos';`",
+          "status": "error",
+          "note": "El mensaje te dice las dos salidas: el paquete de DefinitelyTyped, o escribir la declaración vos. El orden de búsqueda es: los tipos que trae el propio paquete (campo <code>types</code> o la condición <code>types</code> del <code>exports</code>), y si no hay, <code>@types/&lt;paquete&gt;</code>."
+        },
+        {
+          "label": "el parche de diez segundos",
+          "code": "// tipos/sin-tipos.d.ts\ndeclare module 'sin-tipos';",
+          "out": "(sin errores)",
+          "status": "ok",
+          "note": "Compila. Y fijate que el <code>metodoQueNoExiste()</code> del ejemplo anterior <strong>también compila ahora</strong>: la librería entera pasó a ser <code>any</code>, incluyendo todo lo que se derive de ella en tu código. Te desbloquea y te apaga el chequeo en un radio más grande del que creés."
+        },
+        {
+          "label": "los diez minutos que valen la pena",
+          "code": "// tipos/sin-tipos.d.ts\ndeclare module 'sin-tipos' {\n  export interface Cliente { cerrar(): void }\n  export function conectar(url: string): Cliente;\n}",
+          "out": "uso-sin-tipos.ts(3,3): error TS2339: Property 'metodoQueNoExiste' does not exist on type 'Cliente'.",
+          "status": "error",
+          "note": "Tipar solo la superficie que usás de verdad, que suelen ser tres funciones de cuarenta. Diez minutos, y ahora el error aparece. Ese canje casi siempre conviene hacerlo."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <p>Si los tipos están <em>mal</em> en vez de faltar: si el arreglo es aditivo, la augmentation de
+    la <a href="0203-type-interface-derivar.html">0203</a>; si un tipo es directamente incorrecto,
+    o <code>patch-package</code>, o (lo que prefiero) un módulo wrapper finito que expone una API
+    correcta y angosta, con el cast confinado a ese archivo donde está documentado y se puede
+    revisar. Y si vino de DefinitelyTyped, mandar el fix upstream suele ser un PR chico.</p>
+
+  <div class="callout trap">
+    <span class="label">El costo de un <code>.d.ts</code> escrito a mano</span>
+    <p>Se desincroniza, y en silencio. Tu archivo afirma una firma, la librería la cambia en un
+      release menor, y nada te avisa: el compilador chequea contentísimo tu código contra tu
+      ficción. Fijá la versión, y si la superficie importa, poné un test de integración que llame
+      la librería de verdad. Ese test es lo único que puede detectar una declaración que dejó de
+      ser cierta.</p>
+  </div>
+
+  <h2 id="runtime">Lo que el compilador nunca vio</h2>
+
+  <p>Volvamos al <code>fetch</code> del principio. Este es el experimento, con zod 4.4.3 y Node
+    v25.1.0. La API renombró <code>createdAt</code> a <code>creado</code> y encima manda un email
+    inválido:</p>
+
+  <pre><code>const Usuario = z.object({
+  id: z.uuid(),
+  email: z.email(),
+  createdAt: z.iso.datetime(),
+});
+type Usuario = z.infer&lt;typeof Usuario&gt;;   <span class="c">// una sola fuente de verdad</span></code></pre>
+
+  <pre><code><span class="c">// 1. tipar sin validar</span>
+const sinValidar = respuesta as unknown as Usuario;
+console.log(sinValidar.createdAt);
+<span class="c">// -&gt; undefined</span>
+
+<span class="c">// 2. parsear</span>
+const r = Usuario.safeParse(respuesta);
+<span class="c">// -&gt; path=["email"]     code=invalid_format :: Invalid email address</span>
+<span class="c">// -&gt; path=["createdAt"] code=invalid_type   :: Invalid input: expected string, received undefined</span></code></pre>
+
+  <p>Esa es toda la diferencia. Sin el parse, un <code>undefined</code> que va a explotar tres
+    capas más adelante con un stack trace que apunta a código inocente. Con el parse, un error acá
+    mismo que nombra el campo exacto y qué tenía de malo. Cuesta una llamada a función.</p>
+
+  <p>El principio se llama <strong>parse, don't validate</strong>, y la diferencia con "validar" no
+    es semántica: una función <code>validate</code> devuelve un boolean y te deja con el mismo
+    valor sin tipar, así que nada impide usarlo sin validar más adelante. Una función
+    <code>parse</code> devuelve el valor <em>tipado</em>, así que tenerlo en la mano ya es la
+    prueba de que el chequeo corrió. Mismo trabajo, y ahora el sistema de tipos lleva la
+    garantía.</p>
+
+  <p>Y con el schema como fuente única (<code>z.infer</code>), el chequeo de runtime y el tipo
+    estático son literalmente la misma definición, así que no pueden divergir. Escribir los dos a
+    mano es el modo de falla que esto elimina.</p>
+
+  <div class="callout win">
+    <span class="label">El hábito con mejor relación valor/esfuerzo del tema</span>
+    <p>Parseá las variables de entorno al arrancar y fallá fuerte:</p>
+    <pre><code>const env = z.object({
+  DATABASE_URL: z.url(),
+  NODE_ENV: z.enum(['development', 'test', 'production']),
+}).parse(process.env);</code></pre>
+    <p>Un <code>DATABASE_URL</code> que falta tiene que reventar en el boot, con un mensaje que tu
+      deploy note, y no aparecer como un null misterioso a las tres de la mañana en el único code
+      path que lo usa.</p>
+    <p>Fijate además que esto es la versión honesta de la augmentation de <code>ProcessEnv</code>
+      de la 0203: aquella <em>declara</em> que la variable existe, esta lo <em>verifica</em>.</p>
+  </div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz
+    data-note="Los literales fuera de rango sí fallan desde TypeScript 5.0, que convirtió todos los enums en union enums. Cualquier cosa tipada number, no.">
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Tenés <code>enum Nivel { Bajo, Medio, Alto }</code> y una variable tipada
+      <code>number</code>. ¿La podés pasar donde se espera un <code>Nivel</code>?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Medido en tsc 7.0.2: pasar una variable number a un parámetro de enum numérico no da error.">
+        Sí, y sigue sin dar error</button>
+      <button class="opt"
+        data-explain="La 5.0 cerró el caso de los literales fuera de rango, no el de una variable number.">
+        No, desde TypeScript 5.0 ya falla</button>
+      <button class="opt"
+        data-explain="No hace falta ningún cast: el compilador lo acepta directamente tal como está.">
+        Solo si le hacés un cast</button>
+      <button class="opt"
+        data-explain="Ningún flag de strictness cambia esto: el agujero está en el diseño del enum numérico.">
+        Depende del flag de strictness activo</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">¿Por qué NestJS no puede inyectar una interface por tipo, y te obliga a usar un
+      token con <code>@Inject</code>?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Medido: emitDecoratorMetadata escribe Object donde había una interface. No hay valor que usar como clave.">
+        No existen como valor en el runtime</button>
+      <button class="opt"
+        data-explain="El decorator va en la clase que se inyecta, no en la interface: ese no es el impedimento.">
+        No se les puede poner un decorator</button>
+      <button class="opt"
+        data-explain="Emite algo: emite Object. El problema es que Object no identifica a ningún provider.">
+        El compilador no emite sus nombres nunca</button>
+      <button class="opt"
+        data-explain="El modificador readonly no participa de la resolución de dependencias en absoluto.">
+        Nest resuelve solo dependencias declaradas como readonly</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Tipaste la respuesta de un <code>fetch</code> como <code>User</code> sin
+      validarla. La API renombra un campo. ¿Cuándo te enterás?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El compilador nunca vio ese dato: el campo llega undefined y explota donde se use, lejos de la causa.">
+        En runtime, lejos, con un undefined raro</button>
+      <button class="opt"
+        data-explain="El tipo no cambió: sigue diciendo lo mismo. Lo que cambió es la realidad, que el compilador no ve.">
+        Al compilar: el tipo deja de coincidir</button>
+      <button class="opt"
+        data-explain="No se ignora: el campo que esperabas queda undefined y rompe la primera vez que lo tocás.">
+        Nunca, porque el campo se ignora silenciosamente</button>
+      <button class="opt"
+        data-explain="Solo si ese test pega contra la API real. Contra un mock, el mock sigue mintiendo igual.">
+        En el primer test de integración disponible</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <p>Para <em>"los tipos se borran en runtime. ¿Cómo mantenés la seguridad de tipos en los bordes
+    de tu sistema?"</em>.</p>
+
+  <ol class="beat-index">
+    <li>TypeScript no existe en runtime</li>
+    <li>Cuáles son los bordes</li>
+    <li>Parse, don't validate</li>
+    <li>El schema como fuente única</li>
+    <li>Las variables de entorno</li>
+    <li>Lo poco que TypeScript sí emite</li>
+    <li>El costo</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>TypeScript no existe en runtime.</b> Vale la pena decirlo explícito porque bastante gente
+      no lo tiene presente: TypeScript no tiene ninguna presencia en tiempo de ejecución. Cuando
+      escribís que un <code>fetch</code> devuelve un <code>User</code>, no chequeaste nada,
+      hiciste una afirmación. El compilador verifica que tu código sea consistente con esa
+      afirmación; no puede verificar que la afirmación sea verdadera, porque en el momento en que
+      el dato llega él ya no está. Si la API cambia el nombre de un campo, tu código explota tres
+      capas adentro de un componente con un error inservible, y el compilador estuvo en verde todo
+      el tiempo.</p>
+
+    <p><b>Cuáles son los bordes.</b> Todo lugar por donde entra un dato al proceso: respuestas
+      HTTP y bodies de requests, mensajes de colas y eventos, variables de entorno, localStorage,
+      argumentos de línea de comandos, archivos. La disciplina es tratar esos puntos como no
+      confiables y chequear de verdad ahí. Lo bueno es que si lo hacés bien, todo lo que está
+      adentro del borde sí se puede confiar, y eso es lo que mantiene simple al resto del
+      codebase.</p>
+
+    <p><b>Parse, don't validate.</b> Es el principio que hace que esto sea llevadero en vez de
+      tedioso, y la diferencia no es semántica. Una función que valida devuelve un boolean y te
+      deja con el mismo valor sin tipar, así que nada impide que alguien lo use sin validar más
+      adelante. Una función que parsea devuelve el valor tipado, así que tener el valor en la mano
+      ya es la prueba de que el chequeo corrió. El mismo trabajo, y ahora la garantía la lleva el
+      sistema de tipos.</p>
+
+    <p><b>El schema como fuente única.</b> En la práctica eso significa schema-first: definís el
+      schema una vez con Zod o Valibot e inferís el tipo de TypeScript desde ahí, con
+      <code>z.infer</code>. El chequeo de runtime y el tipo estático pasan a ser literalmente la
+      misma definición, así que no pueden divergir, que es el modo de falla de escribir los dos a
+      mano. Y lo que se gana en el día a día es el mensaje de error: en vez de un
+      <code>undefined</code> misterioso lejos de la causa, un error en el punto de entrada que
+      nombra el campo exacto y qué tenía de malo. Además ahora existe Standard Schema, una interfaz
+      común que implementan Zod, Valibot y ArkType, así que los frameworks pueden aceptar
+      cualquiera y el miedo al lock-in dejó de ser un argumento.</p>
+
+    <p><b>Las variables de entorno.</b> Este es el hábito con mejor relación entre valor y
+      esfuerzo, y lo menciono siempre porque es concreto: parseá el entorno al arrancar y fallá
+      fuerte si falta algo o está mal formado. Un <code>DATABASE_URL</code> ausente tiene que
+      reventar en el boot con un mensaje claro que el deploy note, y no aparecer como un null a las
+      tres de la mañana en el único code path que lo usa. Y es la versión honesta de tipear
+      <code>ProcessEnv</code> con una augmentation: aquella declara que la variable existe, esta lo
+      verifica.</p>
+
+    <p><b>Lo poco que TypeScript sí emite.</b> Casi todo se borra, y las dos excepciones son
+      las features más discutidas. Los enums emiten un objeto real, y los numéricos
+      además un mapeo inverso, así que un enum de tres miembros tiene seis claves cuando lo
+      iterás. Y los decorators son funciones que corren de verdad al definirse la clase; con
+      <code>emitDecoratorMetadata</code> el compilador además escribe los tipos de los parámetros
+      del constructor en el output, y eso es lo que lee el container de Nest para
+      saber qué inyectar. Sabiendo eso se explica solo por qué no podés inyectar una interface: lo
+      emitido para una interface es <code>Object</code>, y con eso no se puede buscar nada, así
+      que hace falta un token.</p>
+
+    <p><b>El costo.</b> Validar cuesta CPU y bundle, y en un hot path se ve en el profile. Por eso
+      la regla es validar una vez en el borde y confiar en los tipos hacia adentro. Volver a
+      validar el mismo objeto mientras atraviesa tus propias capas es puro desperdicio: ya lo
+      probaste, y el tipo está llevando esa prueba. Si te encontrás narrowing el mismo
+      <code>unknown</code> en cinco lugares, la validación está en el lugar equivocado y hay que
+      moverla hacia afuera.</p>
+  </div>
+
+  <h2 id="norepetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"Tipé la respuesta de la API"</td>
+          <td>"Afirmé la forma de la respuesta. Chequearla es otra cosa y necesita un parse en el
+            borde"</td>
+        </tr>
+        <tr>
+          <td>"Los enums numéricos ya son seguros desde la 5.0"</td>
+          <td>"Los literales fuera de rango fallan. Una variable tipada <code>number</code> sigue
+            entrando sin error: lo medí"</td>
+        </tr>
+        <tr>
+          <td>"Los <code>const enum</code> rompen con esbuild"</td>
+          <td>"No rompen: esbuild los degrada a enum común en silencio. Te quedás sin la única
+            ventaja que tenían y sin aviso"</td>
+        </tr>
+        <tr>
+          <td>"Nest no deja inyectar interfaces"</td>
+          <td>"<code>design:paramtypes</code> emite <code>Object</code> para una interface, así que
+            no hay clave de búsqueda. Por eso el token"</td>
+        </tr>
+        <tr>
+          <td>"Tengo <code>strict</code>, estoy cubierto"</td>
+          <td>"<code>strict</code> son ocho flags y no incluye
+            <code>noUncheckedIndexedAccess</code> ni <code>exactOptionalPropertyTypes</code>, que
+            es el que importa en las APIs de PATCH"</td>
+        </tr>
+        <tr>
+          <td>"Le puse <code>@ts-ignore</code> y listo"</td>
+          <td>"<code>@ts-expect-error</code>, que falla con <code>TS2578</code> cuando el problema
+            que tapaba desaparece. Las supresiones se limpian solas"</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://www.typescriptlang.org/tsconfig/">La referencia de tsconfig</a>, que tiene
+      una página por flag con ejemplos de qué cambia al prenderlo. Es la fuente para saber
+      qué incluye <code>strict</code> y qué queda afuera, que es la mitad de esta
+      lección. Leé las entradas de <code>strict</code>,
+      <code>noUncheckedIndexedAccess</code> y <code>exactOptionalPropertyTypes</code>.</p>
+    <p>Para la parte de validación en el borde, el artículo original de Alexis King,
+      <a href="https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/"><em>Parse,
+      don't validate</em></a>, es de 2019, está escrito en Haskell y sigue siendo la mejor
+      explicación del principio. No hace falta saber Haskell para leerlo. Confianza B: no es doc
+      oficial, es el texto fundacional de la idea.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Auditemos un borde de verdad.</strong> Traeme un endpoint del trabajo, o el
+      <code>process.env</code> de un servicio, y marcamos dónde el sistema está afirmando en vez de
+      chequeando. En mi experiencia siempre aparecen dos o tres lugares que nadie miraba, y suelen
+      ser los que producen los bugs más difíciles de rastrear.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0205-modelar-dominio.html">&larr; Lección 0205</a>
+    <a class="primary" href="../reference/typescript.html">Referencia: TypeScript &rarr;</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/typescript-lab.js"></script>
+<script src="../assets/typescript-dtree.js"></script>

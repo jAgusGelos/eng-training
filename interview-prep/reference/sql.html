@@ -1,0 +1,526 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Referencia · SQL</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Referencia</p>
+    <h1>SQL</h1>
+    <p class="standfirst">Hoja de consulta densa de las lecciones 0301 a 0305. Todos los números
+      son medidos en esta máquina sobre PostgreSQL 16.13, no estimaciones.</p>
+    <div class="meta-row">
+      <span>De las lecciones
+        <a href="../lessons/0301-indices-estructura-y-costo.html">0301</a>,
+        <a href="../lessons/0302-algoritmos-de-join.html">0302</a>,
+        <a href="../lessons/0303-transacciones-aislamiento-locks.html">0303</a>,
+        <a href="../lessons/0304-agregacion-ventanas-null.html">0304</a> y
+        <a href="../lessons/0305-sql-a-escala.html">0305</a></span>
+      <span>Para leer un plan, la <a href="explain-analyze.html">referencia de EXPLAIN</a></span>
+      <span>Pensada para imprimir</span>
+    </div>
+  </header>
+
+  <h2 id="dataset">El dataset de todas las mediciones</h2>
+
+  <p><code>orders</code>: 2.000.000 de filas, 132 MB, 16.850 páginas. <code>customers</code>:
+    200.000 filas, 18 MB. <code>order_items</code>: 1.000.000. Config del servidor:
+    <code>work_mem = 4MB</code>, <code>shared_buffers = 128MB</code>,
+    <code>random_page_cost = 4</code>, <code>deadlock_timeout = 1s</code>,
+    <code>join_collapse_limit = 8</code>, <code>geqo_threshold = 12</code>, aislamiento por
+    defecto <code>read committed</code>.</p>
+
+  <h2 id="indices">Índices</h2>
+
+  <h3>La estructura, medida con <code>pageinspect</code></h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Nivel</th><th>Páginas</th><th>Claves por página</th></tr></thead>
+      <tbody>
+        <tr><td>2 (raíz)</td><td>1</td><td>20</td></tr>
+        <tr><td>1 (internas)</td><td>20</td><td>274</td></tr>
+        <tr><td>0 (hojas)</td><td>5.465</td><td>367</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Índice de 43 MB sobre 2.000.000 de filas. <strong>Tres niveles, o sea tres lecturas de
+    página por búsqueda</strong>, más una a la tabla si la query necesita columnas que no están
+    en el índice. Las hojas están enlazadas, y por eso un rango baja una vez y después camina de
+    costado.</p>
+
+  <h3>Qué cuesta mantenerlo</h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>500.000 <code>INSERT</code></th><th>Solo PK</th><th>PK + 4 índices</th>
+        <th>Factor</th></tr></thead>
+      <tbody>
+        <tr><td>Tiempo</td><td>991 ms</td><td>3.900 ms</td><td>3,9x</td></tr>
+        <tr><td>WAL</td><td>80,5 MB</td><td>219,5 MB</td><td>2,7x</td></tr>
+        <tr><td>Espacio de índices</td><td>11 MB</td><td>36 MB</td><td>3,3x</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Reglas de composición</h3>
+
+  <ul class="tight">
+    <li><strong>Prefijo izquierdo.</strong> <code>(a, b, c)</code> sirve para <code>a</code>,
+      <code>(a, b)</code> y <code>(a, b, c)</code>. Nunca para <code>b</code> sola.</li>
+    <li><strong>Orden.</strong> Igualdad primero, después el rango, después lo que solo usás para
+      ordenar. Medido: la misma query con las mismas tres columnas en dos órdenes dio 0,040 ms /
+      23 bloques contra 1,123 ms / 490 bloques.</li>
+    <li><strong>Covering.</strong> <code>INCLUDE (col)</code> agrega columnas como carga útil sin
+      meterlas en la clave. Medido: 562 bloques y 0,638 ms pasaron a 7 bloques y 0,094 ms, y
+      desapareció el <code>Sort</code>. Precio: el índice creció de 80 a 97 MB.</li>
+    <li><strong>Selectividad.</strong> Filtrando el 60% de la tabla eligió <code>Seq Scan</code>
+      (192 ms). Filtrando el 5% usó el índice (42 ms) y aun así tocó 16.802 de los 16.850 bloques
+      de la tabla, porque las filas están desparramadas. La regla del 5% predice filas
+      procesadas, no disco leído.</li>
+  </ul>
+
+  <h3>Variantes</h3>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Tipo</th><th>Cuándo</th><th>Medido</th></tr></thead>
+      <tbody>
+        <tr><td>Parcial <code>WHERE …</code></td><td>Indexar solo las filas que consultás</td>
+          <td>5,7 MB contra 43 MB del índice completo</td></tr>
+        <tr><td>De expresión <code>lower(email)</code></td><td>No podés reescribir el predicado</td>
+          <td>Frágil: la query tiene que usar la expresión idéntica</td></tr>
+        <tr><td>BRIN</td><td>Tabla enorme ya ordenada físicamente por esa columna</td>
+          <td>24 kB contra 43 MB, y 2,5 ms contra 0,3 ms</td></tr>
+        <tr><td>GIN</td><td>JSONB, arrays, full text, trigramas para <code>LIKE '%x%'</code></td>
+          <td>Caro de escribir</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code><span class="c">-- nunca bloquear escrituras</span>
+CREATE INDEX CONCURRENTLY idx ON orders (lower(email));
+
+<span class="c">-- los que nadie usa (ojo: idx_scan se acumula desde el último pg_stat_reset,</span>
+<span class="c">-- y los que respaldan una constraint aparecen en cero y no se tocan)</span>
+SELECT relname, indexrelname, idx_scan,
+       pg_size_pretty(pg_relation_size(indexrelid)) AS peso
+FROM pg_stat_user_indexes WHERE idx_scan = 0
+ORDER BY pg_relation_size(indexrelid) DESC;
+
+<span class="c">-- la altura real del árbol</span>
+CREATE EXTENSION pageinspect;
+SELECT level FROM bt_metap('orders_created_at_idx');   <span class="c">-- 2 = tres niveles</span></code></pre>
+
+  <h2 id="joins">Algoritmos de join</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th></th><th><code>Nested Loop</code></th><th><code>Hash Join</code></th>
+        <th><code>Merge Join</code></th></tr></thead>
+      <tbody>
+        <tr><td>Cómo</td><td>Por cada fila de afuera, busca adentro</td>
+          <td>Hashea el lado chico, sondea con el grande</td>
+          <td>Camina los dos lados ordenados</td></tr>
+        <tr><td>Bueno cuando</td><td>Lado externo chico, interno indexado</td>
+          <td>Joins grandes por igualdad</td>
+          <td>Los índices ya dan el orden</td></tr>
+        <tr><td>Se muere cuando</td><td>El lado externo crece</td>
+          <td>No entra en <code>work_mem</code> (<code>Batches &gt; 1</code>)</td>
+          <td>Hay que ordenar los dos lados</td></tr>
+        <tr><td>Soporta rangos</td><td>sí</td><td><strong>no</strong></td><td>sí</td></tr>
+        <tr><td>Blocking</td><td>no</td><td><strong>sí</strong>, construye todo antes</td><td>no</td></tr>
+        <tr><td>Qué mirar en el plan</td><td><code>loops</code> del hijo interno</td>
+          <td><code>Batches</code> y la palabra <code>temp</code></td>
+          <td>Si hay <code>Sort</code> abajo</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p><strong>Medido, mismo resultado de 99.850 filas:</strong> hash join 198 ms con 19.187
+    bloques; nested loop forzado 106 ms con 416.292 bloques (todos hits de cache, porque
+    <code>customers</code> entra en <code>shared_buffers</code>). Los milisegundos son de esta
+    máquina hoy; los bloques son del plan siempre.</p>
+
+  <p><strong>No hay hints de plan en Postgres.</strong> Se condiciona con índices, estadísticas,
+    <code>work_mem</code> y <code>random_page_cost</code>. Los <code>enable_*</code> son para
+    diagnosticar, no para producción.</p>
+
+  <p><strong>Planning time por cantidad de tablas:</strong> 2 → 0,9 ms · 5 → 2,3 ms · 8 → 19,7 ms
+    · 12 → 23,0 ms · 16 → 47,2 ms. Arriba de 8 se activa
+    <code>join_collapse_limit</code> y el orden del <code>FROM</code> empieza a importar.</p>
+
+  <h2 id="transacciones">ACID, aislamiento y locks</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Letra</th><th>Garantiza</th><th>No garantiza</th></tr></thead>
+      <tbody>
+        <tr><td>Atomicity</td><td>Todo o nada</td><td>Que el resultado tenga sentido</td></tr>
+        <tr><td>Consistency</td><td>Las constraints <strong>declaradas</strong></td>
+          <td>Tus invariantes de negocio</td></tr>
+        <tr><td>Isolation</td><td>Hasta el nivel que configuraste</td>
+          <td>Serializabilidad, salvo que la pidas</td></tr>
+        <tr><td>Durability</td><td>WAL + <code>fsync</code></td>
+          <td>Nada, si el disco miente o bajaste <code>synchronous_commit</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Nivel</th><th>Sucia</th><th>No repetible</th><th>Phantom</th>
+        <th>Write skew</th></tr></thead>
+      <tbody>
+        <tr><td>Read Uncommitted</td><td colspan="4">En Postgres no existe: te da Read Committed</td></tr>
+        <tr><td><strong>Read Committed</strong> (default)</td><td>previene</td><td>pasa</td>
+          <td>pasa</td><td>pasa</td></tr>
+        <tr><td>Repeatable Read</td><td>previene</td><td>previene</td>
+          <td>previene (más fuerte que el estándar)</td><td><strong>pasa</strong></td></tr>
+        <tr><td>Serializable</td><td>previene</td><td>previene</td><td>previene</td>
+          <td>previene, abortando con <code>40001</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>MySQL InnoDB usa Repeatable Read por defecto y frena phantoms con gap locks, no con
+    snapshots. El mismo código puede deadlockear en MySQL y no en Postgres.</p>
+
+  <h3>Códigos de error que hay que atrapar</h3>
+
+  <ul class="tight">
+    <li><code>40001</code> · <code>could not serialize access due to read/write dependencies</code>.
+      Serializable abortó una transacción. Reintentar.</li>
+    <li><code>40P01</code> · <code>deadlock detected</code>. Ciclo de locks. Reintentar con
+      backoff.</li>
+  </ul>
+
+  <h3>Qué frena al vacuum (medido: 5 updates completos sobre 200.000 filas)</h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>La otra sesión</th><th>Tamaño final</th></tr></thead>
+      <tbody>
+        <tr><td><code>BEGIN;</code> Read Committed, sin escribir</td>
+          <td><strong>23 MB</strong> (no creció)</td></tr>
+        <tr><td><code>BEGIN;</code> Read Committed, después de escribir (tiene XID)</td><td>69 MB</td></tr>
+        <tr><td><code>BEGIN;</code> Repeatable Read (snapshot abierto)</td><td>69 MB</td></tr>
+        <tr><td>Query larga corriendo</td><td>69 MB</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Lo que retiene el horizonte es <strong>un snapshot o un XID</strong>, no el estado
+    <code>idle in transaction</code> por sí solo. Regla de code review igual: transacciones
+    cortas, y nunca una llamada de red adentro de una.</p>
+
+  <h3>Locks</h3>
+
+  <pre><code><span class="c">-- deadlock: orden determinístico lo elimina como clase</span>
+SELECT id FROM accounts WHERE id IN (:a, :b) ORDER BY id FOR UPDATE;
+
+<span class="c">-- toda migración, siempre</span>
+SET lock_timeout = '3s';
+
+<span class="c">-- colas de trabajo, sin lock convoy</span>
+SELECT * FROM jobs WHERE state = 'ready'
+ORDER BY created_at LIMIT 10 FOR UPDATE SKIP LOCKED;
+
+<span class="c">-- quién está bloqueando a quién</span>
+SELECT pid, state, wait_event_type, now() - xact_start AS edad, left(query, 60)
+FROM pg_stat_activity WHERE state <> 'idle' ORDER BY edad DESC;</code></pre>
+
+  <p><strong>El DDL hace cola y arrastra a todos.</strong> Medido con tres sesiones: un reporte
+    lento adelante, un <code>ALTER TABLE</code> esperando, y un <code>SELECT count(*)</code> sobre
+    tres filas que tardó <strong>8.005 ms</strong>. Con <code>lock_timeout = 2s</code> en la
+    migración, ese mismo <code>SELECT</code> esperó 1.000 ms y la migración murió sola.</p>
+
+  <p><strong><code>SKIP LOCKED</code>, medido:</strong> sin él, el segundo worker esperó 3.003 ms
+    y después se llevó <strong>las mismas filas</strong> que el primero (doble procesamiento). Con
+    él, se llevó las siguientes al instante.</p>
+
+  <h2 id="ventanas">Window functions</h2>
+
+  <pre><code>funcion() OVER (PARTITION BY grupo ORDER BY orden [frame])</code></pre>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Ventas 100, 100, 90, 80, 80</th><th>Resultado</th></tr></thead>
+      <tbody>
+        <tr><td><code>row_number()</code></td><td>1, 2, 3, 4, 5</td></tr>
+        <tr><td><code>rank()</code></td><td>1, 1, 3, 4, 4 (saltea)</td></tr>
+        <tr><td><code>dense_rank()</code></td><td>1, 1, 2, 3, 3 (no saltea)</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout trap">
+    <span class="label">El frame por defecto</span>
+    <p>Con <code>ORDER BY</code> y sin frame explícito, el default es
+      <code>RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW</code>, que <strong>mete a todas las
+      filas empatadas</strong> en la ventana. Medido con montos 10, 20, 30, 40 en días 1, 2, 2, 3:
+      con <code>ROWS</code> el acumulado del primer día 2 da 30, con <code>RANGE</code> da 60.
+      Para acumulado fila por fila hay que escribir <code>ROWS</code>.</p>
+  </div>
+
+  <p><strong>Top N por grupo, medido</strong> sobre 200.000 clientes y 2.000.000 de pedidos:
+    window sin índice 1.873 ms, window con índice <code>(customer_id, total DESC)</code> 1.400 ms,
+    <code>CROSS JOIN LATERAL … LIMIT 3</code> con el mismo índice <strong>777 ms</strong>. La
+    window function es la respuesta canónica; el <code>LATERAL</code> corta antes.</p>
+
+  <pre><code><span class="c">-- canónica: la subquery hace falta porque la window se evalúa después del WHERE</span>
+SELECT * FROM (
+  SELECT o.*, row_number() OVER (PARTITION BY customer_id ORDER BY total DESC) AS rn
+  FROM orders o) t
+WHERE rn &lt;= 3;
+
+<span class="c">-- la rápida, con índice (customer_id, total DESC)</span>
+SELECT c.id, o.* FROM customers c
+CROSS JOIN LATERAL (
+  SELECT * FROM orders o WHERE o.customer_id = c.id ORDER BY total DESC LIMIT 3) o;
+
+<span class="c">-- solo el más reciente de cada grupo (no estándar, solo Postgres)</span>
+SELECT DISTINCT ON (customer_id) * FROM orders ORDER BY customer_id, created_at DESC;</code></pre>
+
+  <h2 id="ctes">CTEs</h2>
+
+  <ul class="tight">
+    <li>Hasta PG11: barrera de optimización, siempre materializado.</li>
+    <li>Desde PG12: se inlinea si <strong>no es recursivo y se usa una sola vez</strong>.</li>
+    <li>Se fuerza con <code>MATERIALIZED</code> / <code>NOT MATERIALIZED</code>.</li>
+  </ul>
+
+  <p><strong>Cuánto cuesta la barrera, medido:</strong> filtrando por primary key, inlineado
+    <strong>0,287 ms</strong>, con <code>MATERIALIZED</code> <strong>310 ms</strong> (seq scan de
+    2.000.000 de filas). Con un filtro poco selectivo, 55,8 contra 54,0 ms, o sea empate. La
+    barrera duele cuando bloquea el uso de un índice, no por materializar en sí.</p>
+
+  <pre><code>WITH RECURSIVE sub AS (
+  SELECT id, name, manager_id, 1 AS nivel, ARRAY[id] AS camino
+  FROM employees WHERE id = $1                       <span class="c">-- anchor</span>
+  UNION ALL
+  SELECT e.id, e.name, e.manager_id, s.nivel + 1, s.camino || e.id
+  FROM employees e JOIN sub s ON e.manager_id = s.id
+  WHERE s.nivel &lt; 10                                 <span class="c">-- tope OBLIGATORIO</span>
+    AND NOT e.id = ANY(s.camino)                     <span class="c">-- guarda de ciclo</span>
+)
+SELECT * FROM sub ORDER BY nivel;</code></pre>
+
+  <p>Sin la guarda y con datos cíclicos, medido: corrió hasta que la mató el
+    <code>statement_timeout</code>. Con la guarda, terminó y devolvió 8 filas.</p>
+
+  <h2 id="null">NULL y lógica de tres valores</h2>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Expresión</th><th>Resultado</th></tr></thead>
+      <tbody>
+        <tr><td><code>NULL = NULL</code></td><td><code>NULL</code> (desconocido, no falso)</td></tr>
+        <tr><td><code>NULL &lt;&gt; 'paid'</code></td><td><code>NULL</code></td></tr>
+        <tr><td><code>NULL IS NOT DISTINCT FROM NULL</code></td><td><code>true</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>El <code>WHERE</code> se queda solo con lo <strong>verdadero</strong>, así que descarta el
+    desconocido igual que el falso.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Trampa</th><th>Medido</th><th>Arreglo</th></tr></thead>
+      <tbody>
+        <tr><td><code>col &lt;&gt; 'x'</code> descarta los <code>NULL</code></td>
+          <td>197.941 filas en vez de 200.000</td>
+          <td><code>col IS DISTINCT FROM 'x'</code></td></tr>
+        <tr><td><code>NOT IN</code> con un <code>NULL</code> en la subquery</td>
+          <td><strong>0 filas</strong> en vez de 181.291. Y sobre 500.000 filas: 84 ms con
+            <code>NOT EXISTS</code>, contra un timeout de 2 minutos sin terminar</td>
+          <td><code>NOT EXISTS</code>, siempre</td></tr>
+        <tr><td>Los agregados saltean <code>NULL</code></td>
+          <td><code>count(*)</code> = 200.000, <code>count(email)</code> = 197.941</td>
+          <td>Saber qué denominador querés</td></tr>
+        <tr><td><code>UNIQUE</code> acepta muchos <code>NULL</code></td>
+          <td>Entraron 3 <code>NULL</code> en una columna con <code>UNIQUE</code></td>
+          <td><code>CREATE UNIQUE INDEX … NULLS NOT DISTINCT</code> (PG15+)</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Herramientas: <code>COALESCE</code> (default), <code>NULLIF(a,b)</code> (crear
+    <code>NULL</code> desde un centinela), <code>IS DISTINCT FROM</code> (comparación null-safe).
+    Diseño: <code>NOT NULL</code> por defecto salvo que la ausencia signifique algo.</p>
+
+  <h2 id="escala">A escala</h2>
+
+  <h3>Paginación</h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Query</th><th>Filas leídas</th><th>Tiempo</th></tr></thead>
+      <tbody>
+        <tr><td><code>LIMIT 20 OFFSET 0</code></td><td>20</td><td>0,64 ms</td></tr>
+        <tr><td><code>LIMIT 20 OFFSET 100000</code></td><td>100.020</td><td>6,04 ms</td></tr>
+        <tr><td><code>LIMIT 20 OFFSET 1000000</code></td><td>1.000.020</td><td>55,6 ms</td></tr>
+        <tr><td>keyset, misma profundidad</td><td>20</td><td><strong>0,24 ms</strong></td></tr>
+        <tr><td><code>count(*)</code> exacto</td><td>2.000.000</td><td>28,4 ms</td></tr>
+        <tr><td><code>reltuples</code> del planner</td><td>&nbsp;</td><td><strong>0,55 ms</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code>SELECT * FROM orders
+WHERE (created_at, id) &lt; ($1, $2)     <span class="c">-- comparación de TUPLAS, no expandida</span>
+ORDER BY created_at DESC, id DESC
+LIMIT 20;
+CREATE INDEX ON orders (created_at DESC, id DESC);
+
+SELECT reltuples::bigint FROM pg_class WHERE relname = 'orders';   <span class="c">-- total aproximado</span></code></pre>
+
+  <p>Costo a negociar con producto: perdés "ir a la página 47" y el total de páginas.
+    <code>OFFSET</code> está bien para tablas de administración de pocos miles de filas.</p>
+
+  <h3>N+1</h3>
+
+  <p>Medido en localhost: 1.000 round trips 67 ms, una query con <code>IN</code> 4 ms. Contra una
+    base gestionada en otra zona, esos 1.000 round trips son entre 0,5 y 2 segundos. Es
+    <strong>latencia, no carga</strong>: las métricas del servidor se ven perfectas. Se detecta
+    contando queries por request y haciendo fallar el test de integración sobre un umbral.
+    Cuidado con sobrecorregir: joinear varias relaciones uno a muchos da producto cartesiano, así
+    que lo correcto son varias queries batcheadas, una por relación.</p>
+
+  <h3>Upsert</h3>
+
+  <pre><code>INSERT INTO daily_stats (day, tenant_id, views) VALUES ($1, $2, $3)
+ON CONFLICT (day, tenant_id)
+DO UPDATE SET views = daily_stats.views + EXCLUDED.views, updated_at = now()
+  WHERE daily_stats.updated_at &lt; EXCLUDED.updated_at   <span class="c">-- ignora retries viejos</span>
+RETURNING *;
+
+CREATE UNIQUE INDEX ON daily_stats (day, tenant_id);   <span class="c">-- el índice ES el mecanismo</span></code></pre>
+
+  <ul class="tight">
+    <li>Check-then-insert bajo concurrencia, medido: <strong>dos filas duplicadas</strong> sin
+      constraint; error de clave duplicada con <code>UNIQUE</code>; correcto con
+      <code>ON CONFLICT</code>.</li>
+    <li><code>DO NOTHING</code> con conflicto <strong>no devuelve filas</strong> en
+      <code>RETURNING</code>.</li>
+    <li>El intento consume valor de secuencia aunque conflictúe: los <code>serial</code> tienen
+      huecos.</li>
+    <li>A escala, todos los upserts sobre la misma clave se serializan. Contadores shardeados.</li>
+  </ul>
+
+  <h3>Vistas materializadas</h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Operación</th><th>Tiempo</th></tr></thead>
+      <tbody>
+        <tr><td>La agregación cruda</td><td>391 ms</td></tr>
+        <tr><td>Leer la vista</td><td><strong>0,36 ms</strong></td></tr>
+        <tr><td><code>REFRESH</code></td><td>397 ms</td></tr>
+        <tr><td><code>REFRESH CONCURRENTLY</code></td><td>383 ms</td></tr>
+        <tr><td>Un lector durante un <code>REFRESH</code></td><td><strong>277 ms</strong></td></tr>
+        <tr><td>Un lector durante un <code>REFRESH CONCURRENTLY</code></td>
+          <td><strong>1,06 ms</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p><code>CONCURRENTLY</code> no compra velocidad, compra no bloquear. Requiere índice único
+    sobre la vista. Postgres <strong>no tiene refresh incremental</strong>. Crear siempre con
+    <code>WITH NO DATA</code> para que la migración no corra la agregación adentro de una
+    transacción.</p>
+
+  <h3>Particionado</h3>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Operación</th><th>Particionada</th><th>Plana con índice</th></tr></thead>
+      <tbody>
+        <tr><td>Contar un mes</td><td>7,8 ms, 726 bloques</td><td>7,6 ms, 273 bloques</td></tr>
+        <tr><td>Planning time</td><td>0,92 ms</td><td>0,17 ms</td></tr>
+        <tr><td><strong>Borrar un mes</strong></td>
+          <td><code>DROP TABLE</code>: <strong>5,8 ms</strong>, 42 kB de WAL</td>
+          <td><code>DELETE</code>: 75,1 ms, 11,6 MB de WAL, 101.927 tuplas muertas, 218 ms de
+            vacuum, la tabla no se achica</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p><strong>El win es el mantenimiento, no la lectura.</strong> Restricciones: la clave de
+    partición tiene que estar en la primary key y en toda constraint <code>UNIQUE</code>; el
+    planning crece con la cantidad de particiones (cientos sí, decenas de miles no); y si la query
+    no filtra por la clave de partición, escanea todas. <strong>Particionar no es shardear</strong>:
+    sigue siendo una base en un servidor.</p>
+
+  <h3>Migraciones sin downtime</h3>
+
+  <p>La restricción: en un deploy rolling el código viejo y el nuevo corren juntos.
+    <strong>Expand, backfill, dual-write, mover lecturas, contract.</strong> Un rename son cinco
+    deploys.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Operación sobre 2.000.000 de filas</th><th>Tiempo</th><th>Lock</th></tr></thead>
+      <tbody>
+        <tr><td><code>ADD COLUMN … NOT NULL DEFAULT 'x'</code></td><td><strong>11,7 ms</strong></td>
+          <td>Instantáneo desde PG11: no reescribe</td></tr>
+        <tr><td><code>ADD CONSTRAINT … CHECK</code></td><td>139 ms</td>
+          <td><code>ACCESS EXCLUSIVE</code> todo el scan</td></tr>
+        <tr><td><code>ADD CONSTRAINT … CHECK … NOT VALID</code></td><td><strong>3,9 ms</strong></td>
+          <td>Instantáneo</td></tr>
+        <tr><td><code>VALIDATE CONSTRAINT</code></td><td>150,6 ms</td>
+          <td><code>SHARE UPDATE EXCLUSIVE</code>: <strong>las escrituras siguen</strong></td></tr>
+        <tr><td><code>CREATE INDEX</code></td><td>424 ms</td><td>Bloquea escrituras</td></tr>
+        <tr><td><code>CREATE INDEX CONCURRENTLY</code></td><td>501 ms</td><td>No bloquea</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code>SET lock_timeout = '3s';                     <span class="c">-- SIEMPRE</span>
+ALTER TABLE users ADD COLUMN email_norm text;
+
+UPDATE users SET email_norm = lower(email)   <span class="c">-- en lotes, nunca de una</span>
+WHERE id IN (SELECT id FROM users WHERE email_norm IS NULL LIMIT 5000);
+
+CREATE INDEX CONCURRENTLY idx ON users (email_norm);
+
+ALTER TABLE users ADD CONSTRAINT nn CHECK (email_norm IS NOT NULL) NOT VALID;
+ALTER TABLE users VALIDATE CONSTRAINT nn;    <span class="c">-- lock más débil</span>
+
+<span class="c">-- ALTER TABLE users DROP COLUMN email;   -> deploy aparte, días después</span></code></pre>
+
+  <h2 id="checklist">Checklist de entrevista</h2>
+
+  <ul class="tight">
+    <li>Un índice cuesta <strong>escrituras, WAL replicado y espacio</strong>, no solo espacio.</li>
+    <li>Prefijo izquierdo. Igualdad, rango, orden.</li>
+    <li><code>Index Cond</code> no siempre significa que la condición acota: comparar bloques.</li>
+    <li>Nested loop es bueno o malo según los <code>loops</code>, no por sí mismo.</li>
+    <li><code>Batches &gt; 1</code> o la palabra <code>temp</code> en un plan: algo fue a disco.</li>
+    <li>La C de ACID solo cubre constraints declaradas.</li>
+    <li>Repeatable Read no previene write skew. Serializable sí, con reintentos sobre
+      <code>40001</code>.</li>
+    <li>Deadlock se arregla con orden determinístico, no con un lock más grande.</li>
+    <li>Toda migración con <code>lock_timeout</code>.</li>
+    <li><code>NOT EXISTS</code> siempre, nunca <code>NOT IN</code> sobre subquery.</li>
+    <li>Frame por defecto de una window function con <code>ORDER BY</code> es
+      <code>RANGE</code>.</li>
+    <li>Keyset en vez de <code>OFFSET</code>, negociando el costo con producto.</li>
+    <li>Particionar mejora el mantenimiento, no la lectura.</li>
+    <li>Antes de precomputar, preguntar cuánto atraso se tolera.</li>
+  </ul>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="../lessons/0301-indices-estructura-y-costo.html">Lección 0301</a>
+    <a href="../lessons/0305-sql-a-escala.html">Lección 0305</a>
+    <a href="explain-analyze.html">Referencia: EXPLAIN</a>
+    <a href="glosario.html">Glosario</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>

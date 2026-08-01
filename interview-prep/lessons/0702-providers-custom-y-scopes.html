@@ -1,0 +1,410 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 07.2 · Providers custom y los tres scopes</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/nestjs-lifecycle.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 07.2 · NestJS</p>
+    <h1>Providers custom y los tres scopes</h1>
+    <p class="standfirst">Cuatro formas de contestar "cuando alguien pide este token, ¿qué
+      recibe?", y una decisión de una línea que puede convertir la mitad de tu aplicación en
+      objetos descartables. Con los dos números medidos acá.</p>
+    <div class="meta-row">
+      <span>17 minutos</span>
+      <span>Corpus: <code>nestjs-03</code>, <code>nestjs-04</code></span>
+      <span>Medido en Nest 11.1.28 sobre Node v25.1.0</span>
+    </div>
+  </header>
+
+  <h2 id="el-hueco">La app se puso lenta y no está en el profiler</h2>
+
+  <p>Es una historia que se repite. Una app Nest que andaba bien empieza a tardar más, nadie
+    tocó las queries, el profiler muestra tiempo repartido por todos lados en vez de un pico
+    claro, y el commit culpable agregó <code>{ scope: Scope.REQUEST }</code> a un provider chico
+    hace tres semanas.</p>
+
+  <p>Pasa porque el scope <strong>se contagia hacia arriba</strong>. La doc lo dice en una
+    oración: <em>"The <code>REQUEST</code> scope bubbles up the injection chain. A controller
+    that depends on a request-scoped provider will, itself, be request-scoped."</em> Y esa
+    oración es fácil de leer sin dimensionar lo que implica, así que lo medí.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Contestá antes de seguir. Tenés un provider chico que usan tres services, y
+      esos tres los usa un controller. Le ponés <code>Scope.REQUEST</code> al chico. ¿Cuántos
+      objetos construye Nest por cada request que entra?</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>Si dijiste uno, es la respuesta intuitiva y es la equivocada. Si dijiste cinco, tenés el
+        modelo bien. El número medido está en la tabla de más abajo, y el controller también
+        está adentro.</p>
+    </div>
+  </div>
+
+  <h2 id="cuatro">Las cuatro formas de bindear un token</h2>
+
+  <p>Un provider es un vínculo entre un token y algo que lo satisface. Nest te da cuatro maneras
+    de expresarlo, y cada una existe por un motivo distinto.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Forma</th><th>Qué hace</th><th>Para qué la usás de verdad</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>useClass</code></td>
+          <td>Instanciá esta clase</td>
+          <td>Bindear un token abstracto a implementaciones distintas por entorno. Poner la clase
+            suelta en <code>providers</code> es azúcar para esto mismo</td>
+        </tr>
+        <tr>
+          <td><code>useValue</code></td>
+          <td>Tomá este objeto que ya tengo</td>
+          <td>Config, constantes, y sobre todo mocks en tests: un objeto plano con
+            <code>jest.fn()</code> adentro, sin que el que escribe el test sepa nada del framework</td>
+        </tr>
+        <tr>
+          <td><code>useFactory</code></td>
+          <td>Corré esta función, con sus propias dependencias inyectadas</td>
+          <td>Todo lo que hay que construir. <strong>Puede ser async</strong>, y esa propiedad es
+            la que da el arranque fail-fast</td>
+        </tr>
+        <tr>
+          <td><code>useExisting</code></td>
+          <td>Este token es un alias de aquel</td>
+          <td>Migrar el nombre de un token, o exponer un service bajo su clase concreta y bajo un
+            token abstracto <strong>sin terminar con dos instancias</strong></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>El de <code>useExisting</code> se subestima. Si registrás la misma clase bajo dos tokens con
+    <code>useClass</code>, el contenedor construye <strong>dos objetos</strong>, cada uno con su
+    propio estado. Si uno cachea algo y el otro también, tenés dos caches que se desincronizan y
+    un bug que no se parece a su causa.</p>
+
+  <h3>La factory async es la que compra algo operativo</h3>
+
+  <p>Nest espera las factories async durante el bootstrap. Eso significa que si la conexión no se
+    puede abrir, la aplicación no termina de arrancar.</p>
+
+  <pre class="full"><code>{
+  provide: REDIS,
+  inject: [ConfigService],
+  useFactory: async (cfg: ConfigService) =&gt; {
+    const client = createClient({ url: cfg.getOrThrow('REDIS_URL') });
+    await client.connect();      <span class="c">// si esto rechaza, la app NO levanta</span>
+    return client;
+  },
+}</code></pre>
+
+  <p>Lo probé con una factory que rechaza. La salida real:</p>
+
+  <pre><code>### E. config valida pero Redis caido (factory async que rechaza)
+  NO BOOTEA (1 ms): connect ECONNREFUSED 127.0.0.1:6379</code></pre>
+
+  <div class="callout key">
+    <span class="label">Por qué eso importa más de lo que parece</span>
+    <p>Un deploy que no arranca lo revierte el orquestador solo, porque falla el health check.
+      Uno que arranca bien y explota en el primer request que toca el cache se ve verde en el
+      pipeline y rojo para el usuario. Tres líneas de código deciden de qué lado caés.</p>
+  </div>
+
+  <h2 id="scopes">Los tres scopes</h2>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Scope</th><th>Cuántas instancias</th><th>Cuándo</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>DEFAULT</strong></td>
+          <td>Una para todo el proceso, creada en el bootstrap</td>
+          <td>Casi siempre. Deberías necesitar un motivo concreto para salirte de acá</td>
+        </tr>
+        <tr>
+          <td><strong>REQUEST</strong></td>
+          <td>Una nueva por request entrante, recolectada al terminar</td>
+          <td>Cuando el provider necesita el request en sí: tenant actual, usuario, correlación</td>
+        </tr>
+        <tr>
+          <td><strong>TRANSIENT</strong></td>
+          <td>Una distinta por cada consumidor que la inyecta</td>
+          <td>Un logger que quiere saber en qué clase lo inyectaron, para prefijar los mensajes</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>TRANSIENT confunde porque suena a "por request" y no lo es. Son consumidores, no requests:
+    si tres services inyectan el mismo provider transient, hay tres instancias, y siguen siendo
+    tres después de mil requests.</p>
+
+  <h2 id="medicion">El contagio, medido</h2>
+
+  <p>Armé dos cadenas idénticas de cuatro clases, hoja, medio, tope y controller. En una todo es
+    singleton. En la otra <strong>solo la hoja</strong> está marcada REQUEST. Un contador en cada
+    constructor. Esto es la salida literal:</p>
+
+  <pre><code>--- despues del bootstrap, antes de cualquier request ---
+{"S.leaf":1,"S.mid":1,"S.top":1,"S.controller":1}
+
+--- despues de 3 requests a /s (cadena singleton) ---
+{"S.leaf":1,"S.mid":1,"S.top":1,"S.controller":1}
+
+--- despues de 3 requests a /r (la hoja es REQUEST) ---
+{"S.leaf":1,"S.mid":1,"S.top":1,"S.controller":1,
+ <span class="hl">"R.leaf":3,"R.mid":3,"R.top":3,"R.controller":3</span>}</code></pre>
+
+  <p>Dos cosas para leer ahí. La cadena REQUEST no construyó <strong>nada</strong> en el
+    bootstrap, porque no hay nada que cachear. Y después de tres requests hay tres instancias de
+    las cuatro clases, incluido el controller, que nadie marcó.</p>
+
+  <p>Al terminar el benchmark, sobre 9.303 requests:</p>
+
+  <pre><code>instancias construidas en total:
+{"S.leaf":1,"S.mid":1,"S.top":1,"S.controller":1,
+ "R.leaf":9303,"R.mid":9303,"R.top":9303,"R.controller":9303}</code></pre>
+
+  <p>4 objetos contra 37.212.</p>
+
+  <div class="nbar full" data-nbar="scopes"></div>
+
+  <div class="callout note">
+    <span class="label">Mi número no coincide con el de la doc, y vale la pena decirlo</span>
+    <p>La doc oficial pone un hint tranquilizador: <em>"a properly designed application that
+      leverages request-scoped providers should not slow down by more than ~5% latency-wise"</em>.
+      Yo medí <strong>26,1%</strong>.</p>
+    <p>Las dos cosas son ciertas y no se contradicen. Mi endpoint devuelve un número y nada más,
+      así que la construcción del grafo es casi todo el trabajo del request: es el techo del
+      costo. En un endpoint que además pega a Postgres y espera 20 ms, esos microsegundos se
+      diluyen y el 5% de la doc es razonable.</p>
+    <p>Lo que no se diluye es la otra columna. Los 37 mil objetos se construyen igual, y esa
+      presión sobre el garbage collector no aparece como latencia media sino como pausas en el
+      p99, que es donde nadie la busca. Por eso el argumento que me convence no es el porcentaje:
+      es que estás pagando construcción de objetos por algo que en el 95% de los casos no
+      necesitabas.</p>
+  </div>
+
+  <h2 id="alternativas">Las dos alternativas, y cuándo cada una</h2>
+
+  <p>El corpus del que salió esta lección propone <code>AsyncLocalStorage</code> y se queda ahí.
+    Falta la respuesta que da la propia doc de Nest para el caso más común, que son los
+    <strong>durable providers</strong>, y conviene tenerla porque es la que casi no se escucha en
+    una entrevista.</p>
+
+  <p>La idea: cuando los requests se pueden <em>agrupar</em> por un atributo estable, típicamente
+    el tenant, registrás una <code>ContextIdStrategy</code> que le dice a Nest que todos los
+    requests de un mismo tenant comparten el sub-árbol de DI. Diez clientes son diez sub-árboles
+    cacheados, no treinta mil instancias efímeras. La doc lo plantea con ese ejemplo exacto: una
+    aplicación multi-tenant donde cada cliente tiene su propia fuente de datos.</p>
+
+  <p><code>AsyncLocalStorage</code> resuelve el otro caso, el de datos que son únicos por request
+    y no agrupables: trace id, usuario. Un middleware abre el store y cualquier provider, por más
+    profundo que esté en la cadena async, lo lee sin dejar de ser singleton.</p>
+
+  <div class="callout trap">
+    <span class="label">La contra de ALS, dicha de frente</span>
+    <p>El contexto pasa a ser implícito. No está en el constructor, no lo tipa nadie, y el día
+      que ese mismo service lo llame un cron o un consumer de cola, el store viene vacío y tira
+      un error en un lugar que no tiene nada que ver con la causa.</p>
+    <p>El scope REQUEST, con todo su costo, tiene una virtud: la dependencia se ve. Es un
+      intercambio real, no una victoria gratis. Yo elijo ALS en el camino caliente y me obligo a
+      que el error diga "no hay contexto de request, ¿esto lo llamó un job?" en vez de
+      <code>Cannot read property of undefined</code>.</p>
+  </div>
+
+  <h2 id="arbol">Decidí con el criterio, no con el ejemplo</h2>
+
+  <div class="dtree full" data-ndtree="nest-scope"></div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz
+    data-note="Medido: después de tres requests había tres instancias de las cuatro clases, incluido el controller que nadie había marcado.">
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Marcás <code>Scope.REQUEST</code> en un provider de bajo nivel que usan tres
+      services, y esos tres los usa un controller. ¿Qué termina siendo request-scoped?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El scope se contagia hacia arriba por todo el grafo: el controller también se construye por request.">
+        El provider, los tres services y el controller</button>
+      <button class="opt"
+        data-explain="Si fuera solo el marcado, el contagio no sería un problema y la doc no lo advertiría.">
+        Solamente el provider que marcaste con el decorador</button>
+      <button class="opt"
+        data-explain="El contagio no se detiene en los services: sigue subiendo hasta el controller que los inyecta.">
+        El provider y los tres services, no más</button>
+      <button class="opt"
+        data-explain="El scope viaja por el grafo de dependencias, no por la pertenencia a un módulo.">
+        Todo el módulo donde está declarado ese provider</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Querés que la aplicación se niegue a arrancar si Redis está caído.
+      ¿Qué tipo de provider usás?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Nest await-ea las factories async durante el bootstrap, así que un reject frena el arranque entero.">
+        useFactory async, porque Nest lo espera en el bootstrap</button>
+      <button class="opt"
+        data-explain="Con useValue el cliente lo construís vos afuera, y el fallo queda fuera del ciclo de arranque de Nest.">
+        useValue con el cliente de Redis ya conectado antes</button>
+      <button class="opt"
+        data-explain="Conectar dentro del constructor es sincrónico: o no esperás la conexión, o bloqueás el arranque a ciegas.">
+        useClass, y que el constructor se conecte al arrancar</button>
+      <button class="opt"
+        data-explain="useExisting es un alias entre tokens: no construye nada ni puede fallar al conectar.">
+        useExisting, apuntando al cliente que ya registró otro módulo</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">¿Para qué existe <code>useExisting</code>?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Es un alias. Sin él, registrar la misma clase bajo dos tokens produce dos objetos con estados separados.">
+        Para que dos tokens devuelvan la misma única instancia</button>
+      <button class="opt"
+        data-explain="Para eso alcanza con importar el módulo que exporta ese provider: useExisting no cruza fronteras.">
+        Para reusar un provider que declaró otro módulo distinto</button>
+      <button class="opt"
+        data-explain="El contenedor ya cachea los singletons por su cuenta: useExisting no cambia esa política.">
+        Para que el contenedor no vuelva a construir nada</button>
+      <button class="opt"
+        data-explain="La visibilidad entre módulos la decide exports, y useExisting no la altera en absoluto.">
+        Para poder exportar un provider sin listarlo en exports</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Qué es un provider</li>
+    <li>Las cuatro formas</li>
+    <li>Por qué la factory async importa</li>
+    <li>Los tres scopes</li>
+    <li>El contagio</li>
+    <li>Qué hago en su lugar</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Qué es un provider.</b> Un provider es un vínculo entre un token y algo que lo
+      satisface. Cuando ponés una clase suelta en el array de <code>providers</code>, estás
+      diciendo "el token es esta clase y la implementación también", que es el caso corto. Las
+      formas largas existen para cuando el token y la implementación no son lo mismo.</p>
+
+    <p><b>Las cuatro formas.</b> <code>useClass</code> instancia una clase, y sirve sobre todo
+      para bindear un token abstracto a implementaciones distintas según el entorno.
+      <code>useValue</code> devuelve un objeto que ya tenés, que es lo que más se usa en tests:
+      un objeto plano con mocks adentro, sin que el que escribe el test necesite saber nada del
+      framework. <code>useFactory</code> corre una función que puede declarar sus propias
+      dependencias inyectadas. Y <code>useExisting</code> es un alias, para que dos tokens
+      resuelvan a la misma instancia y no a dos, que es un bug sutil cuando cada una cachea
+      cosas por su cuenta.</p>
+
+    <p><b>Por qué la factory async importa.</b> La factory puede ser async y Nest la espera
+      durante el bootstrap. Eso es lo que te da arranque fail-fast: si la base o Redis no están,
+      la aplicación no termina de levantar, el health check falla y el orquestador revierte el
+      deploy solo. La alternativa es arrancar bien y romper en el primer request que toca eso,
+      que en un rolling deploy es la diferencia entre un rollout bloqueado que nadie nota y una
+      caída. Lo probé con una factory que rechaza y el arranque muere en un milisegundo con el
+      <code>ECONNREFUSED</code> propagado tal cual.</p>
+
+    <p><b>Los tres scopes.</b> DEFAULT es una instancia para todo el proceso, creada en el
+      bootstrap, sin costo por request, y es lo correcto casi siempre. REQUEST crea una instancia
+      nueva por request y puede inyectar el request en sí, que sirve para tenant actual, usuario
+      o correlación. TRANSIENT da una instancia por consumidor, no por request, y el caso típico
+      es un logger que quiere saber en qué clase lo inyectaron.</p>
+
+    <p><b>El contagio.</b> Esta es la parte que importa. El scope REQUEST sube por la cadena de
+      inyección: si un provider de bajo nivel es request-scoped, todo lo que dependa de él,
+      directa o transitivamente, también lo es, incluido el controller. Lo medí con cuatro clases
+      encadenadas: en la versión singleton se construyen cuatro objetos en toda la vida del
+      proceso, y en la versión con la hoja marcada REQUEST se construyen cuatro por cada request,
+      treinta y siete mil sobre nueve mil requests. En latencia me dio veintiséis por ciento más
+      lento, que es el techo porque el endpoint no hace nada más. La doc menciona un cinco por
+      ciento para una aplicación real, y las dos cosas son ciertas.</p>
+
+    <p><b>Qué hago en su lugar.</b> Depende de si los requests se pueden agrupar. Si el contexto
+      es por tenant y hay diez tenants, la respuesta de la propia doc son los durable providers:
+      una estrategia de contexto agrupa los requests y Nest cachea un sub-árbol de DI por tenant
+      en vez de uno por request. Si el contexto es único por request, como un trace id, uso
+      <code>AsyncLocalStorage</code>: un middleware abre el store y todos los providers siguen
+      siendo singletons. La contra de ALS es que el contexto se vuelve implícito y explota raro
+      cuando el mismo service lo llama un job que no pasó por el middleware, así que me ocupo de
+      que ese error diga qué falta.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"REQUEST scope es lento"</td>
+          <td>Lento es vago. El problema es que <strong>se contagia</strong>: un decorador en una
+            clase chica convierte controllers enteros en objetos por request.</td>
+        </tr>
+        <tr>
+          <td>"TRANSIENT crea una instancia por request"</td>
+          <td>Por <strong>consumidor</strong>. Tres services que lo inyectan son tres instancias,
+            y siguen siendo tres después de mil requests.</td>
+        </tr>
+        <tr>
+          <td>Registrar la misma clase bajo dos tokens con <code>useClass</code></td>
+          <td>Eso construye <strong>dos objetos</strong> con estados separados. El alias es
+            <code>useExisting</code>.</td>
+        </tr>
+        <tr>
+          <td>"Para el contexto del request uso AsyncLocalStorage" y punto</td>
+          <td>Mencioná también los <strong>durable providers</strong> cuando el contexto se
+            agrupa por tenant: es la respuesta que da la doc y casi nunca aparece.</td>
+        </tr>
+        <tr>
+          <td>Guardar el usuario actual en un campo del service</td>
+          <td>Con scope DEFAULT ese objeto lo comparten todos los requests concurrentes. Es una
+            <strong>fuga de datos entre usuarios</strong>, no un detalle de estilo.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://docs.nestjs.com/fundamentals/injection-scopes">NestJS · Injection
+      scopes</a>. Leela entera, incluida la sección <em>Durable providers</em>, que es la mitad
+      de la página y la que se salta al leerla en diagonal. De ahí salen las dos citas: la del
+      contagio por la cadena de inyección y la del ~5%.</p>
+    <p>Como complemento, <a href="https://nodejs.org/api/async_context.html">Node ·
+      <code>AsyncLocalStorage</code></a>, sobre todo la parte de qué pasa cuando se llama
+      <code>getStore()</code> fuera de un <code>run()</code>. Es el modo de falla que te va a
+      tocar en producción.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Traeme el caso de tu laburo.</strong> Si en la app que mantenés hay algún provider
+      con scope REQUEST, contame de qué depende y qué depende de él, y calculamos juntos cuánto
+      del grafo se está construyendo por request. También podés pedirme que te tome esta pregunta
+      en inglés como si fuera la entrevista.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0701-modulos-y-contenedor-di.html">&larr; Lección 07.1</a>
+    <a class="primary" href="0703-ciclo-de-vida-request.html">Siguiente: el ciclo de vida de un request &rarr;</a>
+    <a href="../reference/nestjs.html">Referencia: NestJS</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/nestjs-dtree.js"></script>
+<script src="../assets/nestjs-lifecycle.js"></script>

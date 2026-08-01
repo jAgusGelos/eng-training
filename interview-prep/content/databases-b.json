@@ -1,0 +1,465 @@
+{
+  "topic": "databases",
+  "questions": [
+    {
+      "n": 11,
+      "id": "databases-11",
+      "tag": "Backups & recovery",
+      "question": "Design a backup strategy. What is the difference between a backup and point-in-time recovery?",
+      "intuition": {
+        "line": "A backup you have never restored is a hypothesis, not a backup.",
+        "say": "Two ideas matter here. The first is the difference between a snapshot and point-in-time recovery. A snapshot restores you to one specific moment: last night at two in the morning. If someone runs a DELETE without a WHERE clause at half past two in the afternoon, you lose twelve hours of business. Point-in-time recovery combines a base backup with a continuous stream of the write-ahead log, so you can replay to any second you choose: restore to fourteen thirty-one and lose one minute. That difference is usually the entire justification for the extra machinery. The second idea is more important and more often ignored: an untested backup is not a backup. I have seen backups that had been silently failing for months, and backups that restored perfectly and took eleven hours when the business assumed one. Until you have restored it, measured it, and queried the result, what you have is a hopeful configuration file."
+      },
+      "headline": "A snapshot restores you to one moment; PITR replays the WAL so you can restore to any second, and an untested backup does not exist.",
+      "points": [
+        {
+          "point": "A logical dump (pg_dump) is portable and slow; a physical base backup is fast and version-locked.",
+          "say": "There are two kinds of backup. A logical dump produces portable S Q L: you can restore it into a different major version, into a different machine architecture, or restore just one table. It is slow on large databases. A physical base backup copies the data files, which is much faster in both directions and tied to the same version and platform."
+        },
+        {
+          "point": "PITR = base backup + continuous WAL archiving, so you can replay to any moment in between.",
+          "say": "Point-in-time recovery combines a base backup with continuous archiving of the write-ahead log. You restore the base and then replay the log up to any chosen second. That is what lets you recover to the instant before a bad migration or a mistaken delete, rather than to whenever the last snapshot happened to be."
+        },
+        {
+          "point": "The scenario that demands PITR: someone runs a DELETE without a WHERE at 14:32.",
+          "say": "The scenario that justifies the extra complexity is human error, because it is by far the most common cause of data loss. Someone deletes the wrong rows at fourteen thirty-two. With nightly snapshots you lose a day of business. With P I T R you restore to fourteen thirty-one and lose a minute. That difference usually ends the cost conversation immediately."
+        },
+        {
+          "point": "Replicas are not backups: a DROP TABLE replicates to every replica within milliseconds.",
+          "say": "The point I always make: replicas are not backups. A dropped table or a bad update replicates to every replica within milliseconds: replication is faithful, which is exactly the problem. Replication protects against hardware failure. Backups protect against human and application error, which is the far more common cause."
+        },
+        {
+          "point": "3-2-1: three copies, two media, one off-site, and off-account, so a compromised credential cannot delete them.",
+          "say": "The classic rule is three copies on two different media with one off-site. In cloud terms I would add off-account: backups in a separate account with write-once retention, so a compromised credential or ransomware cannot delete your database and your backups in the same afternoon. That has happened to real companies."
+        },
+        {
+          "point": "Test restores on a schedule and measure the time: an untested backup is a hypothesis, not a backup.",
+          "say": "And the discipline that matters most: restore on a schedule, automatically, and measure how long it takes. If the restore fails or exceeds your recovery time objective, that should page someone that week, not during the incident, when the answer arrives far too late to change anything."
+        }
+      ],
+      "code": {
+        "lang": "bash",
+        "content": "# base backup + continuous WAL archiving = PITR\npgbackrest --stanza=prod backup --type=full\narchive_command = 'pgbackrest --stanza=prod archive-push %p'\n\n# restore to the second BEFORE the bad DELETE\npgbackrest --stanza=prod restore \\\n  --type=time --target=\"2026-07-28 14:31:00\" --target-action=promote\n\n# the part most teams skip: verify automatically, weekly\n#  1. restore into a scratch instance\n#  2. run row-count + checksum assertions\n#  3. record the elapsed time and alert if it exceeds the RTO\n#  4. tear it down",
+        "say": "The restore command with a time target is the payoff: you name a moment and get the database as it was then. But the commented block at the bottom is what separates a real strategy from a checkbox. Automating that weekly gives you two things: confidence the backups work, and a measured recovery time you can quote to the business instead of guessing."
+      },
+      "tradeoff": {
+        "point": "Trade-off: more frequent backups cost storage and I/O; longer retention costs money. Both are cheaper than one lost day.",
+        "say": "The trade-off is straightforward: frequency and retention cost storage, I O and money. But the right comparison is against the cost of losing a day of data or being down for eleven hours. Framed that way, backup spend is almost always trivially justified: it is one of the easiest arguments an engineer can win with a business, and it is worth having explicitly rather than assuming."
+      }
+    },
+    {
+      "n": 12,
+      "id": "databases-12",
+      "tag": "OLTP vs OLAP",
+      "question": "What is the difference between OLTP and OLAP, and why not just run analytics on the production database?",
+      "intuition": {
+        "line": "One reads a few columns from millions of rows; the other reads all columns from a few rows. No storage layout is good at both.",
+        "say": "Your application database answers questions like: give me order forty-two, with all its fields. Row-oriented storage is perfect for that: the whole row sits together, one read gets it. Analytics asks the opposite: sum the revenue column across three years, reading three columns out of forty. In row storage you must read every row in full, including the thirty-seven columns you do not want, which is roughly ten times more I O than necessary. Columnar storage flips the layout so each column is contiguous, and then you read only what you asked for, and because a column holds one type with lots of repetition, it compresses enormously well. So the two workloads want physically opposite layouts, and no single system is optimal for both. Which is also why running the analytics query on production hurts twice: it does far more I O than it needs to, and it evicts your application's working set from the cache on the way through."
+      },
+      "headline": "OLTP is many small row-oriented transactions; OLAP is few huge column-oriented scans: the same storage cannot be optimal for both.",
+      "points": [
+        {
+          "point": "OLTP: thousands of small reads and writes touching few rows, latency measured in milliseconds.",
+          "say": "O L T P is the transactional workload: high volume, small operations touching a handful of rows, a normalized schema, and latency measured in single-digit milliseconds. That is your application database and the thing your users wait on."
+        },
+        {
+          "point": "OLAP: few queries scanning millions of rows, aggregating a handful of columns, latency in seconds is fine.",
+          "say": "O L A P is analytical: relatively few queries, each scanning millions of rows but reading only a few columns, with aggregation. Seconds of latency are perfectly acceptable because a human is looking at a dashboard. The access patterns are almost exactly inverted."
+        },
+        {
+          "point": "Columnar storage is the key difference: reading 3 of 50 columns touches 6% of the data, and compresses far better.",
+          "say": "The technical reason they need different storage is column orientation. If you scan three columns out of fifty, a columnar store reads six percent of the data. And because a column holds values of one type, often repeating, compression is dramatically better: ten times or more is normal. A row store has to read every row in full."
+        },
+        {
+          "point": "Running analytics on production hurts twice: it evicts the hot working set from cache and holds long transactions.",
+          "say": "Running analytics on your production database damages it in two distinct ways. A large scan evicts your O L T P working set from the buffer cache, so every ordinary query is slower for a while afterwards. And long-running analytical transactions hold back the vacuum horizon, causing bloat that persists after the query finishes."
+        },
+        {
+          "point": "ETL transforms before loading; ELT loads raw then transforms in the warehouse: ELT won because storage got cheap.",
+          "say": "On pipelines: E T L transforms data before loading it, which was necessary when warehouse storage and compute were expensive. E L T loads raw data and transforms inside the warehouse, which is now dominant because cloud storage is cheap and compute is elastic, and because keeping the raw data means you can fix a transformation bug retroactively rather than having lost the original."
+        },
+        {
+          "point": "The pragmatic ladder: read replica → nightly export → real warehouse. Do not start with Snowflake.",
+          "say": "The pragmatic progression is a read replica dedicated to analytics, then a nightly export into a columnar store, and only then a full warehouse with change data capture. Most companies do not need Snowflake or BigQuery on day one: a dedicated replica plus a few materialized views covers a surprising amount of real reporting."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "-- OLTP: point lookup, milliseconds, row-oriented is perfect\nSELECT * FROM orders WHERE id = $1;\n\n-- OLAP: scans years, reads 3 of 40 columns, aggregates\nSELECT date_trunc('month', created_at), region, sum(total)\nFROM orders\nWHERE created_at >= now() - interval '3 years'\nGROUP BY 1, 2;\n-- on a row store: reads every column of every row. Kills the buffer cache.\n\n-- pragmatic first step: a replica dedicated to analytics\n-- plus a longer statement_timeout there, and NO app traffic",
+        "say": "That second query is the one that takes down production databases, and notice how innocent it looks: it is a monthly revenue chart. On a columnar engine it touches three columns and is nearly free. On your O L T P primary it reads every column of three years of orders, which both takes a long time and pushes your entire working set out of memory. The users who complain are not the ones who ran the report."
+      },
+      "tradeoff": {
+        "point": "Trade-off: a separate warehouse means duplicated data and pipeline lag. That lag is usually acceptable: ask.",
+        "say": "The trade-off is duplication and freshness. A warehouse means a second copy of your data and a pipeline that can break or fall behind, so numbers may be hours old. In practice that is nearly always acceptable for analytics, but ask explicitly, because a finance team reconciling today's transactions has a very different requirement from a growth team looking at weekly trends."
+      }
+    },
+    {
+      "n": 13,
+      "id": "databases-13",
+      "tag": "Event sourcing & CQRS",
+      "question": "Explain event sourcing and CQRS. When is that complexity justified?",
+      "intuition": {
+        "line": "Store what happened, not just what is currently true: like a bank ledger instead of a balance.",
+        "say": "A normal database stores current state. The user's address is this. When they move, you overwrite it, and the old address is gone forever. Event sourcing stores the sequence of things that happened instead: address changed, address changed again. Current state is derived by replaying those events. Your bank works this way: it does not store your balance and overwrite it, it stores every transaction and the balance is a computation. Two things fall out of that. You get a complete audit trail by construction, not by adding logging. And you can answer questions retroactively that you never designed for, because the raw history is still there: build a new projection, replay everything through it, and get an answer about data from three years ago that you did not know you would need. The cost is real: eventual consistency between writing and reading, and event schemas you must version forever. So this is a targeted tool, not a default architecture."
+      },
+      "headline": "Event sourcing stores the sequence of changes rather than current state; CQRS separates the write model from the read models.",
+      "points": [
+        {
+          "point": "Event sourcing: the append-only event log is the source of truth, and current state is derived by replaying it.",
+          "say": "In event sourcing you do not store current state as the truth. You store an immutable, append-only sequence of events, order placed, item added, order shipped, and current state is a projection derived by replaying them. The log is the system of record and everything else is a cache of it."
+        },
+        {
+          "point": "You get a perfect audit trail and time travel for free: state at any past moment is a replay to that point.",
+          "say": "The payoff is a complete audit trail by construction, and time travel: state at any past moment is a replay up to that point. For finance, healthcare, or anything with regulatory audit requirements, that is a genuine architectural advantage rather than logging bolted on afterwards and hoped to be complete."
+        },
+        {
+          "point": "You can also build a new read model retroactively: replay history into a projection that did not exist before.",
+          "say": "The other real benefit is retroactive answers. Someone asks a question you never anticipated, and you can build a new projection and replay the entire history into it. With a state-based system, information that was overwritten is simply gone and the question is unanswerable at any price."
+        },
+        {
+          "point": "CQRS separates write and read models: commands validate and append, queries read purpose-built projections.",
+          "say": "C Q R S separates the command side from the query side. Commands validate business rules and append events. Queries read from denormalized projections built specifically for each view, and those can live in completely different storage: Postgres for the log, Elasticsearch or Redis for the projections."
+        },
+        {
+          "point": "The costs are real: eventual consistency between write and read, plus event schema versioning forever.",
+          "say": "The costs are substantial and usually understated. Projections update asynchronously, so a user can complete an action and not immediately see it reflected, which you have to design the interface around. And because events are immutable and kept forever, you must version their schema and support old versions indefinitely, with upcasting, so replays of five-year-old events still work."
+        },
+        {
+          "point": "Use it for one bounded context with genuine audit or temporal needs, never as a default architecture.",
+          "say": "So my position is that it is a targeted tool. Apply it to the one bounded context where audit trail, temporal queries or complex workflow genuinely justify it, a ledger, a claims process, an approval chain, and use plain C R U D everywhere else. Teams that event-source their entire system almost always regret it, and say so publicly."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "-- the log IS the truth; state is derived\nCREATE TABLE events (\n  stream_id  uuid    NOT NULL,\n  version    integer NOT NULL,          -- per-stream sequence\n  type       text    NOT NULL,\n  payload    jsonb   NOT NULL,\n  occurred_at timestamptz NOT NULL DEFAULT now(),\n  PRIMARY KEY (stream_id, version)      -- optimistic concurrency\n);\n\n-- appending with the expected version prevents lost updates\nINSERT INTO events (stream_id, version, type, payload)\nVALUES ($1, $2, 'OrderShipped', $3);   -- fails if version already exists\n\n-- snapshots so replay does not get slower forever\nCREATE TABLE snapshots (stream_id uuid PRIMARY KEY, version int, state jsonb);",
+        "say": "Two essential mechanics. The composite primary key gives you optimistic concurrency for free: you append with the version you expect to be next, and a concurrent append at the same version fails with a unique violation, so you retry. And snapshots are mandatory in practice: replaying fifty thousand events on every read gets slow, so you periodically store the computed state and replay only from there forward."
+      },
+      "tradeoff": {
+        "point": "Trade-off: event sourcing makes writes and audit excellent and makes simple queries hard. Most CRUD apps do not need it.",
+        "say": "The honest trade-off is that event sourcing optimizes for auditability and temporal reasoning, and it makes ordinary things harder: a simple join across two entities becomes a projection you have to build, maintain and rebuild. For the large majority of C R U D applications, a well-designed relational schema plus an audit table gives you eighty percent of the benefit for five percent of the complexity, and that is the comparison to make honestly."
+      }
+    },
+    {
+      "n": 14,
+      "id": "databases-14",
+      "tag": "Distributed transactions",
+      "question": "How do you maintain consistency across services that each own their own database?",
+      "intuition": {
+        "line": "You cannot roll back a charge on someone else's system, so you issue a refund instead.",
+        "say": "Once each service owns its own database, you cannot wrap a workflow in a transaction. There is no shared transaction manager, and the textbook solution, two-phase commit, is almost never usable in practice because most services and brokers do not support it and a coordinator failure leaves everyone blocked holding locks. So the practical pattern is the saga: break the workflow into a sequence of local transactions, each of which commits independently, and for each one define a compensating action that semantically undoes it if a later step fails. And the word semantically is doing real work there. You cannot un-charge a credit card: the charge happened, it is on the customer's statement. What you do is issue a refund, which is a new transaction that appears alongside it. You cannot un-send an email; you send a correction. That means compensations are business decisions, not technical rollbacks, and designing them is a conversation with the domain rather than with the database."
+      },
+      "headline": "You cannot use a distributed transaction in practice: you use sagas with compensating actions and accept eventual consistency.",
+      "points": [
+        {
+          "point": "Two-phase commit exists but is rarely viable: it blocks on coordinator failure and most services do not support it.",
+          "say": "Two-phase commit is the textbook answer and rarely the practical one. A coordinator asks everyone to prepare, then to commit. If the coordinator dies between the phases, participants are blocked holding locks with no way to decide. And it requires every participant to implement the protocol, which most H T T P services and message brokers simply do not."
+        },
+        {
+          "point": "A saga is a sequence of local transactions, each with a compensating action to undo it.",
+          "say": "A saga breaks the workflow into a sequence of local transactions, each committing independently in its own service. If a later step fails, you run compensating actions to semantically undo the earlier ones, in reverse order. It is not a rollback: it is a business-level correction."
+        },
+        {
+          "point": "Compensation is semantic, not a rollback: you refund a payment, you do not un-charge it.",
+          "say": "That distinction matters and it is where the design work lives. You cannot un-charge a card; you issue a refund, which the customer sees on their statement. You cannot un-send an email; you send a correction. Compensating actions must make business sense, and defining them is a domain conversation, not a technical one."
+        },
+        {
+          "point": "Choreography: services react to each other's events. Simple to start, hard to see the whole flow.",
+          "say": "Sagas come in two styles. Choreography means each service subscribes to events and reacts, with no central coordinator. It is decoupled and easy to start. The problem is that no single place describes the workflow, so understanding or debugging the whole flow means reading five services and inferring the sequence."
+        },
+        {
+          "point": "Orchestration: a coordinator drives each step explicitly. More visible, testable and debuggable.",
+          "say": "Orchestration puts an explicit coordinator in charge of calling each step and handling failures. There is one place that describes the process, which makes it visible, testable and debuggable. The cost is a component that knows about all the participants. For anything beyond three or four steps I strongly prefer orchestration."
+        },
+        {
+          "point": "Sagas are not isolated: intermediate states are visible, so you may need semantic locks or pending states.",
+          "say": "And the property you lose compared to a real transaction is isolation. Intermediate states are visible to everyone: an order can be observed half-completed. You handle that with explicit pending statuses in your domain model, or semantic locks that reserve a resource, rather than pretending the intermediate state does not exist and being surprised when someone reads it."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "// orchestrated saga: explicit steps, explicit compensations\nconst saga = [\n  {do: () => payments.charge(orderId, amount),\n   undo: () => payments.refund(orderId)},\n  {do: () => inventory.reserve(orderId, items),\n   undo: () => inventory.release(orderId)},\n  {do: () => shipping.schedule(orderId),\n   undo: () => shipping.cancel(orderId)},\n];\n\nconst done: typeof saga = [];\ntry {\n  for (const step of saga) { await step.do(); done.push(step); }\n} catch (err) {\n  for (const step of done.reverse()) {\n    await retryForever(step.undo);   // compensation MUST eventually succeed\n  }\n  throw err;\n}",
+        "say": "The critical detail is retryForever on the compensation. A failed compensating action leaves the system genuinely inconsistent: money taken with no order, which is the worst possible outcome. So compensations must be idempotent and retried until they succeed, or escalated to a human queue. That is the part naive implementations skip, and it is exactly the part an interviewer is listening for."
+      },
+      "tradeoff": {
+        "point": "Trade-off: sagas exist because you split the database. If two services always change together, they may be one service.",
+        "say": "The trade-off I would raise is architectural rather than technical. Sagas are the cost of having split your data across services. If two services must always change together and every workflow spans both, that is strong evidence the boundary is in the wrong place. A single service with a local ACID transaction is dramatically simpler than a correct saga, and being willing to say that in an interview is a stronger signal than knowing the pattern."
+      }
+    },
+    {
+      "n": 15,
+      "id": "databases-15",
+      "tag": "Message queues",
+      "question": "What role does a message queue play, and what delivery guarantees can you actually get?",
+      "intuition": {
+        "line": "A queue absorbs bursts and decouples producers from consumers, and it will deliver some messages twice.",
+        "say": "A queue does three things. It decouples: the producer does not know or wait for the consumer. It buffers: a burst that would overwhelm the consumer becomes a backlog instead of a failure. And it levels load: a slow downstream service creates a queue rather than a cascading outage. All good. Now the part that matters most for how you write code. There are three theoretical delivery semantics: at most once, which can lose messages; at least once, which can duplicate them; and exactly once, which is what everyone wants and does not exist as a delivery guarantee in a distributed system. What is actually implemented in real systems is at-least-once delivery plus deduplication or idempotent processing. So the design rule is absolute: consumers must be idempotent. No broker configuration removes that requirement, and any vendor claiming exactly-once is hiding idempotency somewhere in the fine print."
+      },
+      "headline": "Queues decouple producers from consumers and absorb bursts, and exactly-once delivery does not exist, only idempotent processing.",
+      "points": [
+        {
+          "point": "Decoupling, buffering and load levelling: the producer does not wait for or depend on the consumer.",
+          "say": "A queue gives you three things. Decoupling, so the producer does not know who consumes or whether they are up. Buffering, so a burst is absorbed rather than dropped. And load levelling, so a slow consumer creates a backlog instead of a cascading failure back through the producer."
+        },
+        {
+          "point": "At-most-once loses messages; at-least-once duplicates; exactly-once is at-least-once plus deduplication.",
+          "say": "Three delivery semantics. At most once may lose messages. At least once may duplicate them. Exactly once is what everyone wants, and in a distributed system it does not exist as a delivery guarantee: what is actually implemented is at-least-once delivery combined with deduplication, which is a different thing wearing the same name."
+        },
+        {
+          "point": "So consumers must be idempotent. That is not optional, and no broker configuration removes the requirement.",
+          "say": "So consumers must be idempotent, always. Kafka's exactly-once semantics work within Kafka's own transactional boundary: read from a topic, write to a topic. The moment you write to an external database or call an A P I, you are back to at-least-once and the guarantee does not extend to you."
+        },
+        {
+          "point": "Queue vs log: RabbitMQ/SQS delete on ack; Kafka retains an ordered log that many consumers can replay.",
+          "say": "Distinguish a queue from a log, because they suit different problems. RabbitMQ and S Q S delete a message once acknowledged, and they excel at per-message routing, retry and dead-lettering. Kafka is an ordered retained log: messages stay for a retention period, multiple independent consumer groups read at their own pace, and you can replay from any offset."
+        },
+        {
+          "point": "Ordering is only guaranteed within a partition, so partition by the entity key if order matters.",
+          "say": "Ordering is only guaranteed within a partition or a single queue. If events for one order must be processed in sequence, they must all go to the same partition, which means partitioning by the entity key. Global ordering across partitions is not available, and needing it usually means the design should be rethought."
+        },
+        {
+          "point": "Always configure a dead letter queue: a poison message will otherwise block or loop forever.",
+          "say": "And always configure a dead letter queue with a retry limit. Without one, a message that always fails, a malformed payload, a reference to a deleted entity, either blocks its partition forever or loops consuming resources indefinitely. The dead letter queue turns that into an alert and a queryable record instead of a silent outage."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "// consumer: idempotent by construction\nasync function handle(msg: Message) {\n  // dedupe key must come from the business event, not the delivery attempt\n  const inserted = await db.query(\n    `INSERT INTO processed_events (event_id) VALUES ($1)\n     ON CONFLICT DO NOTHING RETURNING event_id`, [msg.eventId]);\n\n  if (inserted.rowCount === 0) return ack(msg);   // already handled\n\n  await doWork(msg);        // same transaction as the dedupe row, ideally\n  await ack(msg);\n}\n\n// ordering: same key -> same partition -> sequential processing\nproducer.send({topic: 'orders', messages: [{key: orderId, value: payload}]});",
+        "say": "The dedupe key has to come from the business event, not from the delivery attempt: if the broker generates a new id on redelivery, your deduplication does nothing and you will not notice until you are double-charging people. And ideally the dedupe insert and the work happen in one transaction, so you cannot mark it processed and then crash before actually doing it, which would silently drop the message forever."
+      },
+      "tradeoff": {
+        "point": "Trade-off: a queue converts a synchronous failure into an asynchronous one, harder to trace, and now you own a backlog.",
+        "say": "The trade-off is that asynchrony moves failure somewhere less visible. Instead of a user seeing an error immediately, the message fails in a consumer twenty minutes later where nobody is watching. So a queue brings requirements with it: distributed tracing across the boundary, alerting on consumer lag and backlog depth, and a dead letter queue someone actually reviews. Adding a broker without those is trading a visible problem for an invisible one."
+      }
+    },
+    {
+      "n": 16,
+      "id": "databases-16",
+      "tag": "Cross-database migration",
+      "question": "How would you migrate from one database to another with no downtime?",
+      "intuition": {
+        "line": "Run both, compare them in the shadows until they agree, then move reads over gradually.",
+        "say": "The instinct is to write a script, take a maintenance window, and cut over. That works if your data is small and your tolerance for risk is high, and it fails badly at scale because the cutover is a single moment where everything must be correct with no way back. The pattern that actually works is gradual and reversible. First, write to both systems, with the old one still authoritative. Then backfill history into the new one. Then, and this is the step people skip, run shadow reads: read from both, compare the results, and log every discrepancy without changing behaviour. That is where you discover the encoding differences, the timezone handling, the null semantics, the rounding. Expect to find real bugs, and be glad you found them here. Only once the mismatch rate is genuinely zero do you start shifting real reads, one percent at a time, with instant rollback because the old system is still fully current."
+      },
+      "headline": "Dual-write with backfill and continuous verification, then flip reads gradually, never a big-bang cutover.",
+      "points": [
+        {
+          "point": "Phase 1: dual write: every write goes to both old and new, with the old one remaining authoritative.",
+          "say": "Phase one is dual writing. Every write goes to both systems, with the old one still authoritative. Writes to the new system are best-effort at this stage: if it fails, you log and alert but do not fail the user's request, because the new system is not yet trusted."
+        },
+        {
+          "point": "Phase 2: backfill historical data in batches, while dual-write keeps the tail current.",
+          "say": "Phase two is backfilling history in batches, throttled so it does not saturate either system. Because dual writing is already handling new data, the backfill only has to catch up on the past, and the two converge in the middle without a moving target."
+        },
+        {
+          "point": "Phase 3: verify continuously: read from both, compare, and log every mismatch. Do not trust the migration.",
+          "say": "Phase three is continuous verification, and it is the step people skip. Read from both systems, compare, and log every discrepancy without changing behaviour. This is where you find the character encoding differences, the timezone handling, the null semantics and the rounding. You will find real bugs: that is the point."
+        },
+        {
+          "point": "Phase 4: shift reads behind a flag: 1%, 10%, 50%, 100%, with an instant rollback.",
+          "say": "Phase four shifts reads gradually behind a feature flag, one percent, ten, fifty, then everything, watching error rates and latency at each step. The critical property is that rollback is instant, because the old system is still completely current thanks to dual writing. You are never committed."
+        },
+        {
+          "point": "Phase 5: make the new system authoritative, keep writing to the old one as a safety net for a while.",
+          "say": "Phase five flips authority to the new system while still writing to the old one for a period. That is your insurance policy. Only after a sustained period of clean operation do you stop dual writing and decommission, and that final removal should be its own deliberate deploy."
+        },
+        {
+          "point": "CDC can replace manual dual-write: stream the WAL into the new store with Debezium instead of touching app code.",
+          "say": "One refinement: instead of dual writing from application code, you can use change data capture to stream the old database's write-ahead log into the new store. That avoids touching every write path, and more importantly, guarantees you did not miss one, which is a real risk in a large codebase with many writers."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "// phase 1+3: dual write, and verify reads without changing behaviour\nasync function save(order: Order) {\n  await oldDb.orders.save(order);              // authoritative\n  try { await newDb.orders.save(order); }\n  catch (e) { metrics.increment('dualwrite.new.fail'); log.warn(e); }\n}\n\nasync function get(id: string) {\n  const oldRow = await oldDb.orders.find(id);\n  if (flags.shadowRead) {\n    void newDb.orders.find(id).then((n) => {\n      if (!deepEqual(normalize(n), normalize(oldRow)))\n        metrics.increment('migration.mismatch');   // find bugs BEFORE cutover\n    });\n  }\n  return flags.readFromNew ? newDb.orders.find(id) : oldRow;\n}",
+        "say": "The shadow read is the key mechanism and it is worth noting the void keyword: the comparison runs in the background and never blocks or affects the user's response. You run this for days or weeks watching the mismatch metric until it is genuinely zero, and only then start shifting real reads. If you skip this step you will discover the differences with real users instead."
+      },
+      "tradeoff": {
+        "point": "Trade-off: this takes weeks and adds temporary complexity. A short maintenance window is sometimes the honest better answer.",
+        "say": "The trade-off worth being honest about is that this process takes weeks and leaves your codebase carrying dual-write logic and feature flags throughout. For a small internal system, a well-communicated thirty-minute maintenance window on a Sunday is genuinely simpler and lower risk. Knowing when the zero-downtime machinery is worth it, rather than applying it reflexively because it sounds more professional, is the senior judgment."
+      }
+    },
+    {
+      "n": 17,
+      "id": "databases-17",
+      "tag": "Observability",
+      "question": "What database metrics do you monitor, and what would you alert on?",
+      "intuition": {
+        "line": "Alert on what users feel. Dashboard the rest: an alert nobody acts on trains people to ignore all of them.",
+        "say": "There is a principle here that matters more than any specific metric: alert on symptoms, dashboard the causes. A symptom is something a user experiences: latency is up, errors are up, we are running out of connections. A cause is high C P U, which might be a perfectly healthy well-utilized machine. If you alert on causes, you get paged for things nobody noticed, and the predictable outcome is that people start ignoring the channel: including the one alert that mattered. So the alert list should be short and every entry should mean someone needs to do something now. Then you keep a much longer list of diagnostic metrics on a dashboard, for when you are already looking. And there are a handful of Postgres-specific ones that belong in the alert category because they end in an outage if ignored: transaction id wraparound, inactive replication slots, and connections approaching the maximum."
+      },
+      "headline": "Alert on symptoms users feel (latency, errors, saturation) and use the rest to diagnose once you are already looking.",
+      "points": [
+        {
+          "point": "Query latency percentiles, never averages: p50, p95, p99. The average hides everything that matters.",
+          "say": "Track latency as percentiles, never averages. An average of twenty milliseconds is entirely compatible with one percent of users waiting four seconds. The p ninety-nine is where your worst experiences live, and on a busy service that one percent is a lot of real people having a bad time."
+        },
+        {
+          "point": "Connection saturation: used vs max. Hitting the ceiling takes the whole application down instantly.",
+          "say": "Connection saturation is a leading indicator with a cliff at the end. Everything is fine at eighty percent of max connections, and at one hundred percent your application cannot connect at all and goes fully down. So alert well before the ceiling, not at it: by the time you hit it you are already in an outage."
+        },
+        {
+          "point": "Replication lag in bytes: it decides whether your read replicas are serving usable data.",
+          "say": "Replication lag determines whether reads from replicas are acceptable and how much data a failover would lose. Measure it in bytes rather than seconds, because time-based lag looks perfect on an idle system and then jumps dramatically under load, which is exactly when you need the signal."
+        },
+        {
+          "point": "Cache hit ratio: below ~99% on an OLTP workload means the working set no longer fits in RAM.",
+          "say": "Buffer cache hit ratio tells you whether your working set still fits in memory. For an O L T P workload, dropping below about ninety-nine percent means you have started going to disk regularly, and latency degrades non-linearly from there. It is often the earliest signal that you have outgrown the instance size."
+        },
+        {
+          "point": "Postgres-specific: dead tuples, transaction ID age, long idle-in-transaction sessions, and inactive replication slots.",
+          "say": "For Postgres specifically, watch dead tuple counts for bloat, transaction id age because wraparound forces a shutdown if ignored, idle-in-transaction sessions that block vacuum, and inactive replication slots that silently fill your disk. Those four cause a disproportionate share of real Postgres incidents and all four are trivially monitorable."
+        },
+        {
+          "point": "Alert on symptoms, dashboard the causes: otherwise you page people for things users never notice.",
+          "say": "And the philosophy: alert on symptoms, dashboard the causes. Page on user-visible latency, error rate and saturation. Do not page on high C P U, because C P U at ninety percent with good latency is a well-utilized machine, not an incident. Alerting on causes trains people to ignore alerts, which is worse than having none."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "-- transaction ID wraparound: ignore this and Postgres SHUTS DOWN\nSELECT datname, age(datfrozenxid) AS xid_age\nFROM pg_database ORDER BY xid_age DESC;   -- alert well before 1.5B\n\n-- blocking chains: who is waiting on whom, right now\nSELECT blocked.pid, blocked.query AS blocked_query,\n       blocking.pid AS blocking_pid, blocking.query AS blocking_query\nFROM pg_stat_activity blocked\nJOIN pg_stat_activity blocking\n  ON blocking.pid = ANY(pg_blocking_pids(blocked.pid))\nWHERE blocked.wait_event_type = 'Lock';\n\n-- bloat / vacuum health\nSELECT relname, n_dead_tup, last_autovacuum FROM pg_stat_user_tables\nORDER BY n_dead_tup DESC LIMIT 10;",
+        "say": "The first query is the one nobody sets up until it bites them, and the failure mode is severe. If transaction id age approaches the wraparound limit, Postgres refuses new writes to protect data integrity: a full outage with a slow, unavoidable recovery that can take hours. It is entirely preventable with one alert, and every experienced Postgres operator has either hit it or knows someone who did."
+      },
+      "tradeoff": {
+        "point": "Trade-off: every alert has a cost in attention. An alert nobody acts on should be a dashboard.",
+        "say": "The trade-off is attention, which is a genuinely finite resource. Every alert competes for it, and a noisy alert that fires weekly without requiring action trains the entire team to dismiss that channel: including the one that matters at three in the morning. My rule is that if an alert does not have a clear action attached, it should be a dashboard panel, not a page."
+      }
+    },
+    {
+      "n": 18,
+      "id": "databases-18",
+      "tag": "Data security",
+      "question": "How do you protect sensitive data in a database?",
+      "intuition": {
+        "line": "Encryption at rest does not protect you from SQL injection: assume every control has a specific threat it addresses.",
+        "say": "Security here is easy to do badly by collecting controls that sound reassuring without knowing what each one defends against. Encryption at rest is the clearest example. It protects against someone stealing the physical disk or an improperly decommissioned drive. It does absolutely nothing against S Q L injection, a leaked credential, or a compromised application, because for any authorized connection, the database decrypts transparently. It is a compliance and physical-media control, and stating that precisely is what distinguishes a real answer from a checklist. So the useful approach is layered, with each layer naming its threat. Least privilege limits blast radius when the application is compromised. T L S protects data in transit. Parameterized queries prevent injection at the protocol level. Application-level encryption means the database never sees plaintext. And log redaction, which everyone forgets, prevents the data leaking into a log aggregator far more people can read."
+      },
+      "headline": "Least privilege, encryption in transit and at rest, no secrets in code, and never log PII: defence in depth, not one control.",
+      "points": [
+        {
+          "point": "Least privilege: the app user should not be a superuser or the table owner, and should not have DDL rights.",
+          "say": "Start with least privilege. The application's database user should not be a superuser, should not own the tables, and should have no D D L rights. Then an injection that gets through cannot drop tables or read other schemas: it becomes a much smaller incident, and blast radius is the thing you can actually control."
+        },
+        {
+          "point": "Encryption in transit (TLS, verify-full) and at rest (volume or TDE): different threats, both needed.",
+          "say": "Encryption in transit with T L S, and importantly with the verification mode set to verify-full rather than just require: otherwise you are encrypted against a man in the middle who presents any certificate, which is most of the protection gone. And encryption at rest, usually at the volume level, for stolen disks and decommissioned hardware."
+        },
+        {
+          "point": "Encryption at rest does NOT protect against SQL injection or a compromised app: the DB decrypts transparently.",
+          "say": "Be precise about what at-rest encryption does not do, because it is routinely overstated in interviews and in compliance documents. It does nothing against S Q L injection, a compromised application, or a leaked credential, because the database decrypts transparently for any authorized connection. Naming that limit accurately is a strong signal."
+        },
+        {
+          "point": "For truly sensitive fields, encrypt in the application so the database never sees plaintext.",
+          "say": "For genuinely sensitive fields, government identifiers, health records, access tokens, encrypt in the application with keys from a key management service, so the database only ever stores ciphertext. The trade is that you can no longer query, sort or index those fields meaningfully, which is why you apply it selectively rather than everywhere."
+        },
+        {
+          "point": "Parameterized queries always. String-concatenated SQL is still the most common serious vulnerability.",
+          "say": "Always use parameterized queries. S Q L injection remains near the top of the O W A S P list decades after it was first described. And parameterization is not escaping: it separates code from data at the protocol level, so the input can never be reinterpreted as S Q L regardless of what characters it contains."
+        },
+        {
+          "point": "Never log PII, and mask it in errors: connection strings, request bodies and stack traces all leak into logs.",
+          "say": "And treat logs as a datastore with much weaker access controls than your database. Connection strings, request bodies, and O R M error messages containing row data all end up in a log aggregator that far more people can read and that is retained for months. Redaction at the logging layer, with tests, is a control people consistently forget."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "-- least privilege: app cannot create, drop or read other schemas\nCREATE ROLE app_user LOGIN PASSWORD :'pw';\nREVOKE ALL ON SCHEMA public FROM PUBLIC;\nGRANT USAGE ON SCHEMA app TO app_user;\nGRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA app TO app_user;\n-- deliberately NOT granted: CREATE, DROP, TRUNCATE\n\n-- read-only role for analytics and support tooling\nCREATE ROLE analyst LOGIN; GRANT SELECT ON ALL TABLES IN SCHEMA app TO analyst;\n\n-- column-level masking for support staff\nCREATE VIEW customers_support AS\nSELECT id, name, regexp_replace(email, '(.).*(@.*)', '\\1***\\2') AS email\nFROM customers;",
+        "say": "The masked view is a control I would highlight because it is cheap and effective. Support staff usually need to identify a customer, not read their full email address or phone number. A view that masks the sensitive portion, with the base table not granted to that role, gives them exactly what they need and dramatically shrinks your exposure if that account is ever phished, which is the account most likely to be phished."
+      },
+      "tradeoff": {
+        "point": "Trade-off: encryption and strict roles add operational friction (key rotation, migration overhead, more failure modes).",
+        "say": "The trade-off is operational friction. Application-level encryption means key management and rotation, and it breaks searching and indexing on those columns. Strict roles mean migrations need a separate privileged path. Those costs are real, which is why I apply the strongest controls to the genuinely sensitive columns rather than uniformly, because a control that is too painful gets bypassed, and a bypassed control protects nothing while creating false confidence."
+      }
+    },
+    {
+      "n": 19,
+      "id": "databases-19",
+      "tag": "Data modeling",
+      "question": "How do you model soft deletes, audit trails and historical data?",
+      "intuition": {
+        "line": "A deleted_at column adds an invisible filter to every query you will ever write.",
+        "say": "Soft deletes look like a small convenience and they change the contract of every query in your system. From the moment you add that column, every single query must remember to filter on it, and the one that forgets shows deleted records to a user, or counts them in a report. Worse, unique constraints stop behaving: a deleted user still occupies their email address, so that person cannot sign up again. So before reaching for it, ask what you actually mean. Very often the honest answer is that it was never a deletion at all: the business says archived, cancelled or deactivated, and that is domain state that deserves a real status column with meaning. When it genuinely is a deletion but you need retention, moving the row to an archive table is cleaner: the main table stays small and correct, and restoring becomes a deliberate operation rather than something that happens by forgetting a WHERE clause."
+      },
+      "headline": "Soft deletes pollute every query: prefer explicit state or an archive table, and keep history separate from current state.",
+      "points": [
+        {
+          "point": "A deleted_at column means every query must filter it, and the one that forgets shows deleted data to users.",
+          "say": "The hidden cost of a deleted at column is that every query must now filter on it, forever, including ones written by people who join next year. The query that forgets shows deleted records to users or includes them in a count, and that bug is easy to write and hard to spot in review because the code looks completely normal."
+        },
+        {
+          "point": "It also breaks unique constraints: a deleted user still occupies their email address.",
+          "say": "It also quietly breaks unique constraints. A soft-deleted user still holds their email address, so that person cannot sign up again, and your support team will hear about it. You end up needing partial unique indexes filtered on deleted at being null, which works and is another thing everyone must remember."
+        },
+        {
+          "point": "Often the honest model is a status column: 'archived' or 'canceled' is domain state, not deletion.",
+          "say": "Often the honest answer is that this was never a deletion. If the business says archived, cancelled or deactivated, then that is domain state and belongs in a status column with real meaning and a check constraint. That also makes the intent explicit to everyone reading the schema, rather than hiding a business concept behind a generic technical flag."
+        },
+        {
+          "point": "For genuine deletion with retention, move the row to an archive table: the main table stays clean and fast.",
+          "say": "When it really is a deletion but you need retention, move the row to an archive table in the same transaction. The main table stays small and every query on it is naturally correct with no filter to forget. And restoring becomes a deliberate operation someone chose, rather than an accident waiting for a missing WHERE clause."
+        },
+        {
+          "point": "Audit trails belong in a separate table written by a trigger, so no application path can bypass them.",
+          "say": "For audit trails, write to a separate table from a database trigger rather than from application code. A trigger cannot be bypassed by a background job, a second service, or a manual fix applied during an incident, which is precisely the moment you most want an audit record and precisely when application-level auditing is skipped."
+        },
+        {
+          "point": "For history, use temporal tables or a valid-from/valid-to range, and Postgres range types with exclusion constraints.",
+          "say": "For full history, model validity explicitly with valid-from and valid-to. In Postgres a timestamp range with a G I S T exclusion constraint prevents overlapping periods for the same entity, enforced by the database. That is far more robust than hoping the application maintains non-overlapping ranges correctly across every code path."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "-- soft delete done properly: partial unique index\nCREATE UNIQUE INDEX ON users (email) WHERE deleted_at IS NULL;\n\n-- audit that cannot be bypassed\nCREATE TRIGGER audit_orders AFTER INSERT OR UPDATE OR DELETE ON orders\nFOR EACH ROW EXECUTE FUNCTION write_audit();\n\n-- temporal history: DB-enforced non-overlapping periods\nCREATE TABLE price_history (\n  product_id bigint NOT NULL,\n  price_cents integer NOT NULL,\n  valid tstzrange NOT NULL,\n  EXCLUDE USING gist (product_id WITH =, valid WITH &&)   -- no overlaps, ever\n);\n\n-- 'what was the price on this date?'\nSELECT price_cents FROM price_history\nWHERE product_id = $1 AND valid @> $2::timestamptz;",
+        "say": "The exclusion constraint is the piece worth knowing because it is unusual and powerful. It says: for the same product id, no two validity ranges may overlap. The database rejects the insert. That converts a whole class of subtle historical-data bugs: two prices valid at the same instant, which produces nondeterministic query results: into an immediate loud error at write time."
+      },
+      "tradeoff": {
+        "point": "Trade-off: full history costs storage and complexity in every query. Ask what the business actually needs to answer.",
+        "say": "The trade-off is that full temporal modelling makes every query harder, because you must always specify a point in time. So the first question is what the business actually needs to answer. Very often it is just who changed this and when, which an audit table answers cheaply. Full bitemporal modelling is a large commitment and should follow a real requirement, usually regulatory, rather than a general desire for completeness."
+      }
+    },
+    {
+      "n": 20,
+      "id": "databases-20",
+      "tag": "Choosing a database",
+      "question": "How do you choose a database for a new system? Walk me through your decision process.",
+      "intuition": {
+        "line": "Ask what rules out one Postgres, and remember the deciding factor is usually team size, not technical merit.",
+        "say": "There are five questions I work through, and the last one decides more often than the others. What are the access patterns, and can I even enumerate them yet? What consistency does each piece of data actually need? What is the honest scale in twelve months, not the aspirational one? What does it cost to change my mind later? And who operates this at three in the morning? That last question is the one that gets skipped, and it is usually decisive. A fifty-person platform team can run five different datastores well. A team of five cannot: they will run all five badly, with untested backups and monitoring nobody understands. So the technically optimal store for each workload can easily produce a worse system than one boring database everyone knows deeply. That is why my default is Postgres and the question I ask is what specifically rules it out. Not conservatism for its own sake: your product is where the risk belongs, not your infrastructure."
+      },
+      "headline": "Start from access patterns, consistency needs and operational capacity, and default to Postgres unless something specific rules it out.",
+      "points": [
+        {
+          "point": "Question 1: what are the access patterns? If you cannot enumerate them, you need query flexibility: relational.",
+          "say": "First: what are the access patterns, and can you enumerate them today? If you can, a purpose-built store might fit. If you cannot, which is typical for a new product, you need the flexibility to ask questions you have not thought of, and that argues strongly for relational, because a rigid model will fight you every time requirements change."
+        },
+        {
+          "point": "Question 2: what consistency does the data need? Money needs ACID; a view counter does not.",
+          "say": "Second: what consistency does each piece of data actually require? Financial records, inventory and permissions need transactional guarantees. Feeds, counters and recommendations do not. This is per data domain, and answering it honestly often means two stores rather than one uncomfortable compromise."
+        },
+        {
+          "point": "Question 3: what is the real scale? Be honest: most systems never exceed one well-tuned Postgres instance.",
+          "say": "Third: what is the honest scale, in writes per second and data volume, twelve months out? Not the aspirational number from the pitch deck. A well-tuned Postgres instance on modern hardware handles tens of thousands of transactions per second and terabytes of data. Most systems never come close to needing more than that."
+        },
+        {
+          "point": "Question 4: who operates it at 3am? A team of five should not run three specialized datastores.",
+          "say": "Fourth, and most often ignored: who operates this at three in the morning? Every datastore needs tested backups, monitoring, upgrades, capacity planning and someone who understands its failure modes. A team of five running three specialized databases is a team operating all three badly, and they will not realize it until the first incident."
+        },
+        {
+          "point": "Question 5: what is the exit cost? Postgres is easy to leave; a proprietary managed store with a bespoke model is not.",
+          "say": "Fifth: what does it cost to change your mind? Migrating away from Postgres is work but well-trodden with plenty of tooling. Migrating off a proprietary store with a bespoke data model and no S Q L is a rewrite. Early decisions should preserve optionality, because early assumptions about your product are usually wrong."
+        },
+        {
+          "point": "Default to Postgres and justify deviating. Boring technology is a feature when your product is the risky part.",
+          "say": "So my default is Postgres, and I ask what specifically rules it out. That is not conservatism for its own sake: it is recognizing that your product is where the risk and the novelty should live. Boring, well-understood infrastructure is what lets you spend your limited risk budget on the thing that actually differentiates you."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "-- Before adding a second datastore, check what Postgres already does:\n--   documents      -> jsonb + GIN\n--   full text      -> tsvector + GIN\n--   geospatial     -> PostGIS\n--   vectors / RAG  -> pgvector\n--   job queue      -> SELECT ... FOR UPDATE SKIP LOCKED\n--   time series    -> partitioning, or TimescaleDB\n--   pub/sub        -> LISTEN / NOTIFY\n--   analytics      -> a dedicated read replica\n\n-- Genuine reasons to add another store:\n--   write volume beyond one primary        -> Cassandra / Scylla\n--   sub-ms key-value at high QPS           -> Redis\n--   relevance-ranked search at scale       -> Elasticsearch\n--   deep variable-length graph traversal   -> Neo4j",
+        "say": "I would literally walk an interviewer through these two lists. The first demonstrates I know what one system already covers, which prevents the reflex of adding infrastructure for a problem that is already solved. The second demonstrates I can name a concrete threshold that justifies adding another. Having both is what distinguishes a considered decision from a résumé-driven one, and interviewers can tell the difference immediately."
+      },
+      "tradeoff": {
+        "point": "Trade-off: the right tool for each job versus one system you operate excellently. Team size decides more than technical merit.",
+        "say": "The trade-off is polyglot persistence against operational focus, and the deciding factor is usually team size rather than technical merit. The theoretically optimal store for each workload, operated badly by a team stretched across five technologies, produces a worse system than one database everyone understands deeply. Being able to say that in an interview shows you have actually carried a pager rather than only read architecture blogs."
+      }
+    }
+  ]
+}

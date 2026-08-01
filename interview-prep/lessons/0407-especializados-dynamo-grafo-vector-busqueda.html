@@ -1,0 +1,577 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0407 · Los especializados: DynamoDB, grafos, vectores, búsqueda y outbox</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0407 · NoSQL</p>
+    <h1>Los especializados</h1>
+    <p class="standfirst">Cinco preguntas que se hacen sueltas y se contestan en dos minutos cada
+      una: el modelo de acceso de DynamoDB, cuándo un grafo gana de verdad, cómo funciona la
+      búsqueda vectorial, qué hace un motor de búsqueda que un <code>LIKE</code> no, y el patrón
+      outbox.</p>
+    <div class="meta-row">
+      <span>20 minutos</span>
+      <span>Corpus: <code>nosql-14</code>, <code>nosql-17</code>, <code>nosql-18</code>,
+        <code>nosql-19</code>, <code>nosql-20</code></span>
+      <span>Outbox y pgvector medidos en PostgreSQL 16.14</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">Cómo aparecen estas preguntas</h2>
+
+  <p>Ninguna de estas cinco suele ser la pregunta principal de una entrevista. Aparecen como
+    repregunta, cuando el entrevistador quiere ver la amplitud: "y si en vez de eso fuera un
+    grafo", "¿cómo harías la búsqueda?", "¿y cómo avisás a los otros servicios?".</p>
+
+  <p>Se contestan en dos minutos cada una y lo que se evalúa es si sabés <strong>dónde está el
+    límite</strong> de cada tecnología, porque el candidato que sobrevende una es más peligroso
+    que el que no la conoce.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer, contestá esta: guardás una orden en tu base y después
+      publicás un evento <code>OrderPlaced</code> en el broker. ¿Qué puede salir mal, y en qué
+      orden conviene hacer las dos cosas? Decilo en voz alta.</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>La respuesta que buscamos es que <strong>ningún orden funciona</strong>. Si guardás y
+        después el publish falla, la orden existe y nadie río abajo se entera. Si publicás y
+        después el guardado falla, anunciaste una orden que no existe. Eso lo convierte en un
+        problema genuino y no en código descuidado. La solución está al final de la lección.</p>
+    </div>
+  </div>
+
+  <h2 id="dynamo">DynamoDB: la clave es la aplicación</h2>
+
+  <p>DynamoDB te da latencia predecible de un dígito de milisegundos a escala prácticamente
+    ilimitada, y te lo cobra con un modelo de acceso inusualmente rígido. Podés buscar por
+    partition key, opcionalmente con una condición sobre la sort key, y nada más. Cualquier otra
+    cosa es un <code>Scan</code> de la tabla entera, que es lento y te factura cada ítem que
+    toca.</p>
+
+  <dl>
+    <dt>Partition key</dt>
+    <dd>Se hashea para decidir qué partición física guarda el ítem. Es tu unidad de distribución
+      y toda query tiene que especificarla.</dd>
+    <dt>Sort key</dt>
+    <dd>Ordena los ítems dentro de esa partición, que es lo que hace posibles los rangos y el
+      match por prefijo. Juntas tienen que ser únicas.</dd>
+  </dl>
+
+  <p><strong>Single-table design</strong> lleva eso al extremo: en vez de una tabla por entidad,
+    ponés todo en una con atributos de clave genéricos y valores prefijados, de modo que los ítems
+    relacionados compartan partición.</p>
+
+  <pre><code><span class="c">// PK          SK                    tipo</span>
+<span class="c">// CUST#123    PROFILE               Customer</span>
+<span class="c">// CUST#123    ORDER#2026-07-01#a1   Order</span>
+<span class="c">// CUST#123    ORDER#2026-07-14#b2   Order</span>
+<span class="c">// CUST#123    ADDRESS#home          Address</span>
+
+<span class="c">// el cliente y sus órdenes en UNA query</span>
+await ddb.query({
+  KeyConditionExpression: 'PK = :pk AND begins_with(SK, :sk)',
+  ExpressionAttributeValues: {':pk': 'CUST#123', ':sk': 'ORDER#'},
+});
+
+<span class="c">// hot partition: repartir las escrituras en N shards lógicos</span>
+const pk = `EVENT#${day}#${Math.floor(Math.random() * 10)}`;</code></pre>
+
+  <p>Ese join se logra por co-locación física en vez de por cómputo, a costo constante. La
+    artesanía está en el diseño de la sort key: prefijar con el tipo de entidad hace que
+    <code>begins_with</code> te devuelva solo las órdenes, y meter la fecha adentro hace que
+    vuelvan en orden cronológico gratis.</p>
+
+  <div class="callout trap">
+    <span class="label">Las dos cosas que hay que decir</span>
+    <p><strong>La hot partition.</strong> Cada partición tiene su propio techo de throughput, así
+      que una clave que recibe tráfico desproporcionado se throttlea aunque la tabla entera esté
+      muy por debajo de su capacidad. Es desconcertante la primera vez: las métricas dicen que
+      tenés margen y los requests fallan. El arreglo estándar es write sharding, un sufijo random
+      en la clave.</p>
+    <p><strong>Los GSI son eventualmente consistentes.</strong> Un global secondary index es por
+      debajo una copia replicada aparte con sus propias claves y su propia capacidad. Escribís un
+      ítem, leés el índice, y puede no estar todavía. Eso sorprende a quien espera semántica de
+      índice relacional.</p>
+    <p>Y la valoración honesta, que hoy dice AWS públicamente: single-table design es potente y
+      genuinamente difícil, y vuelve rígido tu modelo. Un patrón de acceso que no anticipaste
+      puede pedirte un índice nuevo o migrar la tabla entera. Para un equipo chico con requisitos
+      en movimiento, esa rigidez suele ser el intercambio equivocado.</p>
+  </div>
+
+  <h2 id="grafo">Grafos: la decisión es la profundidad, no las relaciones</h2>
+
+  <p>Una base relacional puede modelar un grafo perfectamente: una tabla de amistades con dos
+    claves foráneas es un grafo. Lo que cambia es qué cuesta recorrerlo. En SQL un salto es un
+    join; cuatro saltos son cuatro joins, y cada uno multiplica el resultado intermedio.</p>
+
+  <p>Una base de grafos guarda punteros físicos directos entre nodos vecinos (se llama
+    <strong>index-free adjacency</strong>), así que seguir una relación es dereferenciar un
+    puntero. El costo por salto queda aproximadamente constante e independiente del tamaño total
+    del dataset.</p>
+
+  <pre><code><span class="c">-- Cypher: camino de largo variable, 1 a 4 saltos, el más corto primero</span>
+<span class="c">-- MATCH p = shortestPath(</span>
+<span class="c">--   (a:User {id: $id})-[:KNOWS*1..4]-(b:User {id: $target})</span>
+<span class="c">-- ) RETURN p</span>
+
+<span class="c">-- El equivalente en SQL: CTE recursivo, con tope y guarda de ciclos a mano</span>
+WITH RECURSIVE reachable AS (
+  SELECT friend_id AS id, 1 AS depth, ARRAY[user_id] AS path
+  FROM friendships WHERE user_id = $1
+  UNION ALL
+  SELECT f.friend_id, r.depth + 1, r.path || f.user_id
+  FROM friendships f JOIN reachable r ON f.user_id = r.id
+  WHERE r.depth &lt; 4 AND NOT f.user_id = ANY(r.path)
+)
+SELECT DISTINCT id FROM reachable;</code></pre>
+
+  <p>La señal más clara es el <strong>camino de largo variable</strong>. "Encontrame a todos los
+    conectados entre uno y seis saltos" es una cláusula en Cypher, y en SQL es un CTE recursivo
+    que tenés que escribir con cuidado, acotar a mano y proteger contra ciclos.</p>
+
+  <p>Los usos donde paga: detección de anillos de fraude, recomendaciones, jerarquías de permisos
+    y organigramas, topología de red y dependencias, cadenas de suministro, y knowledge graphs
+    como contexto estructurado para modelos de lenguaje.</p>
+
+  <div class="callout key">
+    <span class="label">Dónde está el límite, y decirlo suma</span>
+    <p>Para queries de uno o dos saltos con profundidad conocida, un Postgres bien indexado es
+      perfectamente rápido y mucho más simple de operar. La base de grafos se gana el lugar cuando
+      la profundidad es variable, cuando los caminos en sí son lo que analizás, o cuando la
+      estructura del grafo es el objeto de estudio.</p>
+    <p>El costo es organizativo más que técnico: otra base para operar y respaldar, un lenguaje de
+      consulta que tu equipo no conoce, y un ecosistema más chico para tooling, hosting y
+      contratación. Yo lo justificaría con una carga de traversal concreta que sea dolorosa en
+      SQL, nunca con "nuestros datos tienen relaciones", porque eso es cierto de todo dataset que
+      existió.</p>
+  </div>
+
+  <h2 id="vector">Búsqueda vectorial: convertir significado en coordenadas</h2>
+
+  <p>La búsqueda por palabras clave compara caracteres. Si alguien busca "laptop" y tu documento
+    dice "notebook", no encuentra nada aunque signifiquen lo mismo. Los embeddings resuelven eso
+    convirtiendo el texto en una lista de números, un punto en un espacio de cientos o miles de
+    dimensiones, ubicado de forma que las cosas con significado parecido caigan cerca. Encontrar
+    documentos relacionados pasa a ser un problema de geometría.</p>
+
+  <p>La similitud se mide con distancia coseno, producto interno o distancia euclídea. Coseno es
+    el default habitual para texto porque compara dirección e ignora magnitud, que es para lo que
+    están entrenados casi todos los modelos. Usar la métrica equivocada para tu modelo degrada los
+    resultados en silencio, sin producir ningún error.</p>
+
+  <p>El vecino más cercano exacto es lineal, así que en producción se usan índices
+    <strong>aproximados</strong>: HNSW arma un grafo navegable de mundo pequeño por el que te vas
+    acercando a la respuesta, e IVFFlat agrupa los vectores en clusters y busca solo en los más
+    cercanos. La palabra "aproximado" es literal: estás cambiando algo de precisión por mucha
+    velocidad, y el recall pasa a ser un parámetro que ajustás en vez de una garantía.</p>
+
+  <div class="callout note">
+    <span class="label">Reproduje el problema de recall, y en pgvector</span>
+    <p>Se dice que el filtrado por metadata es donde los vector stores dedicados son más débiles,
+      porque aplican el filtro <em>después</em> de la búsqueda vectorial, y que pgvector no tiene
+      ese problema porque combina todo en una query. La segunda mitad de esa afirmación no
+      resistió la prueba.</p>
+    <p>Cargué 50.000 vectores de 384 dimensiones en PostgreSQL 16.14 con pgvector, armé un índice
+      HNSW (8,2 segundos, 98 MB de índice contra 79 MB de tabla) y pedí el top 5 filtrando por
+      tenant y fecha. Había <strong>574 candidatos reales</strong> que cumplían el filtro. El
+      resultado:</p>
+    <pre><code>Limit (actual rows=<span class="hl">2</span> loops=1)
+  -&gt; Index Scan using chunks_hnsw on chunks (actual rows=2 loops=1)
+       Order By: (embedding &lt;=&gt; $0)
+       Filter: ((tenant_id = 7) AND (created_at &gt; now() - '1 year'))
+       <span class="hl">Rows Removed by Filter: 38</span></code></pre>
+    <p>Pedí cinco y me devolvió <strong>dos</strong>, sin ningún error. El índice visitó 40
+      candidatos (el default de <code>hnsw.ef_search</code>), el filtro descartó 38, y quedaron
+      dos. Subiendo <code>hnsw.ef_search</code> a 1000 devolvió los cinco correctos, y desactivando
+      el índice para forzar la búsqueda exacta también.</p>
+    <p>O sea que pgvector <strong>tiene</strong> el mismo problema de post-filtrado. Lo que te da
+      de más es el <code>EXPLAIN</code> para verlo y la opción de que el planner caiga a un scan
+      exacto cuando el filtro es selectivo. Poder contar esto, con el plan, es una respuesta mucho
+      mejor que repetir que pgvector resuelve el filtrado, porque muestra que entendés que
+      "aproximado" tiene consecuencias.</p>
+  </div>
+
+  <pre><code>CREATE EXTENSION vector;
+ALTER TABLE chunks ADD COLUMN embedding vector(1536);
+CREATE INDEX ON chunks USING hnsw (embedding vector_cosine_ops);
+
+SELECT id, content, 1 - (embedding &lt;=&gt; $1) AS similarity
+FROM chunks
+WHERE tenant_id = $2 AND created_at &gt; now() - interval '1 year'
+ORDER BY embedding &lt;=&gt; $1
+LIMIT 10;
+
+<span class="c">-- &lt;=&gt; coseno   &lt;#&gt; producto interno   &lt;-&gt; L2</span></code></pre>
+
+  <p>En la práctica la <strong>búsqueda híbrida</strong> le gana consistentemente a la vectorial
+    pura: la semántica falla con identificadores exactos, códigos de producto, nombres propios y
+    términos raros, que es donde las palabras clave son perfectas. Corrés las dos, fusionás con
+    algo tipo reciprocal rank fusion, y opcionalmente reordenás el top con un cross-encoder.</p>
+
+  <p>El costo que se subestima es el <strong>lock-in del modelo</strong>: embeddings de modelos
+    distintos no son comparables entre sí, así que cambiar de modelo significa re-embeber el
+    corpus entero. Para millones de documentos eso es plata y tiempo reales, y conviene planear
+    embeddings versionados desde el día uno en vez de descubrirlo cuando sale un modelo mejor y no
+    lo podés adoptar.</p>
+
+  <h2 id="busqueda">Motores de búsqueda: el ranking es el producto</h2>
+
+  <p>Una base te dice si una fila matchea. Un motor de búsqueda te dice cuáles resultados son
+    mejores, y esa diferencia es todo. Un <code>LIKE</code> devuelve un booleano, y para buscar el
+    booleano no es el producto: el orden es el producto.</p>
+
+  <dl>
+    <dt>Índice invertido</dt>
+    <dd>En vez de documentos apuntando a sus palabras, cada término apunta a la lista de documentos
+      que lo contienen, con posiciones para el match de frases. Encontrar los documentos con una
+      palabra es un lookup, no un scan, sin importar el tamaño del corpus.</dd>
+
+    <dt>La cadena de análisis</dt>
+    <dd>Acá vive la mayor parte del valor real. El texto se tokeniza, se pasa a minúsculas, se
+      stemmea (así "running" matchea "run"), se le sacan stop words, se expande con sinónimos y se
+      procesa con reglas del idioma. Por eso buscar "running shoes" encuentra un documento que dice
+      "run shoe".</dd>
+
+    <dt>BM25</dt>
+    <dd>Puntúa cada match por frecuencia del término, ponderada por qué tan raro es en todo el
+      corpus, y normalizada por el largo del documento.</dd>
+  </dl>
+
+  <pre><code>{
+  "query": {
+    "bool": {
+      "must": [{ "multi_match": {
+          "query": "wireles headphones",
+          "fields": ["title^3", "description"],
+          "fuzziness": "AUTO" }}],
+      "filter": [
+        {"term":  {"in_stock": true}},
+        {"range": {"price": {"lte": 200}}}
+      ]
+    }
+  },
+  "aggs": {"by_brand": {"terms": {"field": "brand.keyword"}}}
+}</code></pre>
+
+  <p>Tres cosas de ese cuerpo. El <code>^3</code> multiplica por tres el peso de un match en el
+    título, que es cómo codificás que el título importa más. El <code>fuzziness</code> tolera el
+    typo en "wireles". Y los filtros van en <code>filter</code> y no en <code>must</code>: los
+    filtros no aportan al score y son cacheables, así que ponerlos en el lugar equivocado te cuesta
+    performance y te distorsiona el ranking.</p>
+
+  <div class="callout key">
+    <span class="label">Dos reglas que conviene decir sin que te pregunten</span>
+    <p><strong>Es near real time, no real time.</strong> Un documento se vuelve buscable después de
+      un refresh, que por defecto es alrededor de un segundo. Escribir y buscar inmediatamente no
+      funciona de forma confiable, y hay que diseñar alrededor de eso, normalmente leyendo de tu
+      base para el caso recién escrito.</p>
+    <p><strong>Nunca es la fuente de verdad.</strong> Es un índice derivado que tenés que poder
+      reconstruir desde tu base. Los equipos que lo tratan como almacenamiento primario terminan
+      perdiendo datos por un cambio de mapping, un reindex fallido o un problema de cluster, y
+      descubren que no hay desde dónde reconstruir.</p>
+    <p>Y el intercambio: el full text search de Postgres con <code>tsvector</code> e índices GIN
+      resuelve bastante (stemming, ranking, prefijos) con cero infraestructura extra y sin
+      sincronización que mantener. Yo arrancaría ahí y me movería cuando la calidad de relevancia
+      o la escala lo pidan de verdad.</p>
+  </div>
+
+  <h2 id="outbox">El dual write y el patrón outbox</h2>
+
+  <p>Volvé al recall del principio. Guardás la orden y publicás el evento: si el publish falla, la
+    orden existe y nadie se entera, no hay mail ni actualización de inventario. Invertís el orden:
+    si el guardado falla, anunciaste una orden que no existe y los servicios río abajo actúan sobre
+    una ficción. <strong>Ningún orden funciona</strong>, porque estás escribiendo a dos sistemas
+    independientes y no hay transacción que los abarque.</p>
+
+  <p>La respuesta de manual es el commit en dos fases, y casi no se usa: requiere que todos los
+    participantes soporten el protocolo (la mayoría de los brokers y servicios HTTP no), es lento,
+    y si el coordinador se cae entre el prepare y el commit los participantes quedan bloqueados
+    sosteniendo locks sin forma de resolver.</p>
+
+  <p>La solución práctica es dejar de escribir a dos sistemas: <strong>metés el evento en una
+    tabla de la misma base, en la misma transacción que el cambio de negocio</strong>. Ahora es una
+    escritura atómica a un solo sistema, y el evento existe si y solo si el cambio commiteó.</p>
+
+  <pre><code>BEGIN;
+  INSERT INTO orders (id, customer_id, total) VALUES ($1, $2, $3);
+  INSERT INTO outbox (aggregate_id, type, payload, created_at)
+  VALUES ($1, 'OrderPlaced', $4, now());
+COMMIT;   <span class="c">-- ambos o ninguno. Un sistema, una transacción.</span></code></pre>
+
+  <p>Lo verifiqué en PostgreSQL 16.14. Con la transacción exitosa quedan una orden y un evento.
+    Forzando que la segunda inserción falle:</p>
+
+  <pre><code>ERROR:  duplicate key value violates unique constraint "outbox_pkey"
+
+ orders | outbox
+--------+--------
+      1 |      1     <span class="c">← sigue en 1: la orden nueva no existe, y su evento tampoco</span></code></pre>
+
+  <p>Después un proceso relay lee las filas no enviadas y las publica. Podés pollear la tabla, que
+    es simple y suma carga de consultas, o tailar el write-ahead log con change data capture usando
+    algo como Debezium, que tiene menos latencia y no agrega carga de consultas.</p>
+
+  <pre><code><span class="c">-- el relay reclama un lote sin bloquear a los otros workers</span>
+UPDATE outbox SET sent_at = now()
+WHERE id IN (
+  SELECT id FROM outbox WHERE sent_at IS NULL
+  ORDER BY created_at LIMIT 100 FOR UPDATE SKIP LOCKED
+) RETURNING *;</code></pre>
+
+  <p>Corrí dos relays en paralelo sobre una outbox con 1.000 filas pendientes, cada uno pidiendo
+    un lote de 100:</p>
+
+  <pre><code>relay A reclamó: 2 3 4 5 6 7 8 9 10 11 ...
+relay B reclamó: 102 103 104 105 106 107 ...
+
+ reclamados | pendientes | ids_distintos
+------------+------------+---------------
+        200 |        800 |           200     <span class="c">← cero solapamiento, cero bloqueo</span></code></pre>
+
+  <p>Doscientas filas reclamadas y doscientos ids distintos: <code>SKIP LOCKED</code> hace que cada
+    relay agarre un lote disjunto sin esperar al otro. Eso es lo que permite escalar el relay
+    horizontalmente en vez de que sea un cuello de botella de un solo hilo.</p>
+
+  <div class="callout trap">
+    <span class="label">Lo que el outbox no te da</span>
+    <p>Entrega <strong>at-least-once</strong>, nunca exactly-once. El relay puede
+      caerse después de publicar y antes de marcar la fila como enviada, y el evento sale dos
+      veces. Los consumidores tienen que ser idempotentes, ese requisito no desaparece, y cualquier
+      diseño que prometa exactly-once está escondiendo la idempotencia en algún lado.</p>
+    <p>La imagen espejo del lado del consumidor es el patrón <strong>inbox</strong>: registrás el
+      id de cada mensaje procesado en la misma transacción que sus efectos, así una reentrega
+      encuentra el id ya registrado y saltea el trabajo. Outbox a la salida, inbox a la entrada.</p>
+    <p>Y el costo: una tabla más, un proceso relay que operar y monitorear, algo de latencia de
+      publicación, y cuidado con el orden, porque relays paralelos pueden reordenar eventos salvo
+      que particiones por aggregate id. Comparado con un dual write que está silenciosamente mal
+      una fracción del tiempo y produce bugs que nadie puede reproducir, lo pago sin dudar.</p>
+  </div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">En DynamoDB, una sola clave recibe mucho tráfico y te throttlea aunque la tabla
+      tenga capacidad de sobra. ¿Qué pasa?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Cada partición tiene su propio techo de throughput: la tabla puede tener margen mientras una partición está saturada.">
+        Cada partición tiene su propio techo</button>
+      <button class="opt"
+        data-explain="Los GSI consumen capacidad propia, pero no son la causa del throttling por clave.">
+        Los índices secundarios consumen la capacidad</button>
+      <button class="opt"
+        data-explain="El tamaño del ítem influye en las unidades consumidas, no en el techo por partición.">
+        Los ítems superan el tamaño permitido</button>
+      <button class="opt"
+        data-explain="La consistencia fuerte duplica el costo de lectura, pero no genera este síntoma.">
+        Las lecturas fuertes gastan el doble</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Medido acá: con hnsw.ef_search en su default de 40, un top-5 filtrado por tenant devolvió solo 2 filas de 574 candidatos reales, sin ningún error.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Pedís el top 5 por similitud filtrando por tenant y te devuelve 2 filas sin
+      error. ¿Qué pasó?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El índice ANN visita un conjunto acotado de candidatos y el filtro se aplica después: si descarta casi todos, volvés con menos.">
+        El filtro se aplicó después del índice</button>
+      <button class="opt"
+        data-explain="Que hubiera solo 2 candidatos explicaría el resultado, pero acá había 574 que cumplían el filtro.">
+        Solo existen 2 documentos de ese tenant</button>
+      <button class="opt"
+        data-explain="Una métrica equivocada degrada el ranking, no reduce la cantidad de filas devueltas.">
+        La métrica de distancia estaba mal elegida</button>
+      <button class="opt"
+        data-explain="El límite se respeta si hay candidatos suficientes tras el filtro; el problema es el recall.">
+        El LIMIT de la query estaba mal</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">¿Qué garantía de entrega te da el patrón outbox?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="At-least-once: el relay puede publicar y caerse antes de marcar la fila, así que el evento sale dos veces.">
+        Entrega at-least-once, así que puede haber duplicados</button>
+      <button class="opt"
+        data-explain="Exactly-once no existe en entrega distribuida: siempre hay idempotencia escondida en algún lado.">
+        Entrega exactly-once, por eso se usa tanto</button>
+      <button class="opt"
+        data-explain="At-most-once sería perder eventos, que es lo contrario de lo que el outbox garantiza.">
+        Entrega at-most-once, o sea sin duplicados posibles</button>
+      <button class="opt"
+        data-explain="El orden no está garantizado: relays paralelos pueden reordenar si no particionás por aggregate.">
+        Orden estricto de todos los eventos publicados</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>DynamoDB y la clave como modelo</li>
+    <li>Grafos y la profundidad variable</li>
+    <li>Vectores y lo que "aproximado" significa</li>
+    <li>Búsqueda y por qué el ranking es el producto</li>
+    <li>El dual write, que no tiene orden bueno</li>
+    <li>El outbox y lo que no te da</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>DynamoDB y la clave como modelo.</b> Da latencia predecible de un dígito de milisegundos
+      a cualquier escala, y lo cobra con un modelo de acceso rígido: buscás por partition key,
+      opcionalmente con una condición sobre la sort key, y cualquier otra cosa es un scan de la
+      tabla completa que te factura cada ítem. Single-table design mete varias entidades en una
+      tabla con claves genéricas y valores prefijados, así los ítems relacionados comparten
+      partición y una sola query te trae el cliente con sus órdenes: el join se logra por
+      co-locación física en vez de por cómputo. Dos cosas que diría sin que me pregunten: la hot
+      partition, donde una clave con tráfico desproporcionado se throttlea aunque la tabla tenga
+      margen, y que los GSI son eventualmente consistentes porque son una copia replicada aparte.
+      Y la valoración honesta, que hoy dice AWS: single-table design es potente y difícil, y
+      vuelve el modelo rígido. Un patrón de acceso que no anticipaste puede costarte una
+      migración.</p>
+
+    <p><b>Grafos y la profundidad variable.</b> Una base relacional modela un grafo sin problema:
+      una tabla de amistades con dos foreign keys ya es un grafo. Lo que cambia es qué cuesta
+      recorrerlo. En SQL cada salto es un join y cada join multiplica el resultado intermedio; en
+      una base de grafos los nodos guardan punteros físicos a sus vecinos, index-free adjacency,
+      así que el costo por salto es aproximadamente constante e independiente del tamaño total. La
+      señal clara es el camino de largo variable: "entre uno y seis saltos" es una cláusula en
+      Cypher y en SQL es un CTE recursivo con tope y guarda de ciclos escritos a mano. Y sería
+      honesto sobre el límite: para uno o dos saltos con profundidad conocida, un Postgres bien
+      indexado es rápido y mucho más simple de operar. Lo justificaría con una carga de traversal
+      concreta, nunca con "nuestros datos tienen relaciones", que es cierto de cualquier dataset.</p>
+
+    <p><b>Vectores y lo que "aproximado" significa.</b> Un modelo de embeddings mapea texto a un
+      vector de cientos o miles de dimensiones, ubicado de forma que lo semánticamente parecido
+      caiga cerca, y buscar pasa a ser geometría. La similitud se mide con coseno, que es el
+      default para texto porque compara dirección e ignora magnitud. Comparar contra todos los
+      vectores es lineal, así que en producción se usan índices aproximados, HNSW o IVFFlat, y la
+      palabra aproximado es literal: el recall es un parámetro que ajustás. Acá tengo algo que
+      medí y que corrige lo que suele decirse. Se dice que pgvector no sufre el problema de
+      filtrar por metadata porque combina todo en una query, y no es así: con cincuenta mil
+      vectores, un índice HNSW y el <code>ef_search</code> por defecto en cuarenta, pedí el top
+      cinco filtrando por tenant y me devolvió dos, sin error, habiendo quinientos setenta y
+      cuatro candidatos válidos. El plan mostraba "Rows Removed by Filter: 38". Subiendo
+      <code>ef_search</code> volvieron los cinco. Lo que pgvector te da de más es el explain para
+      verlo y la opción de caer a un scan exacto, no inmunidad al problema.</p>
+
+    <p><b>Búsqueda y por qué el ranking es el producto.</b> Un <code>LIKE</code> te da un booleano
+      y para buscar el booleano no alcanza, porque el usuario escribe tres palabras y espera el
+      resultado más relevante primero, con los typos perdonados y los plurales matcheados. Un
+      motor te da eso con dos mecanismos: el índice invertido, donde cada término apunta a los
+      documentos que lo contienen, así que buscar es un lookup y no un scan; y la cadena de
+      análisis, que tokeniza, pasa a minúsculas, stemmea, saca stop words y expande sinónimos, que
+      es por qué "running shoes" encuentra "run shoe". Encima BM25 puntúa por frecuencia del
+      término ponderada por qué tan raro es. Dos reglas que diría solo: es near real time y no
+      real time, un documento se vuelve buscable después de un refresh de alrededor de un segundo;
+      y nunca es la fuente de verdad, es un índice derivado que tenés que poder reconstruir desde
+      la base. Y arrancaría con el full text search de Postgres, que resuelve bastante con cero
+      infraestructura extra.</p>
+
+    <p><b>El dual write, que no tiene orden bueno.</b> El problema es que no podés escribir
+      atómicamente a dos sistemas independientes. Commiteás la base y falla el publish, y río
+      abajo nadie se entera. Publicás y falla el commit, y anunciaste algo que no pasó. Ningún
+      orden lo arregla, y eso es lo que lo convierte en un problema genuino en vez de código
+      descuidado. La respuesta de manual es el commit en dos fases y casi no se usa: requiere que
+      todos soporten el protocolo, es lento, y si el coordinador se cae entre prepare y commit los
+      participantes quedan bloqueados con locks y sin forma de resolver.</p>
+
+    <p><b>El outbox y lo que no te da.</b> La solución es dejar de escribir a dos sistemas: metés
+      el evento en una tabla outbox dentro de la misma transacción que el cambio de negocio, y
+      ahora es una escritura atómica a un solo sistema donde el evento existe si y solo si el
+      cambio commiteó. Lo verifiqué en Postgres: forzando el fallo de la segunda inserción, ni la
+      orden ni el evento quedan. Después un relay lee las filas sin enviar y publica, con polling
+      o con change data capture sobre el write-ahead log. El relay usa
+      <code>FOR UPDATE SKIP LOCKED</code> para que varias instancias reclamen lotes distintos sin
+      bloquearse: corrí dos en paralelo sobre mil filas y reclamaron doscientas con doscientos ids
+      distintos, cero solapamiento. Y lo que hay que decir: esto da entrega at-least-once, nunca
+      exactly-once, porque el relay puede publicar y caerse antes de marcar la fila. Los
+      consumidores tienen que ser idempotentes, y el espejo del lado de entrada es el patrón inbox,
+      que registra el id de cada mensaje procesado en la misma transacción que sus efectos.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"DynamoDB escala infinito, no tiene límites"</td>
+          <td>"Escala por partición. Una clave caliente se throttlea aunque la tabla tenga margen"</td>
+        </tr>
+        <tr>
+          <td>"Usaría un grafo porque los datos tienen relaciones"</td>
+          <td>"Usaría un grafo si hay traversal de profundidad variable. Para dos saltos, Postgres
+            indexado alcanza"</td>
+        </tr>
+        <tr>
+          <td>"El índice vectorial encuentra los más parecidos"</td>
+          <td>"Encuentra <em>casi</em> todos los más parecidos. El recall es un parámetro, y con
+            filtros podés volver con menos filas de las que pediste"</td>
+        </tr>
+        <tr>
+          <td>"Con pgvector el filtrado por metadata está resuelto"</td>
+          <td>"pgvector tiene el mismo post-filtrado. Lo verifiqué: pedí 5 y volvieron 2. Lo que
+            gana es que lo ves en el <code>EXPLAIN</code>"</td>
+        </tr>
+        <tr>
+          <td>"Guardamos en Elasticsearch y listo"</td>
+          <td>"Elasticsearch es un índice derivado, nunca la fuente de verdad. Tengo que poder
+            reconstruirlo desde la base"</td>
+        </tr>
+        <tr>
+          <td>"Con el outbox garantizamos que el evento se entrega una sola vez"</td>
+          <td>"At-least-once. Los consumidores tienen que ser idempotentes, y para eso está el
+            patrón inbox"</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://microservices.io/patterns/data/transactional-outbox.html">Chris Richardson
+      · Transactional Outbox</a>. Elegí esta como principal porque el outbox es el único de los
+      cinco temas donde hay una respuesta correcta y la mayoría de la gente llega con una
+      incorrecta, y esta página la enuncia con el problema, la solución y las consecuencias
+      (incluida la entrega al menos una vez) en una sola lectura corta.</p>
+    <p>Para el resto:
+      <a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/bp-general-nosql-design.html">AWS
+      · NoSQL Design for DynamoDB</a>, que es donde AWS explica el single-table design y también
+      dónde no conviene;
+      <a href="https://github.com/pgvector/pgvector#hnsw">pgvector · HNSW</a>, que documenta
+      <code>ef_search</code> y advierte explícitamente sobre el filtrado (de ahí salió el
+      experimento de esta lección); y el capítulo 3 de
+      <em>Designing Data-Intensive Applications</em> para el índice invertido y las estructuras de
+      almacenamiento que hay debajo de un motor de búsqueda.</p>
+    <p><strong>Aclaración sobre las mediciones:</strong> el outbox y pgvector los corrí acá, sobre
+      PostgreSQL 16.14. DynamoDB, Neo4j y Elasticsearch <strong>no</strong> los levanté, así que
+      todo lo que digo de ellos sale de la documentación citada y está enunciado como tal.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Pedime la repregunta encadenada.</strong> Estas cinco casi nunca vienen solas:
+      arrancan de un diseño y el entrevistador va tirando "¿y para la búsqueda?", "¿y cómo se
+      entera el servicio de inventario?". Dame un sistema y te hago la cadena completa, midiendo
+      si podés cambiar de tema sin perder el hilo del diseño original, que es la habilidad
+      real que se evalúa acá.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0406-redis-en-serio.html">&larr; Lección 0406</a>
+    <a class="primary" href="../reference/nosql.html">Siguiente: la referencia de NoSQL &rarr;</a>
+    <a href="0401-familias-nosql-y-criterio.html">Volver a la 0401</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>

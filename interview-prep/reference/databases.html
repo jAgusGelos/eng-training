@@ -1,0 +1,656 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Referencia · Databases</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Referencia</p>
+    <h1>Databases</h1>
+    <p class="standfirst">Hoja de consulta del tema completo: escalar, alta disponibilidad,
+      motores de almacenamiento, modelado, sistemas distribuidos y operación. Los beats de cada
+      respuesta arriba, el detalle y los números medidos abajo.</p>
+    <div class="meta-row">
+      <span>De las lecciones <a href="../lessons/0501-escalar-una-base.html">51</a> a
+        <a href="../lessons/0506-operar.html">56</a></span>
+      <span>Corpus <code>databases-01</code> a <code>databases-20</code></span>
+      <span>Pensada para imprimir</span>
+    </div>
+  </header>
+
+  <h2 id="beats">Los beats de las seis respuestas</h2>
+
+  <p>Si tenés que repasar cinco minutos antes de una entrevista, leé solo esta sección.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Pregunta</th><th>Beats, en orden</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>Escalar una base</strong></td>
+          <td>Primero mido, no escalo · La escalera en orden de costo · El pool, donde más gente
+            se cae · Réplicas: qué arreglan y qué no · Particionar antes que shardear · Dónde me
+            planto</td>
+        </tr>
+        <tr>
+          <td><strong>Alta disponibilidad</strong></td>
+          <td>Las tres palabras no son sinónimos · Los dos números los pone el negocio · La
+            aritmética de las nueves · Las réplicas no son backups · Snapshot contra PITR · Lo
+            que hace que exista de verdad</td>
+        </tr>
+        <tr>
+          <td><strong>Motores de almacenamiento</strong></td>
+          <td>Las dos familias por mecanismo · Dónde paga cada una · Lo que cambia en tu código ·
+            Series de tiempo: por qué particionar · OLTP contra OLAP y el porqué del columnar ·
+            Qué hago antes de un warehouse</td>
+        </tr>
+        <tr>
+          <td><strong>Diseñar un esquema</strong></td>
+          <td>Modelo el dominio, no la pantalla · Cardinalidad, claves y tipos · Lo que siempre
+            es verdad va en la base · Multi-tenancy: el espectro · Soft delete: por qué lo evito ·
+            Auditoría e historia</td>
+        </tr>
+        <tr>
+          <td><strong>Consistencia distribuida</strong></td>
+          <td>Todo sale de haber partido los datos · ACID y BASE por tipo de dato · Por qué 2PC no
+            se usa · Compensar no es rollback · Colas: la garantía que no existe · Event sourcing:
+            cuándo vale</td>
+        </tr>
+        <tr>
+          <td><strong>Operar</strong></td>
+          <td>Migrar: las cinco fases · Cuándo gana la ventana de mantenimiento · Alertar
+            síntomas, dashboardear causas · Las cuatro de Postgres · Qué protege cada control ·
+            Cómo elijo y cuál es mi default</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="escalar">1 · La escalera para escalar</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>#</th><th>Escalón</th><th>Compra</th><th>Cuesta</th></tr></thead>
+      <tbody>
+        <tr><td>0</td><td><strong>Arreglar las queries</strong></td>
+            <td>Muchas veces el problema entero</td><td>Nada. Es gratis</td></tr>
+        <tr><td>1</td><td><strong>Connection pooling</strong></td>
+            <td>Memoria y el techo de <code>max_connections</code></td>
+            <td>Transaction mode rompe estado de sesión</td></tr>
+        <tr><td>2</td><td><strong>Cache</strong></td>
+            <td>Saca las lecturas calientes repetidas</td>
+            <td>Invalidación, y datos potencialmente viejos</td></tr>
+        <tr><td>3</td><td><strong>Vertical</strong></td>
+            <td>Un orden de magnitud sin ingeniería</td><td>Plata, y hay un techo</td></tr>
+        <tr><td>4</td><td><strong>Réplicas de lectura</strong></td>
+            <td>Solo lecturas</td><td>Lag, y decidir qué lectura lo tolera</td></tr>
+        <tr><td>5</td><td><strong>Particionar</strong></td>
+            <td>Retención barata y mantenimiento</td><td>Complejidad de esquema</td></tr>
+        <tr><td>6</td><td><strong>Shardear</strong></td>
+            <td>Escrituras más allá de un primario</td>
+            <td>Sin joins ni transacciones entre shards. Rebalanceo para siempre</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Números medidos, PostgreSQL 16.13 en 16 cores</h3>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Qué</th><th>Medición</th></tr></thead>
+      <tbody>
+        <tr><td>Conexión reusada contra reconectar en cada transacción</td>
+            <td>93.143 tps contra 1.970 tps. <strong>47x</strong></td></tr>
+        <tr><td>Costo del handshake, loopback sin TLS</td>
+            <td>3,97 ms. Con red y TLS es de 20 a 50 ms</td></tr>
+        <tr><td>Memoria por conexión inactiva</td><td><strong>1,42 MB</strong></td></tr>
+        <tr><td>Throughput contra clientes (read-write)</td>
+            <td>16 → 2527 tps · 32 → 3318 · 64 → 3924 · 128 → 4258 · 256 → 4355 · 400 → 4134</td></tr>
+        <tr><td>Latencia en esos mismos puntos</td>
+            <td>6,3 ms · 9,6 · 16,3 · 30,1 · 58,8 · 96,8</td></tr>
+        <tr><td>De 32 a 256 clientes</td>
+            <td>+31 % de throughput, latencia <strong>x6,1</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p><strong>Agotamiento:</strong> con <code>max_connections = 100</code> y 98 backends, un rol
+    normal recibe <code>FATAL: remaining connection slots are reserved for roles with the
+    SUPERUSER attribute</code>. Los 3 slots de <code>superuser_reserved_connections</code>
+    siguen disponibles para un superuser.</p>
+
+  <pre><code><span class="c">-- las tres queries de diagnóstico de conexiones</span>
+SELECT count(*), state FROM pg_stat_activity GROUP BY state;
+
+SELECT pid, now() - state_change AS idle_for, query
+FROM pg_stat_activity WHERE state = 'idle in transaction'
+ORDER BY idle_for DESC;
+
+SELECT sum(blks_hit) * 100 / (sum(blks_hit) + sum(blks_read)) AS cache_hit_pct
+FROM pg_stat_database;   <span class="c">-- bajo ~99 % en OLTP: el working set no entra en RAM</span></code></pre>
+
+  <h3>PgBouncer: los tres modos</h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Modo</th><th>Devuelve la conexión</th><th>Nota</th></tr></thead>
+      <tbody>
+        <tr><td><code>session</code></td><td>Al cerrar la sesión</td><td>Seguro, poolea mal</td></tr>
+        <tr><td><code>transaction</code></td><td>Al terminar cada transacción</td>
+            <td>El mejor ratio. Rompe prepared statements del server, variables de sesión,
+              <code>LISTEN/NOTIFY</code>, tablas temporales, advisory locks de sesión</td></tr>
+        <tr><td><code>statement</code></td><td>Después de cada sentencia</td>
+            <td>Rompe transacciones multi-sentencia</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Hashing consistente</h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Esquema</th><th>Claves que se mueven de 4 a 5 nodos</th><th>Reparto</th></tr></thead>
+      <tbody>
+        <tr><td><code>hash % N</code></td><td><strong>79,7 %</strong></td><td>parejo</td></tr>
+        <tr><td>ring, 1 vnode</td><td>3,7 %</td><td>de 3,7 % a <strong>55,5 %</strong></td></tr>
+        <tr><td>ring, 10 vnodes</td><td>24,0 %</td><td>de 14,9 % a 25,9 %</td></tr>
+        <tr><td>ring, 150 vnodes</td><td>18,1 %</td><td>de 18,1 % a 21,1 %</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Los virtual nodes existen para <strong>emparejar el reparto</strong>, no para mover menos
+    datos. El ring balancea claves, no carga: una clave viral sigue cayendo en un nodo.
+    Alternativas: rendezvous hashing (más simple, sin ring) y jump consistent hash (rapidísimo,
+    poca memoria, solo permite achicar desde el final).</p>
+
+  <h2 id="ha">2 · Alta disponibilidad y backups</h2>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Nueves</th><th>Por año</th><th>Por mes</th></tr></thead>
+      <tbody>
+        <tr><td>99 %</td><td>87,6 h</td><td>7,3 h</td></tr>
+        <tr><td>99,9 %</td><td>8,76 h</td><td>43,8 min</td></tr>
+        <tr><td>99,95 %</td><td>4,38 h</td><td>21,9 min</td></tr>
+        <tr><td>99,99 %</td><td>52,6 min</td><td>4,4 min</td></tr>
+        <tr><td>99,999 %</td><td>5,3 min</td><td>26 s</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p><strong>En serie se multiplican.</strong> api 99,95 × db 99,95 × cache 99,9 = 99,80 % =
+    17,5 h/año. Con la cache opcional: 99,90 % = 8,8 h/año. Cinco servicios de 99,9 % en serie:
+    99,50 % = 43,7 h/año. <em>Hacer opcional una dependencia mejora más que hacerla
+    redundante.</em></p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Palabra</th><th>Qué significa</th></tr></thead>
+      <tbody>
+        <tr><td>Redundancia</td><td>Tener más de uno. Precondición, no garantía</td></tr>
+        <tr><td>Tolerancia a fallos</td><td>Sigue andando ante una falla, <strong>sin humano</strong></td></tr>
+        <tr><td>Disponibilidad</td><td>El resultado medido, en nueves</td></tr>
+        <tr><td>RPO</td><td>Cuántos datos podés perder</td></tr>
+        <tr><td>RTO</td><td>Cuánto podés estar caído</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Backup: medido sobre una base de 3251 MB</h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th></th><th>Backup</th><th>Archivo</th><th>Restore</th></tr></thead>
+      <tbody>
+        <tr><td><code>pg_dump</code> (lógico, portable)</td><td>16,13 s</td><td>2,3 GB</td>
+            <td><strong>45,32 s</strong></td></tr>
+        <tr><td><code>pg_basebackup</code> (físico)</td><td>15,75 s</td><td>3,6 GB</td>
+            <td><strong>1,91 s</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Sacarlos tarda lo mismo. La diferencia está en el restore: <strong>24x</strong>, porque el
+    lógico reejecuta cada <code>INSERT</code> y reconstruye todos los índices.</p>
+
+  <ul class="tight">
+    <li><strong>PITR</strong> = base backup + archivado continuo del WAL. Restaurás a cualquier
+      segundo.</li>
+    <li><strong>Las réplicas no son backups.</strong> Un <code>DROP TABLE</code> se replica en
+      milisegundos.</li>
+    <li><strong>3-2-1 y off-account</strong>: 3 copias, 2 medios, 1 fuera del sitio, y en otra
+      cuenta con retención write-once.</li>
+    <li><strong>Restore automático semanal</strong>, con asserts y midiendo el tiempo. Alerta si
+      supera el RTO.</li>
+  </ul>
+
+  <h3>Replicación</h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Modo</th><th>Qué garantiza</th><th>Qué cuesta</th></tr></thead>
+      <tbody>
+        <tr><td>Asíncrona</td><td>Primario no depende de la salud de las réplicas</td>
+            <td>RPO &gt; 0: un failover puede perder writes confirmados</td></tr>
+        <tr><td>Síncrona</td><td>Un failover no pierde writes confirmados</td>
+            <td>Un round trip de red en cada escritura</td></tr>
+        <tr><td>Quórum</td><td>Espera a <em>cualquiera</em> de k de n</td>
+            <td>Punto medio. Una réplica lenta no frena todo</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p><strong>Física</strong> (streaming) copia bloques de WAL: copia byte a byte de todo el
+    cluster, es lo de HA. <strong>Lógica</strong> decodifica cambios por tabla: subconjuntos,
+    entre versiones mayores, hacia otro sistema. La lógica es lo que hace posible un upgrade de
+    versión mayor casi sin downtime.</p>
+
+  <pre><code><span class="c">-- quórum: cualquiera de las tres</span>
+synchronous_standby_names = 'ANY 1 (replica_a, replica_b, replica_c)'
+
+<span class="c">-- lag en BYTES: en segundos miente (48 bytes reportaban 0,213 s en reposo)</span>
+SELECT client_addr, state, sent_lsn, replay_lsn,
+       pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn) AS lag_bytes
+FROM pg_stat_replication;
+
+<span class="c">-- slots: sin slot el primario recicla WAL que la réplica necesita;</span>
+<span class="c">-- con slot huérfano, retiene WAL hasta llenar el disco. Alertá sobre NOT active</span>
+SELECT slot_name, active, wal_status FROM pg_replication_slots;</code></pre>
+
+  <div class="callout trap">
+    <span class="label">Error real capturado</span>
+    <pre><code>FATAL: could not receive data from WAL stream:
+ERROR: requested WAL segment 000000010000000100000052 has already been removed</code></pre>
+    <p>Base backup sin <code>-C -S slot</code>. La standby arranca, entra en recovery y no
+      alcanza nunca.</p>
+  </div>
+
+  <h2 id="storage">3 · Motores de almacenamiento</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th></th><th>B-tree</th><th>LSM-tree</th></tr></thead>
+      <tbody>
+        <tr><td>Mecanismo</td><td>Páginas fijas de 8 kB, update en el lugar</td>
+            <td>Memtable en RAM, flush a SSTables inmutables, compaction</td></tr>
+        <tr><td>Escrituras</td><td>Random, y page splits</td><td>Siempre secuenciales</td></tr>
+        <tr><td>Write amplification</td><td>Reescribe la página entera</td>
+            <td>Reescribe al compactar, varias veces</td></tr>
+        <tr><td>Read amplification</td><td>Baja y predecible</td>
+            <td>Varios SSTables. Bloom filter por archivo</td></tr>
+        <tr><td>Disco</td><td>Fragmentación, páginas a medio llenar</td>
+            <td>Comprime mejor, sin fragmentación</td></tr>
+        <tr><td>Motores</td><td>Postgres, InnoDB</td><td>Cassandra, RocksDB, LevelDB, ScyllaDB</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>UUID como primary key, medido con 1,15 M de filas</h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Clave</th><th>Índice</th><th>Densidad de hoja</th><th>Buffers por lote de 50 k</th></tr></thead>
+      <tbody>
+        <tr><td><code>bigserial</code></td><td>25 MB</td><td>90,1 %</td><td>control</td></tr>
+        <tr><td><code>uuid v4</code></td><td>42 MB</td><td>73,8 %</td><td><strong>201.572</strong> · 220 a 231 ms</td></tr>
+        <tr><td><code>uuid v7</code></td><td>54 MB</td><td>57,3 %</td><td><strong>121.257</strong> · 176 a 182 ms</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>El v7 tocó 1,66x menos buffers, y dio el índice <em>más grande</em>. Motivo: el v7 es
+    monótono solo a nivel milisegundo, y el test insertó 290,5 filas por milisegundo, así que
+    adentro de cada ms se comportó como aleatorio. En un sistema real, con pocas filas por ms,
+    el v7 se acerca al <code>bigserial</code>.</p>
+
+  <h3>Particionar por tiempo</h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Operación sobre 2.509.543 filas</th><th>Tiempo</th><th>Espacio</th></tr></thead>
+      <tbody>
+        <tr><td><code>DELETE</code> con índice en la fecha</td><td>1157 ms</td>
+            <td>La tabla <strong>creció</strong> a 712 MB. 2,5 M de dead tuples</td></tr>
+        <tr><td><code>DROP TABLE</code> de la partición</td><td><strong>14,3 ms</strong></td>
+            <td>Devuelto al instante</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p><strong>Particionar no acelera queries.</strong> Con ambas indexadas y en caliente: plana
+    17,9 a 20,2 ms, particionada 20,9 a 24,3 ms, buffers 4174 contra 4186. El pruning funciona;
+    la ganancia es de mantenimiento y retención.</p>
+
+  <p>Patrón completo de series de tiempo: partición por tiempo, rollups continuos (raw → minuto
+    → hora → día), retención por niveles, escritura por lotes desde el día uno. El downsampling
+    es <strong>irreversible</strong>.</p>
+
+  <h3>OLTP contra OLAP</h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Mismo reporte, mismos 2 M de filas</th><th>Tamaño</th><th>Bloques</th><th>Tiempo</th></tr></thead>
+      <tbody>
+        <tr><td>Tabla de 23 columnas</td><td>1420 MB</td><td>181.819</td><td>859 a 905 ms</td></tr>
+        <tr><td>Tabla de 4 columnas</td><td>115 MB</td><td>14.720</td><td>608 a 627 ms</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout key">
+    <span class="label">El buffer cache y el ring buffer</span>
+    <p>Con <code>shared_buffers</code> en 128 MB y la tabla OLTP caliente (14.720 bloques):</p>
+    <ul class="tight">
+      <li>Después de un <strong>Seq Scan</strong> de 1420 MB: la tabla OLTP conserva sus
+        <strong>14.720 bloques</strong>. El reporte usó 32 bloques (256 kB), que es el ring
+        buffer <code>BAS_BULKREAD</code>.</li>
+      <li>Después de un <strong>Index Scan</strong> del mismo dato: la tabla OLTP queda en
+        <strong>0</strong>. El reporte ocupa 123 MB.</li>
+    </ul>
+    <p>Un seq scan grande no te tira la cache abajo. Un acceso por índice sobre muchas filas sí.
+      El motivo real para no correr analytics en el primario es que una transacción larga
+      retiene el horizonte de vacuum.</p>
+  </div>
+
+  <p>ETL transforma antes de cargar; ELT carga crudo y transforma adentro, que es lo dominante
+    porque guardar el crudo te deja arreglar una transformación retroactivamente. Escalera:
+    réplica dedicada → export nocturno a columnar → warehouse con CDC.</p>
+
+  <h2 id="modelar">4 · Modelado</h2>
+
+  <ol class="tight">
+    <li>Modelar el <strong>dominio</strong>, no la pantalla.</li>
+    <li>Cardinalidad y opcionalidad explícitas. ¿Qué significa <code>NULL</code> acá?</li>
+    <li>Surrogate key para estabilidad, natural key como unique igual. UUID v7 sobre v4.</li>
+    <li><code>timestamptz</code> siempre. Plata en centavos enteros o <code>numeric</code>.</li>
+    <li>Estado como columna con <code>CHECK</code>, no como tres booleanos.</li>
+    <li>Todo lo que siempre es verdad, como constraint.</li>
+  </ol>
+
+  <pre><code><span class="c">-- check que ata dos columnas: no pueden contradecirse nunca</span>
+CONSTRAINT canceled_consistency CHECK (
+  (status = 'canceled') = (canceled_at IS NOT NULL)
+)
+
+<span class="c">-- índice único parcial: una activa por cuenta, muchas históricas</span>
+CREATE UNIQUE INDEX ON subscriptions (account_id) WHERE status = 'active';
+
+<span class="c">-- soft delete sin romper el unique</span>
+CREATE UNIQUE INDEX ON users (email) WHERE deleted_at IS NULL;
+
+<span class="c">-- historia sin solapes. NECESITA la extensión, si no falla</span>
+CREATE EXTENSION btree_gist;
+CREATE TABLE price_history (
+  product_id  bigint NOT NULL,
+  price_cents integer NOT NULL,
+  valid       tstzrange NOT NULL,
+  EXCLUDE USING gist (product_id WITH =, valid WITH &amp;&amp;)
+);
+SELECT price_cents FROM price_history
+WHERE product_id = $1 AND valid @&gt; $2::timestamptz;</code></pre>
+
+  <div class="callout trap">
+    <span class="label">Sin <code>btree_gist</code></span>
+    <pre><code>ERROR: data type bigint has no default operator class for access method "gist"</code></pre>
+    <p>GIST indexa rangos de fábrica, pero no un escalar con <code>=</code>. La extensión agrega
+      esas clases de operadores.</p>
+  </div>
+
+  <h3>Multi-tenancy</h3>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Modelo</th><th>Ganás</th><th>Cuesta</th></tr></thead>
+      <tbody>
+        <tr><td>Schema compartido + <code>tenant_id</code></td>
+            <td>Lo más barato: un schema, una migración, un pool</td>
+            <td>Un <code>WHERE</code> olvidado filtra datos. Noisy neighbours</td></tr>
+        <tr><td>Schema por tenant</td><td>Backup, export y borrado por cliente</td>
+            <td>Cada migración corre N veces</td></tr>
+        <tr><td>Base por tenant</td><td>Aislamiento fuerte, residencia por región</td>
+            <td>Lo más caro. Un pool por tenant</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>RLS: la matriz medida</h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Rol</th><th><code>FORCE</code></th><th>Filas de 10 (5 suyas)</th></tr></thead>
+      <tbody>
+        <tr><td>Ni owner ni superuser</td><td>no</td><td>5 ✓</td></tr>
+        <tr><td>Owner de la tabla</td><td>no</td><td><strong>10</strong> ✗</td></tr>
+        <tr><td>Owner de la tabla</td><td>sí</td><td>5 ✓</td></tr>
+        <tr><td>Superuser</td><td>sí</td><td><strong>10</strong> ✗</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code>ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE orders FORCE ROW LEVEL SECURITY;   <span class="c">-- imprescindible</span>
+CREATE POLICY tenant_isolation ON orders
+  USING (tenant_id = current_setting('app.tenant_id')::uuid);
+CREATE INDEX ON orders (tenant_id, created_at DESC);   <span class="c">-- siempre liderando por tenant_id</span></code></pre>
+
+  <ul class="tight">
+    <li>La app se conecta con un rol que <strong>no es owner ni superuser</strong>. Si no, RLS no
+      aísla nada.</li>
+    <li>GUC sin setear: <code>ERROR: unrecognized configuration parameter "app.tenant_id"</code>.
+      Falla cerrado.</li>
+    <li><code>SET LOCAL</code> fuera de transacción:
+      <code>WARNING: SET LOCAL can only be used in transaction blocks</code>, y no hace nada.</li>
+  </ul>
+
+  <p><strong>Auditoría desde un trigger</strong>, no desde la aplicación: un trigger no lo saltea
+    un job, otro servicio ni un fix manual durante un incidente.</p>
+
+  <h2 id="distribuido">5 · Consistencia distribuida</h2>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Garantía de entrega</th><th>Qué pasa</th></tr></thead>
+      <tbody>
+        <tr><td>at-most-once</td><td>Puede perder mensajes</td></tr>
+        <tr><td>at-least-once</td><td>Puede duplicarlos. Es lo que tenés</td></tr>
+        <tr><td>exactly-once</td><td><strong>No existe como entrega.</strong> Es at-least-once +
+          deduplicación</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code><span class="c">-- consumidor idempotente. La clave viene del EVENTO, no del intento de entrega</span>
+INSERT INTO processed_events (event_id) VALUES ($1)
+ON CONFLICT DO NOTHING RETURNING event_id;
+<span class="c">-- primera entrega: INSERT 0 1 (hacé el trabajo) · reentrega: INSERT 0 0 (ack y salí)</span>
+
+<span class="c">-- event sourcing: concurrencia optimista gratis con la PK compuesta</span>
+CREATE TABLE events (
+  stream_id uuid NOT NULL, version integer NOT NULL,
+  type text NOT NULL, payload jsonb NOT NULL,
+  PRIMARY KEY (stream_id, version)
+);
+<span class="c">-- append concurrente con la misma versión:</span>
+<span class="c">-- ERROR: duplicate key value violates unique constraint "events_pkey"</span>
+
+CREATE TABLE snapshots (stream_id uuid PRIMARY KEY, version int, state jsonb);
+<span class="c">-- medido: replay de 50.001 eventos 13,8 ms · desde snapshot 1,4 ms (10x)</span></code></pre>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Patrón</th><th>Cuándo</th><th>El detalle que se saltea</th></tr></thead>
+      <tbody>
+        <tr><td><strong>2PC</strong></td><td>Casi nunca</td>
+            <td>Bloquea si muere el coordinador entre fases. Pocos participantes lo implementan</td></tr>
+        <tr><td><strong>Saga coreografiada</strong></td><td>Flujos de 2 o 3 pasos</td>
+            <td>Ningún lugar describe el flujo entero</td></tr>
+        <tr><td><strong>Saga orquestada</strong></td><td>4 pasos o más</td>
+            <td>Las compensaciones son idempotentes y se reintentan hasta salir</td></tr>
+        <tr><td><strong>Event sourcing</strong></td><td>Un bounded context con auditoría real</td>
+            <td>Versionar el esquema de eventos <strong>para siempre</strong>, con upcasting</td></tr>
+        <tr><td><strong>CQRS</strong></td><td>Lecturas con formas muy distintas a las escrituras</td>
+            <td>Proyecciones asíncronas: el usuario no ve su propio cambio al instante</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <ul class="tight">
+    <li><strong>Compensar no es rollback:</strong> se emite un reembolso, no se des-cobra.</li>
+    <li>Perdés <strong>aislamiento</strong>: los estados intermedios son visibles. Estados
+      "pendiente" explícitos.</li>
+    <li>Orden garantizado solo <strong>dentro de una partición</strong>: particioná por la clave
+      de la entidad.</li>
+    <li>Siempre <strong>dead letter queue</strong> con límite de reintentos.</li>
+    <li>ACID contra BASE es una decisión <strong>por tipo de dato</strong>, no por sistema.</li>
+    <li>NewSQL (Spanner, CockroachDB, Yugabyte) da ACID con escala horizontal, pagando latencia.</li>
+  </ul>
+
+  <h2 id="operar">6 · Operar</h2>
+
+  <h3>Migración sin downtime</h3>
+
+  <ol class="tight">
+    <li><strong>Escritura doble.</strong> El viejo autoritativo, el nuevo best-effort.</li>
+    <li><strong>Backfill</strong> del histórico en lotes, con throttling.</li>
+    <li><strong>Verificación en paralelo.</strong> La fase que se saltea. Shadow reads,
+      comparar, loguear mismatch, sin cambiar comportamiento.</li>
+    <li><strong>Mover lecturas</strong> detrás de un flag: 1 %, 10 %, 50 %, 100 %. Rollback
+      instantáneo.</li>
+    <li><strong>Cambiar la autoridad</strong>, y seguir escribiendo al viejo un tiempo.</li>
+  </ol>
+
+  <p>Alternativa a la escritura doble desde la app: CDC streameando el WAL (Debezium). Garantiza
+    que no te olvidaste ningún camino de escritura. Y para un sistema chico, una ventana de 30
+    minutos es más simple y menos riesgosa.</p>
+
+  <h3>Qué alertar</h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Alerta (síntomas)</th><th>Dashboard (causas)</th></tr></thead>
+      <tbody>
+        <tr><td>Latencia p99 arriba del objetivo</td><td>Uso de CPU</td></tr>
+        <tr><td>Tasa de error</td><td>Cache hit ratio</td></tr>
+        <tr><td>Saturación de conexiones, antes del techo</td><td>Dead tuples, autovacuum</td></tr>
+        <tr><td>Lag de replicación en bytes</td><td>Tamaño de la base</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Percentiles, nunca promedios. Si una alerta no tiene acción asociada, es un panel.</p>
+
+  <pre><code><span class="c">-- las cuatro que causan incidentes de Postgres</span>
+SELECT datname, age(datfrozenxid) FROM pg_database ORDER BY 2 DESC;  <span class="c">-- wraparound</span>
+SELECT pid, now()-state_change, query FROM pg_stat_activity
+  WHERE state='idle in transaction';                                  <span class="c">-- bloquea vacuum</span>
+SELECT slot_name FROM pg_replication_slots WHERE NOT active;          <span class="c">-- llena el disco</span>
+SELECT blocked.pid, blocking.pid FROM pg_stat_activity blocked
+  JOIN pg_stat_activity blocking
+    ON blocking.pid = ANY(pg_blocking_pids(blocked.pid))
+  WHERE blocked.wait_event_type='Lock';                               <span class="c">-- cadenas de bloqueo</span>
+
+<span class="c">-- qué query optimizar: por TOTAL, no por media</span>
+SELECT calls, mean_exec_time, total_exec_time, query
+FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 10;</code></pre>
+
+  <p>Medido: un lookup de <strong>0,006 ms</strong> llamado 300.000 veces consumió
+    <strong>1873 ms</strong>; un reporte de 913 ms corrió una vez. Por media, el reporte sale
+    primero y te manda al lugar equivocado.</p>
+
+  <h3>Seguridad</h3>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Control</th><th>Contra qué protege</th><th>Contra qué NO</th></tr></thead>
+      <tbody>
+        <tr><td>Privilegio mínimo</td><td>Achica el blast radius de una inyección</td>
+            <td>No previene la inyección en sí</td></tr>
+        <tr><td>TLS <code>verify-full</code></td><td>Man in the middle</td>
+            <td>Nada de lo que pase en los extremos</td></tr>
+        <tr><td>Cifrado en reposo</td><td>Discos robados, hardware dado de baja</td>
+            <td><strong>Inyección, app comprometida, credencial filtrada</strong></td></tr>
+        <tr><td>Cifrado en la aplicación</td><td>La base nunca ve plaintext</td>
+            <td>No podés consultar, ordenar ni indexar esos campos</td></tr>
+        <tr><td>Queries parametrizadas</td><td>Inyección, a nivel de protocolo</td>
+            <td>No cubre SQL dinámico armado a mano</td></tr>
+        <tr><td>Redacción en logs</td><td>PII en el agregador de logs</td>
+            <td>Nada de lo que ya se logueó antes</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Medido con el rol de la app: <code>DROP TABLE</code> →
+    <code>ERROR: must be owner of table</code>; <code>TRUNCATE</code> →
+    <code>ERROR: permission denied for table</code>; <code>CREATE TABLE</code> →
+    <code>ERROR: permission denied for schema public</code>. Y el mismo input
+    <code>' OR 1=1 --</code> como parámetro devuelve <strong>0 filas</strong>, concatenado
+    devuelve <strong>la tabla entera</strong>.</p>
+
+  <h3>Elegir base</h3>
+
+  <ol class="tight">
+    <li>¿Puedo enumerar los patrones de acceso? Si no, relacional.</li>
+    <li>¿Qué consistencia necesita cada dato? Por dominio, no por empresa.</li>
+    <li>¿Cuál es la escala honesta a 12 meses? No la del pitch deck.</li>
+    <li>¿Quién lo opera a las 3 de la mañana? La más ignorada y la que más pesa.</li>
+    <li>¿Cuánto cuesta cambiar de opinión? Preservá opcionalidad.</li>
+  </ol>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Postgres ya hace</th><th>Justifica sumar otro store</th></tr></thead>
+      <tbody>
+        <tr><td>Documentos: <code>jsonb</code> + GIN</td>
+            <td>Escrituras más allá de un primario: Cassandra, Scylla</td></tr>
+        <tr><td>Full text: <code>tsvector</code> + GIN</td><td>Key-value sub-ms a alto QPS: Redis</td></tr>
+        <tr><td>Geo: PostGIS</td><td>Relevancia a escala: Elasticsearch</td></tr>
+        <tr><td>Vectores: pgvector</td><td>Traversals de grafo profundos: Neo4j</td></tr>
+        <tr><td>Cola: <code>FOR UPDATE SKIP LOCKED</code></td><td>Escaneos analíticos: ClickHouse</td></tr>
+        <tr><td>Series de tiempo: particiones, TimescaleDB</td><td></td></tr>
+        <tr><td>Pub/sub: <code>LISTEN / NOTIFY</code></td><td></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="frases">Frases que puntúan</h2>
+
+  <ul class="tight">
+    <li>"Antes de escalar miro qué queries consumen el tiempo, ordenadas por <strong>total</strong>."</li>
+    <li>"Las réplicas escalan lecturas. Toda escritura sigue yendo a un solo primario."</li>
+    <li>"Las réplicas no son backups: un <code>DROP TABLE</code> se replica en milisegundos."</li>
+    <li>"¿Cuál es el RPO y el RTO? Hasta tenerlos solo puedo describir qué hace la arquitectura."</li>
+    <li>"Hacer opcional una dependencia mejora la disponibilidad más que hacerla redundante."</li>
+    <li>"Un backup sin restore probado es una hipótesis."</li>
+    <li>"Particionar no acelera queries: hace barata la retención."</li>
+    <li>"El cifrado en reposo no hace nada contra una inyección."</li>
+    <li>"Exactly-once no existe como entrega: es at-least-once más deduplicación."</li>
+    <li>"Compensar no es rollback: se emite un reembolso."</li>
+    <li>"Si dos servicios siempre cambian juntos, el límite está mal puesto."</li>
+    <li>"Mi default es Postgres, y pregunto qué específicamente lo descarta."</li>
+    <li>"Alertá sobre síntomas, dashboardeá las causas."</li>
+    <li>"A veces la respuesta correcta es una ventana de mantenimiento de 30 minutos."</li>
+  </ul>
+
+  <div class="source">
+    <span class="label">Para profundizar</span>
+    <p><strong>DDIA</strong> (Kleppmann) es la fuente principal de este tema: capítulo 3 para
+      motores de almacenamiento, 5 para replicación, 9 para consenso y 11 para streams.
+      <code>reader/coding/books/designing-data-intensive-applications-the-big-ideas-behind-r/chapters/</code></p>
+    <p>Doc oficial de PostgreSQL 16 para lo operativo:
+      <a href="https://www.postgresql.org/docs/16/monitoring-stats.html">Monitoring</a>,
+      <a href="https://www.postgresql.org/docs/16/continuous-archiving.html">PITR</a>,
+      <a href="https://www.postgresql.org/docs/16/ddl-rowsecurity.html">Row Security</a>.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="../lessons/0501-escalar-una-base.html">Lección 51: escalar</a>
+    <a href="../lessons/0506-operar.html">Lección 56: operar</a>
+    <a href="glosario.html">Glosario</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>

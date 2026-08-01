@@ -1,0 +1,61 @@
+{
+  "tema": "javascript",
+  "rango": "01xx",
+  "lecciones": [
+    {
+      "file": "lessons/0101-closures-scope-fugas.html",
+      "titulo": "Closures, scope y la fuga que no ves",
+      "resumen": "Qué captura un closure (el binding, no el valor), las dos fases del scope con TDZ, y por qué las closures hermanas comparten un contexto que se convierte en fuga.",
+      "minutos": 18,
+      "corpus": ["javascript-02", "javascript-05", "javascript-13"]
+    },
+    {
+      "file": "lessons/0102-prototypes-this.html",
+      "titulo": "Prototypes y this",
+      "resumen": "La cadena como delegación en vivo, qué agrega class de verdad sobre una función constructora, y las cuatro reglas de this con el bug del callback.",
+      "minutos": 16,
+      "corpus": ["javascript-03", "javascript-04"]
+    },
+    {
+      "file": "lessons/0103-igualdad-copias.html",
+      "titulo": "Igualdad, copias e inmutabilidad",
+      "resumen": "Las cinco reglas de ==, la identidad de los objetos como premisa, las cuatro formas de copiar con lo que rompe cada una, y por qué la inmutabilidad hace barato detectar cambios.",
+      "minutos": 19,
+      "corpus": ["javascript-06", "javascript-10", "javascript-18"]
+    },
+    {
+      "file": "lessons/0104-promesas-concurrencia.html",
+      "titulo": "Promesas, fallo parcial y concurrencia en Node",
+      "resumen": "Los cuatro combinadores medidos, la no cancelación, AbortController, un pool de concurrencia acotada, y los tres mecanismos de concurrencia de Node con el thread pool de cuatro.",
+      "minutos": 20,
+      "corpus": ["javascript-07", "javascript-08", "javascript-19"]
+    },
+    {
+      "file": "lessons/0105-frecuencia-iteradores.html",
+      "titulo": "Frecuencia e iteradores perezosos",
+      "resumen": "Debounce contra throttle implementados a mano con su caso degenerado medido, los dos protocolos de iteración, y la pereza de los generadores sobre una API paginada.",
+      "minutos": 18,
+      "corpus": ["javascript-09", "javascript-11", "javascript-17"]
+    }
+  ],
+  "referencia": "reference/javascript.html",
+  "componentes_nuevos": [
+    {
+      "archivos": ["assets/javascript-lab.css", "assets/javascript-lab.js"],
+      "uso": "<div class=\"jslab full\" data-jslab=\"<drill>\"></div>",
+      "drills": ["scope", "this", "coercion", "async", "frecuencia"],
+      "que_hace": "Drill de \"predecí la salida\": muestra un snippet, obliga a elegir una respuesta antes de revelar la explicación, y lleva un puntaje con la lista de las que fallaste. Las 43 respuestas son salida real de Node v25.1.0 corrida el 2026-07-31.",
+      "promovible": true,
+      "nota": "Sirve para cualquier tema donde la pregunta de entrevista sea predecir una salida (typescript, react, sql). Si lo promovés a assets/course.js, lo único acoplado a javascript es el objeto DRILLS: conviene partirlo en un motor compartido más un archivo de datos por tema."
+    }
+  ],
+  "cobertura_corpus": {
+    "en_lecciones_01xx": ["javascript-02", "javascript-03", "javascript-04", "javascript-05",
+      "javascript-06", "javascript-07", "javascript-08", "javascript-09", "javascript-10",
+      "javascript-11", "javascript-13", "javascript-17", "javascript-18", "javascript-19"],
+    "ya_cubierto_en_0001_y_0002": ["javascript-01"],
+    "solo_en_la_referencia": ["javascript-12", "javascript-14", "javascript-15",
+      "javascript-16", "javascript-20"]
+  },
+  "notas_para_el_orquestador": "Tres cosas. (1) La agrupación sugerida en el prompt de sesión solo asignaba javascript-01 a -11, así que las 9 preguntas restantes quedaban afuera: regrupé los 20 ids y los 5 que no entran en lecciones (modules, events, functional, proxy, performance) tienen tratamiento completo en reference/javascript.html, no un renglón. El detalle está en el learning record. (2) La 0104 depende de las lecciones 0001 y 0002 y las enlaza explícitamente en el meta-row: si reordenás el índice, tienen que quedar antes. (3) No toqué ningún asset compartido; el componente nuevo lleva prefijo javascript- y está marcado como promovible arriba. Lo único que pediría es un enlace desde reference/glosario.html a las entradas nuevas (closure, TDZ, structural sharing, thread pool, iterable contra iterator), que no lo agregué porque el glosario no es de mi rango."
+}

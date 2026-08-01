@@ -1,0 +1,476 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Referencia · NestJS</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Referencia</p>
+    <h1>NestJS</h1>
+    <p class="standfirst">Hoja de consulta del tema. Todo lo que dice un número o una salida de
+      consola se midió en esta máquina, con Nest 11.1.28 sobre Node v25.1.0.</p>
+    <div class="meta-row">
+      <span>De las lecciones
+        <a href="../lessons/0701-modulos-y-contenedor-di.html">07.1</a> a
+        <a href="../lessons/0706-fuera-del-request-y-performance.html">07.6</a></span>
+      <span>Pensada para imprimir</span>
+    </div>
+  </header>
+
+  <h2 id="ciclo">El ciclo de vida de un request</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>#</th><th>Etapa</th><th>Orden interno</th><th>Nota</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>Request entrante</td><td></td><td>Todavía no hay nada de Nest</td></tr>
+        <tr><td>2</td><td><strong>Middleware</strong></td><td>global, después de módulo</td>
+          <td>Sin <code>ExecutionContext</code>. No sabe qué handler viene</td></tr>
+        <tr><td>3</td><td><strong>Guards</strong></td><td>global, controller, ruta</td>
+          <td>Si tira, la cadena se corta y los pipes no corren</td></tr>
+        <tr><td>4</td><td><strong>Interceptors</strong>, entrada</td><td>global, controller, ruta</td>
+          <td>Antes que los pipes, para que el timing incluya la validación</td></tr>
+        <tr><td>5</td><td><strong>Pipes</strong></td><td>global, controller, ruta, parámetro</td>
+          <td>Dentro de cada nivel: <strong>del último parámetro al primero</strong></td></tr>
+        <tr><td>6</td><td>Handler del controller</td><td></td><td>Argumentos ya validados</td></tr>
+        <tr><td>7</td><td>Service</td><td></td><td>Llamada común, no etapa del framework</td></tr>
+        <tr><td>8</td><td><strong>Interceptors</strong>, salida</td><td>ruta, controller, global</td>
+          <td><strong>Al revés.</strong> No corren si el handler tiró</td></tr>
+        <tr><td>9</td><td><strong>Filtros</strong></td><td>ruta, controller, global</td>
+          <td>Lo único que resuelve de adentro hacia afuera</td></tr>
+        <tr><td>10</td><td>Respuesta</td><td></td><td></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout key">
+    <span class="label">Los tres hechos que se preguntan</span>
+    <p><strong>Guard antes que pipe.</strong> Request sin credenciales y con body inválido
+      devuelve <code>401</code>, no <code>400</code>: el pipe nunca corre. Es defensa contra
+      denegación de servicio, no solo orden.</p>
+    <p><strong>La vuelta es una pila.</strong> El interceptor global entra primero y sale último,
+      así que es el que mide el tiempo total.</p>
+    <p><strong>Si el handler tira, la vuelta no existe.</strong> Medido: en el error corre
+      <code>catchError</code> y <code>finalize</code>; <code>tap</code> no. Para medir duración va
+      <code>finalize</code>.</p>
+  </div>
+
+  <h2 id="capas">Las cinco capas</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Capa</th><th>Contesta</th><th>Usala para</th><th>No la uses para</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Middleware</strong></td><td>¿Qué le hago antes de que Nest opine?</td>
+          <td>request id, body crudo, CORS, headers de seguridad</td>
+          <td>Nada que dependa de saber qué handler atiende</td></tr>
+        <tr><td><strong>Guard</strong></td><td>¿Se permite?</td>
+          <td>Autenticación y autorización, y nada más</td>
+          <td>Chequeos sobre el recurso: corre antes de cargarlo</td></tr>
+        <tr><td><strong>Interceptor</strong></td><td>¿Qué envuelvo alrededor?</td>
+          <td>timing, logging, envelope de respuesta, cache, timeout</td>
+          <td>Nada caro si es global: corre en cada request</td></tr>
+        <tr><td><strong>Pipe</strong></td><td>¿Este argumento sirve?</td>
+          <td>validar y transformar argumentos</td>
+          <td>Reglas que necesiten mirar la base</td></tr>
+        <tr><td><strong>Filter</strong></td><td>¿En qué respuesta lo convierto?</td>
+          <td>mapear dominio a HTTP, envelope de error, log</td>
+          <td>Lógica de negocio</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="di">DI: cómo resuelve el contenedor</h2>
+
+  <p>Con <code>emitDecoratorMetadata</code>, TypeScript emite <code>design:paramtypes</code> para
+    las clases decoradas y <code>reflect-metadata</code> la expone. <strong>La clase es el
+    token.</strong> Lo que emite de verdad:</p>
+
+  <pre class="full"><code>@Injectable() class A { constructor(r: Repo, c: Config, n: number) }  <span class="c">// ["Repo","Config","Number"]</span>
+@Injectable() class B { constructor(r: Repo, g: Gateway)           }  <span class="c">// ["Repo","Object"] interface</span>
+              class C { constructor(r: Repo)                       }  <span class="c">// []  sin decorador</span></code></pre>
+
+  <ul class="tight">
+    <li>Una <strong>interface</strong> queda como <code>Object</code>: no se puede inyectar. Usá
+      un symbol y <code>@Inject</code>.</li>
+    <li>Sin <strong>ningún decorador</strong> no se emite metadata. Por eso <code>@Injectable()</code>
+      hace falta aunque el provider no reciba nada.</li>
+    <li>Un <strong>primitivo</strong> emite <code>Number</code> o <code>String</code>, y no existe
+      ese provider: siempre va con <code>@Inject</code>.</li>
+    <li><strong>Symbols antes que strings</strong> como token: no colisionan ni se escriben mal.</li>
+  </ul>
+
+  <h2 id="errores-arranque">Diagnóstico de errores de arranque</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Lo que ves</th><th>Qué es</th><th>Arreglo</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><code>can't resolve … the argument <strong>Secreto</strong> at index [0]</code>,
+            con nombre</td>
+          <td>El token resolvió: falta visibilidad</td>
+          <td><code>exports</code> en el módulo dueño y <code>imports</code> en el consumidor</td>
+        </tr>
+        <tr>
+          <td><code>can't resolve … <strong>the argument at index [0]</strong></code>, sin nombre</td>
+          <td>La metadata trajo <code>undefined</code>: ciclo de imports</td>
+          <td><code>forwardRef</code> en los dos lados, y después arreglar el diseño</td>
+        </tr>
+        <tr>
+          <td>Lo mismo, sin nombre, y usás <code>import type</code></td>
+          <td>El import se borró al compilar</td>
+          <td>Sacar el <code>type</code>. Ojo con <code>verbatimModuleSyntax</code> y el lint</td>
+        </tr>
+        <tr>
+          <td><code>ReferenceError: Cannot access 'X' before initialization</code></td>
+          <td>Ciclo con las dos clases en el <strong>mismo archivo</strong>: ni llega a Nest</td>
+          <td>Una clase por archivo, y arreglar el ciclo igual</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Salidas de diseño para un ciclo, en orden: extraer un tercer módulo (suele ser el concepto
+    que faltaba nombrar), invertir una dirección con un evento, o fusionar los dos módulos.</p>
+
+  <h2 id="providers">Providers custom</h2>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Forma</th><th>Para</th></tr></thead>
+      <tbody>
+        <tr><td><code>useClass</code></td><td>Implementaciones distintas por entorno</td></tr>
+        <tr><td><code>useValue</code></td><td>Config, constantes y mocks de test</td></tr>
+        <tr><td><code>useFactory</code></td>
+          <td>Construir con dependencias inyectadas. <strong>Puede ser async</strong>: si rechaza,
+            la app no arranca</td></tr>
+        <tr><td><code>useExisting</code></td>
+          <td>Alias entre tokens. Sin esto, dos <code>useClass</code> de la misma clase dan
+            <strong>dos instancias</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="scopes">Scopes</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Scope</th><th>Instancias</th><th>Cuándo</th></tr></thead>
+      <tbody>
+        <tr><td><strong>DEFAULT</strong></td><td>Una por proceso</td>
+          <td>Casi siempre. Nunca guardes estado del request en el service</td></tr>
+        <tr><td><strong>REQUEST</strong></td><td>Una por request</td>
+          <td>Solo con pocos dependientes y fuera del camino caliente</td></tr>
+        <tr><td><strong>TRANSIENT</strong></td><td>Una por <strong>consumidor</strong></td>
+          <td>Logger que necesita saber dónde lo inyectaron</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout trap">
+    <span class="label">El contagio, medido</span>
+    <p><em>"The <code>REQUEST</code> scope bubbles up the injection chain."</em> Cadena de cuatro
+      clases, marcando <strong>solo la hoja</strong>:</p>
+    <pre><code>singleton : 4 instancias en todo el proceso    174,9 us/req
+REQUEST   : 4 por request (37.212 total)    220,6 us/req  (+26,1%)</code></pre>
+    <p>El controller también se vuelve request-scoped. La doc habla de ~5% para una app real; mi
+      26% es el techo, con un endpoint que no hace nada más.</p>
+    <p><strong>Alternativas:</strong> si el contexto se agrupa por tenant, <strong>durable
+      providers</strong> con una <code>ContextIdStrategy</code>. Si es único por request,
+      <code>AsyncLocalStorage</code>, a cambio de contexto implícito que explota raro cuando lo
+      llama un cron.</p>
+  </div>
+
+  <h2 id="validacion">ValidationPipe</h2>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Opción</th><th>Efecto</th></tr></thead>
+      <tbody>
+        <tr><td><code>whitelist</code></td><td>Borra props sin decorador. Defensa contra
+          <strong>mass assignment</strong></td></tr>
+        <tr><td><code>forbidNonWhitelisted</code></td><td>Las rechaza en vez de borrarlas</td></tr>
+        <tr><td><code>transform</code></td><td>Devuelve la instancia de la clase</td></tr>
+        <tr><td><code>enableImplicitConversion</code></td><td>Coacciona al tipo declarado
+          <strong>antes</strong> de validar</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>El DTO tiene que ser una <strong>clase</strong>. Con interface la validación no falla:
+    no valida nada.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Configuración</th><th>sin <code>@Type</code>, anidado inválido</th>
+        <th>con <code>@Type</code></th><th>tipos coercibles</th></tr></thead>
+      <tbody>
+        <tr><td><code>transform</code> + implicit</td><td>400</td><td>400</td>
+          <td>400 con <strong>1 error de 3</strong></td></tr>
+        <tr><td><code>transform</code>, sin implicit</td>
+          <td><strong>201</strong>, anidado llega <code>{}</code></td><td>400</td>
+          <td>400 con los 3 errores</td></tr>
+        <tr><td>default (<code>transform: false</code>)</td>
+          <td><strong>201</strong>, anidado llega <code>{}</code></td><td>400</td>
+          <td>400 con los 3 errores</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Dos cosas que salen de ahí. Sin <code>@Type</code> y con <code>whitelist</code>, el objeto
+    anidado no llega sin validar: llega <strong>vacío</strong>, con 201. Y
+    <code>enableImplicitConversion</code> debilita <code>@IsString</code> y <code>@IsInt</code>,
+    porque convierte antes de validar.</p>
+
+  <h2 id="config">Configuración</h2>
+
+  <pre class="full"><code>const schema = z.object({
+  NODE_ENV: z.enum(['development','test','production']),
+  PORT: z.coerce.number().default(3000),
+  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),   <span class="c">// z.url() sola acepta "localhost:5432"</span>
+  JWT_SECRET: z.string().min(32),                          <span class="c">// atrapa el deploy con "changeme"</span>
+});
+ConfigModule.forRoot({ isGlobal: true, validate: (raw) =&gt; schema.parse(raw) });</code></pre>
+
+  <ul class="tight">
+    <li><code>process.env</code> en <strong>un solo archivo</strong>.</li>
+    <li><code>getOrThrow</code> antes que <code>get</code>.</li>
+    <li><code>registerAs</code> para slices tipados por dominio.</li>
+    <li>Los <code>.env</code> son de desarrollo. En producción, secrets manager con rotación.</li>
+    <li>Sin validación, <code>DATABASE_URL</code> ausente da <code>postgres://undefined/app</code>,
+      la app arranca y el health check pasa.</li>
+  </ul>
+
+  <h2 id="dinamicos">Módulos dinámicos</h2>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Método</th><th>Qué configura</th></tr></thead>
+      <tbody>
+        <tr><td><code>forRoot</code></td><td>Una vez para toda la app</td></tr>
+        <tr><td><code>forFeature</code></td><td>Por módulo, sin reabrir la conexión</td></tr>
+        <tr><td><code>forRootAsync</code></td>
+          <td>Igual, con una factory que <strong>inyecta providers</strong>. Ese es el motivo, no
+            que conectarse sea async</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p><code>ConfigurableModuleBuilder</code> (Nest 9+) genera todo ese boilerplate. No lo uses para
+    módulos internos de una sola app: ahí un módulo estático que inyecta
+    <code>ConfigService</code> es más claro. <code>isGlobal</code> solo para config y logging.</p>
+
+  <h2 id="testing">Testing</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Nivel</th><th>Qué prueba</th><th>Qué no ve</th></tr></thead>
+      <tbody>
+        <tr><td>Unit</td><td>Ramas, cálculos, errores. Milisegundos</td>
+          <td>Todo el cableado</td></tr>
+        <tr><td>Integración</td><td>Un módulo con sus providers reales</td>
+          <td>Rutas y enhancers globales</td></tr>
+        <tr><td>E2E</td><td>Guards aplicados, pipes registrados, paths, forma del error</td>
+          <td>Nada, si la base es real</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout trap">
+    <span class="label">La trampa del cableado, medida</span>
+    <pre><code><span class="c">// POST /orders  {"quantity": -5, "isAdmin": true}</span>
+global en main.ts, test con createNestApplication  -&gt; HTTP 201
+global registrado con APP_PIPE en el módulo       -&gt; HTTP 400</code></pre>
+    <p>Registrá los enhancers globales con <code>APP_PIPE</code>, <code>APP_GUARD</code>,
+      <code>APP_INTERCEPTOR</code> y <code>APP_FILTER</code> como providers del módulo: viajan al
+      módulo de testing solos, y además pueden inyectar dependencias.</p>
+    <p>Base real con Testcontainers, no SQLite. Y no mockees el repositorio en un e2e.</p>
+  </div>
+
+  <h2 id="transacciones">Persistencia y transacciones</h2>
+
+  <ul class="tight">
+    <li>El límite va en el <strong>service</strong>, que es el dueño del invariante.</li>
+    <li>Manager explícito o <code>AsyncLocalStorage</code>: elegí uno, <strong>no mezcles</strong>.</li>
+    <li><strong>Nunca una llamada de red adentro de una transacción.</strong> El tercero lento
+      retiene tus locks, bloquea el vacuum y ocupa una conexión.</li>
+    <li>Escritura más evento: fila de <strong>outbox</strong> en la misma transacción.</li>
+    <li>Las entidades del ORM no salen en las respuestas: mapeá a un DTO.</li>
+  </ul>
+
+  <h2 id="transportes">Transportes y colas</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Transporte</th><th>Si el consumidor está caído</th><th>Para</th></tr></thead>
+      <tbody>
+        <tr><td>TCP</td><td>Se pierde</td><td>Desarrollo, llamadas internas acopladas</td></tr>
+        <tr><td>Redis pub/sub</td><td>Se pierde, sin recuperación</td><td>Lo descartable. Para
+          durabilidad, Streams</td></tr>
+        <tr><td>RabbitMQ / BullMQ</td><td>Queda en la cola durable</td><td>Tareas: acks,
+          reintentos, dead letter</td></tr>
+        <tr><td>Kafka</td><td>Queda en el log retenido</td><td>Streaming, replay, varios grupos</td></tr>
+        <tr><td>gRPC</td><td>Falla la llamada</td><td>Request y respuesta con contrato tipado</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Todos entregan <strong>al menos una vez</strong>: los consumidores van idempotentes, y en
+    Rabbit <code>noAck: false</code>.</p>
+
+  <pre class="full"><code>await queue.add('send-receipt', { orderId }, {
+  jobId: `receipt:${orderId}`,                     <span class="c">// dedupe por operación de negocio</span>
+  attempts: 5, backoff: { type: 'exponential', delay: 1000 },
+  removeOnComplete: { age: 3600, count: 1000 },    <span class="c">// o Redis se llena</span>
+});
+await queue.add('nightly', {}, { repeat: { pattern: '0 3 * * *' } });  <span class="c">// cron seguro</span></code></pre>
+
+  <div class="callout note">
+    <span class="label">El cron replicado, medido</span>
+    <pre><code>3 instancias, un @Cron("* * * * * *"), ventana de ~3 s
+por instancia: {"replica-1":3,"replica-2":3,"replica-3":3}
+total de ejecuciones   : 9</code></pre>
+    <p><code>@nestjs/schedule</code> corre en cada proceso. Con réplicas hace falta un lock
+      distribuido, o los repeatable jobs de BullMQ, que agendan a través de Redis.</p>
+  </div>
+
+  <h2 id="tiempo-real">Tiempo real y GraphQL</h2>
+
+  <ul class="tight">
+    <li><strong>WebSockets con más de una instancia:</strong> adapter de Redis, sin excepción. Sin
+      él, un emit solo llega a los sockets de ese proceso y <strong>no hay error</strong>.</li>
+    <li>Con el long polling de Socket.io hacen falta <strong>sticky sessions</strong>.</li>
+    <li>Si los datos solo bajan, <strong>SSE</strong>: HTTP común, reconexión incluida, sin
+      infraestructura.</li>
+    <li><strong>GraphQL:</strong> DataLoader es la línea de base, no una optimización. Depth
+      limit, presupuesto de complejidad, persisted queries. Se pierde el cache HTTP.</li>
+    <li>La regla de decisión de GraphQL es la <strong>diversidad de clientes</strong>.</li>
+  </ul>
+
+  <h2 id="performance">Performance: los números</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Medición</th><th>Resultado</th><th>Lectura</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><code>/barato</code> solo, contra <code>/barato</code> con un endpoint
+            <code>pbkdf2Sync</code> en paralelo</td>
+          <td>p50 <strong>0,7 ms → 145,9 ms</strong>. 365 requests → 15. Lag p99 del loop
+            11 ms → 159,3 ms</td>
+          <td>Lo CPU bound frena <em>todo</em>. El síntoma es "el servidor entero se puso lento"</td>
+        </tr>
+        <tr>
+          <td>Nest sobre Express contra Nest sobre Fastify, autocannon 50 conexiones</td>
+          <td>json <strong>1,54x</strong> · lista de 100 <strong>1,35x</strong> ·
+            serializada <strong>1,10x</strong></td>
+          <td>El "2x" de la doc es Fastify pelado. A través de Nest se diluye</td>
+        </tr>
+        <tr>
+          <td>La misma lista, con y sin <code>ClassSerializerInterceptor</code></td>
+          <td>11.458 → 2.875 req/s en Express. <strong>4x</strong></td>
+          <td>El pipeline global cuesta más que el framework</td>
+        </tr>
+        <tr>
+          <td>Cadena de 4 providers, singleton contra hoja REQUEST</td>
+          <td>174,9 → 220,6 us/req. <strong>+26,1%</strong></td>
+          <td>Y 4 objetos contra 37.212</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Orden de búsqueda cuando algo está lento: <strong>medir</strong> (lag del event loop, p99
+    por ruta, tiempo en base), acceso a datos, algo bloqueando el loop, pipeline global, y recién
+    ahí el framework.</p>
+
+  <pre class="full"><code>import { monitorEventLoopDelay } from 'node:perf_hooks';
+const h = monitorEventLoopDelay({ resolution: 20 }); h.enable();
+setInterval(() =&gt; {
+  metrics.gauge('event_loop.p99_ms', h.percentile(99) / 1e6); h.reset();
+}, 10_000);</code></pre>
+
+  <h2 id="estructura">Estructura</h2>
+
+  <ul class="tight">
+    <li><strong>Por feature, no por tipo técnico.</strong> La decisión de mayor retorno y cuesta
+      un rename.</li>
+    <li><strong><code>exports</code> es la interfaz pública.</strong> Lo que no exportás, nadie lo
+      puede inyectar. Exportar todo convierte al módulo en una carpeta.</li>
+    <li>Adentro: controller (transporte) → service (negocio, sin HTTP) → repository (persistencia).</li>
+    <li><strong>Hexagonal, selectivo.</strong> La prueba no son los nombres de las carpetas: es
+      que <code>domain/</code> no importe nada de Nest ni del ORM.</li>
+  </ul>
+
+  <h2 id="beats">Los seis índices de beats</h2>
+
+  <p>Para repasar en voz alta. Teniendo los títulos en orden, el contenido de cada uno ya sale.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Pregunta</th><th>Beats</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><a href="../lessons/0701-modulos-y-contenedor-di.html">Arquitectura y DI</a></td>
+          <td>Qué es Nest y qué no · Las tres piezas · Cómo resuelve el contenedor · Lo que se
+            deduce de eso · El módulo como frontera · Los ciclos</td>
+        </tr>
+        <tr>
+          <td><a href="../lessons/0702-providers-custom-y-scopes.html">Providers y scopes</a></td>
+          <td>Qué es un provider · Las cuatro formas · Por qué la factory async importa · Los tres
+            scopes · El contagio · Qué hago en su lugar</td>
+        </tr>
+        <tr>
+          <td><a href="../lessons/0703-ciclo-de-vida-request.html">Ciclo de vida</a></td>
+          <td>Las cinco capas · El orden completo · Por qué guards antes que pipes · La vuelta, y
+            qué pasa si tira · Auth y autorización · La estrategia de errores · La contra</td>
+        </tr>
+        <tr>
+          <td><a href="../lessons/0704-validacion-config-modulos-dinamicos.html">Validación y config</a></td>
+          <td>El principio común · Qué hace el ValidationPipe · Las opciones que importan · Dónde
+            falla en silencio · La config, en el arranque · Por qué forRootAsync</td>
+        </tr>
+        <tr>
+          <td><a href="../lessons/0705-persistencia-testing-estructura.html">Testing y estructura</a></td>
+          <td>Por qué acá el testing es distinto · Qué testeo en cada nivel · La trampa del
+            cableado · Dónde va la transacción · La regla que no negocio · Estructura, en dos
+            decisiones</td>
+        </tr>
+        <tr>
+          <td><a href="../lessons/0706-fuera-del-request-y-performance.html">Fuera del request</a></td>
+          <td>El hilo común · Transportes y garantías · Colas, y lo que traen con ellas · GraphQL,
+            si tenés muchos clientes · Tiempo real y el adapter · Dónde se va el tiempo · El
+            adapter, con números</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="fuentes">Fuentes</h2>
+
+  <ul class="tight">
+    <li><a href="https://docs.nestjs.com/faq/request-lifecycle">Request lifecycle</a>, el único
+      lugar con el orden numerado completo.</li>
+    <li><a href="https://docs.nestjs.com/fundamentals/injection-scopes">Injection scopes</a>,
+      incluida la sección de durable providers.</li>
+    <li><a href="https://docs.nestjs.com/fundamentals/custom-providers">Custom providers</a>,
+      sección <em>DI fundamentals</em>.</li>
+    <li><a href="https://docs.nestjs.com/techniques/validation">Validation</a> y
+      <a href="https://docs.nestjs.com/techniques/configuration">Configuration</a>.</li>
+    <li><a href="https://docs.nestjs.com/fundamentals/testing">Testing</a>, sección
+      <em>Overriding globally registered enhancers</em>.</li>
+    <li><a href="https://docs.nestjs.com/techniques/performance">Performance (Fastify)</a>, de
+      donde sale el "2x" que conviene matizar.</li>
+  </ul>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="../lessons/0701-modulos-y-contenedor-di.html">Lección 07.1</a>
+    <a href="../lessons/0706-fuera-del-request-y-performance.html">Lección 07.6</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>

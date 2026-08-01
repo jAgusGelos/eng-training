@@ -1,0 +1,19 @@
+status: ok
+finished_at: 2026-07-31T01:37:51-03:00
+outputs:
+  - lessons/0301-indices-estructura-y-costo.html
+  - lessons/0302-algoritmos-de-join.html
+  - lessons/0303-transacciones-aislamiento-locks.html
+  - lessons/0304-agregacion-ventanas-null.html
+  - lessons/0305-sql-a-escala.html
+  - reference/sql.html
+  - research/manifest-sql.json
+  - research/resources-sql.md
+  - learning-records/sql-0001-lo-que-revelo-medirlo.md
+  - assets/sql-btree.css
+  - assets/sql-btree.js
+  - assets/sql-txn.css
+  - assets/sql-txn.js
+  - assets/sql-dtree.js
+  - assets/sql-plans.js
+notes: 5 lecciones (0301-0305) mas reference/sql.html, todo medido en PostgreSQL 16.13 real; 8 afirmaciones del corpus o del saber comun no sobrevivieron a la medicion (idle-in-transaction no bloatea en Read Committed sin XID, el limite de joins es join_collapse_limit=8 y no geqo_threshold=12, el nested loop forzado gano 106ms vs 198ms del hash join, la regla del 5% predice filas y no disco, Index Cond aparece tambien sobre columnas que no acotan la entrada, REFRESH CONCURRENTLY no fue mas lento pero evita 277ms de bloqueo al lector, particionar no mejoro la lectura, y LATERAL le gano a la window function en top-N por grupo); pedido para el orquestador: exponer window.DecisionTree = { trees: TREES } en assets/decision-tree.js para que assets/sql-dtree.js deje de duplicar su logica de montaje (assets/sql-plans.js ya extiende plan-explorer.js sin tocarlo y sirve de referencia para las otras sesiones); ajustar docnav de 0301 (apunta atras a 0004) y de 0305 (apunta adelante a reference/sql.html) al armar el indice final; container teach-pg-sql bajado.

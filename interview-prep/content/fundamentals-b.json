@@ -1,0 +1,465 @@
+{
+  "topic": "fundamentals",
+  "questions": [
+    {
+      "n": 11,
+      "id": "fundamentals-11",
+      "tag": "XSS",
+      "question": "What is an XSS attack and how do you prevent it?",
+      "intuition": {
+        "line": "Your data ends up somewhere the browser reads as code, and then it runs with your users' session.",
+        "say": "Cross-site scripting happens when something a user typed gets rendered in a way the browser interprets as script rather than text. The attacker's code then runs inside your page, with your origin, with your user's session, so it can read their cookies, call your A P I as them, or quietly send everything on the page somewhere else. The instinct is to filter dangerous input on the way in, and that is the weak defence, because at input time you do not know where that value will eventually be rendered. The same string is safe in an H T M L body, dangerous in an attribute, and dangerous in a different way inside a JavaScript block. So the correct fix is contextual encoding on output, where the context is known. React does that automatically for interpolated values, which removes most cases, and leaves three specific holes: dangerouslySetInnerHTML, a U R L bound to user data, and any H T M L from a rich text editor."
+      },
+      "headline": "Attacker-controlled data is executed as code in the victim's browser: prevented by contextual output encoding, not input filtering.",
+      "points": [
+        {
+          "point": "XSS means untrusted data ends up interpreted as script in another user's browser session.",
+          "say": "Cross-site scripting is when attacker-controlled data is rendered such that the browser interprets it as code. That script runs with the victim's origin and session, so it can read their session, act as them against your A P I, and exfiltrate anything visible on the page. It is not a defacement: it is full account compromise."
+        },
+        {
+          "point": "Three types: stored (persisted in your DB), reflected (echoed from the URL), and DOM-based (client-side sinks).",
+          "say": "There are three variants. Stored X S S is persisted in your database and served to everyone who views that content, which is the most damaging. Reflected is echoed back from a request parameter, typically delivered through a crafted link. And D O M-based never touches the server at all: client-side JavaScript writes untrusted data into a dangerous sink."
+        },
+        {
+          "point": "The fix is contextual output encoding: HTML, attribute, JavaScript and URL contexts each need different escaping.",
+          "say": "The correct defence is contextual output encoding at the point of rendering. H T M L body, attribute values, JavaScript strings and U R Ls each require different escaping rules. Escaping for the wrong context is a common source of bypasses: H T M L-escaping a value that lands inside a script block does not protect it at all."
+        },
+        {
+          "point": "Input sanitization is a weak defence: blocklists get bypassed. Encode on output, where you know the context.",
+          "say": "Filtering input is much weaker, for two reasons. At input time you do not know what context the value will be rendered in. And blocklists of dangerous strings have been bypassed continuously for twenty years: there is always another encoding. Encode on output, where the context is known and the rules are well defined."
+        },
+        {
+          "point": "React escapes by default: the hole is dangerouslySetInnerHTML, href with javascript:, and third-party HTML.",
+          "say": "React escapes interpolated values by default, which removes the majority of cases. The remaining holes are dangerouslySetInnerHTML, an href or src bound to user data where a javascript colon U R L executes on click, and rendering H T M L from a rich text editor or C M S. Those need a sanitizer like DOMPurify."
+        },
+        {
+          "point": "Defence in depth: a strict CSP, HttpOnly cookies, and Trusted Types to block DOM sinks entirely.",
+          "say": "And layer your defences, because you will eventually miss one. A strict content security policy blocks inline script execution. HttpOnly cookies mean injected script cannot read the session token. And Trusted Types, in Chromium, makes assigning a raw string to a dangerous D O M sink throw, which eliminates D O M-based X S S structurally rather than by discipline."
+        }
+      ],
+      "code": {
+        "lang": "tsx",
+        "content": "// ✅ React escapes this automatically\n<div>{userInput}</div>\n\n// ❌ the three real holes\n<div dangerouslySetInnerHTML={{__html: userInput}} />\n<a href={userInput}>link</a>          // javascript:alert(1) executes\nel.innerHTML = userInput;              // DOM-based sink\n\n// ✅ sanitize when you genuinely must render HTML\nimport DOMPurify from 'dompurify';\n<div dangerouslySetInnerHTML={{__html: DOMPurify.sanitize(html)}} />\n\n// ✅ validate URL schemes explicitly\nconst safeHref = /^https?:\\/\\//.test(url) ? url : '#';",
+        "say": "The href case is the one people miss most often, because it looks like ordinary data binding rather than H T M L injection: there is no innerHTML anywhere in sight. But a value of javascript colon alert executes when the user clicks. So any user-supplied U R L needs its scheme validated against an allowlist of http and https, and that check is easy to forget on the fifth link component someone writes."
+      },
+      "tradeoff": {
+        "point": "Trade-off: sanitizing rich text always removes some legitimate formatting. Allowlist the tags you need, never blocklist.",
+        "say": "The trade-off appears with rich text: users want formatting, embeds and links, and every capability you allow is attack surface. The correct approach is an allowlist of specific tags and attributes rather than a blocklist of dangerous ones, because a blocklist has to anticipate every bypass ever invented, and an allowlist only has to enumerate what you actually support."
+      }
+    },
+    {
+      "n": 12,
+      "id": "fundamentals-12",
+      "tag": "CSRF",
+      "question": "What is a CSRF attack and how do you prevent it?",
+      "intuition": {
+        "line": "The browser helpfully attaches your cookies to any request to your bank: including one triggered by a malicious site.",
+        "say": "That helpfulness is the vulnerability. Cookies are attached by origin, not by who initiated the request. So if a user is logged into your application and then visits an attacker's page, a form on that page posting to your endpoint arrives with the user's session cookie already attached, and looks completely legitimate to your server. The attacker cannot read your response, the same-origin policy stops that, and they do not need to. The state change already happened: money transferred, email address changed, resource deleted. That is what distinguishes C S R F from X S S: it is not about stealing data, it is about causing an action. The defences follow from the mechanism. SameSite cookies, now Lax by default, stop the browser attaching cookies on cross-site posts. Anti-C S R F tokens work because the attacker cannot read your page to obtain one. And token-based auth in a header is immune, because browsers do not attach custom headers automatically."
+      },
+      "headline": "The browser attaches cookies automatically, so a malicious site can make authenticated requests on the user's behalf.",
+      "points": [
+        {
+          "point": "The mechanism: browsers send cookies with any request to your domain, including ones initiated by another site.",
+          "say": "Browsers attach cookies based on the destination, not the origin of the request. So a form on an attacker's page that posts to your bank arrives with the victim's session cookie attached and looks entirely legitimate to your server, same cookie, same user, indistinguishable from a real request."
+        },
+        {
+          "point": "The attacker cannot read the response, but they do not need to. The state change already happened.",
+          "say": "The same-origin policy prevents the attacker reading your response, so this is not about stealing data directly. It is about causing a state change: transfer money, change the account email so they can take it over, delete a resource. The action succeeding is the whole attack, and they never need to see the result."
+        },
+        {
+          "point": "Defence 1: SameSite cookies. Lax is now the browser default and blocks cross-site POSTs.",
+          "say": "The first defence is the SameSite cookie attribute, now Lax by default in modern browsers. Lax blocks cookies on cross-site P O S T requests while still allowing them on top-level navigation, which removes the classic attack while keeping inbound links working. Strict is stronger and breaks links from emails."
+        },
+        {
+          "point": "Defence 2: anti-CSRF tokens: a per-session secret the attacker cannot read due to same-origin policy.",
+          "say": "The second defence is a synchronizer token: a secret rendered into your form and validated on submission. The attacker cannot read it, because the same-origin policy prevents them reading your pages, so they cannot construct a valid request. The double-submit cookie pattern is a stateless variant of the same idea."
+        },
+        {
+          "point": "Token-based auth in an Authorization header is immune: headers are not attached automatically.",
+          "say": "If you authenticate with a bearer token in an Authorization header rather than a cookie, C S R F does not apply at all: the browser does not attach custom headers automatically, so your JavaScript must add it, and an attacker's page cannot. That is a genuine advantage of header-based tokens, traded against the X S S risk of storing tokens where script can read them."
+        },
+        {
+          "point": "Do not rely on checking Origin alone, and remember GET must never change state.",
+          "say": "Two supporting rules. Verifying the Origin or Referer header is a useful additional check and not sufficient alone, since those can be absent in some conditions. And G E T requests must never change state: a state-changing G E T can be triggered by a simple image tag, which bypasses several of these protections entirely."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "// SameSite=Lax blocks cross-site POST; Strict breaks inbound links\nres.cookie('session', token, {\n httpOnly: true, // JS cannot read it -> XSS cannot steal it\n secure: true, // HTTPS only\n sameSite: 'lax', // CSRF protection\n maxAge: 3600_000,\n});\n\n// the attack, for reference, no JS needed:\n// <form action=\"https://bank.com/transfer\" method=\"POST\">\n// <input name=\"to\" value=\"attacker\"><input name=\"amount\" value=\"1000\">\n// </form><script>document.forms[0].submit()</script>\n\n// double-submit token: cookie value must match the header\nconst ok = req.cookies['csrf'] === req.headers['x-csrf-token'];",
+        "say": "The commented attack is worth being able to describe from memory, because it makes the point that this requires no vulnerability in your code at all. There is no injection, no compromised dependency: just a logged-in victim visiting any page the attacker controls. That is what makes C S R F conceptually different from X S S and why the defences are completely different too."
+      },
+      "tradeoff": {
+        "point": "Trade-off: SameSite=Strict is the safest and breaks legitimate cross-site navigation. Lax plus tokens is the practical balance.",
+        "say": "The trade-off is usability. SameSite Strict is the strongest setting and it means a user clicking a link to your site from an email or a search result arrives logged out, which is a genuinely poor experience and generates support tickets. Lax as the default, combined with tokens on sensitive state-changing operations, is the balance most production systems settle on."
+      }
+    },
+    {
+      "n": 13,
+      "id": "fundamentals-13",
+      "tag": "CORS",
+      "question": "What is CORS and what problem does it actually solve?",
+      "intuition": {
+        "line": "CORS does not protect your server: it is the browser asking permission to let script read the response.",
+        "say": "This is the most misunderstood topic in web security, and getting it right in an interview is a strong signal. Start from the same-origin policy: by default, JavaScript on one origin cannot read responses from another. That is the restriction. C O R S is the mechanism for selectively relaxing it: your server sends headers saying this origin is allowed to read my responses. So C O R S grants permission; it does not restrict anything. And the consequence people miss: for simple requests, the browser sends the request and your server processes it fully. C O R S only stops the browser handing the response to the calling script. Your server already did the work. Which means C O R S is not an access control mechanism at all: anyone can call your A P I with curl and C O R S is completely irrelevant. Authentication, authorization and rate limiting remain entirely your job, and treating a C O R S policy as security is a genuine misconception."
+      },
+      "headline": "CORS relaxes the same-origin policy: it is the browser asking your server for permission, not a server-side security control.",
+      "points": [
+        {
+          "point": "The same-origin policy blocks scripts from reading responses from a different origin. CORS is how you opt out of that.",
+          "say": "The starting point is the same-origin policy, which stops JavaScript on one origin reading responses from another. Cross-origin resource sharing is the mechanism for selectively relaxing that. So C O R S does not restrict anything: it grants permission that would otherwise be denied by default."
+        },
+        {
+          "point": "Origin = scheme + host + port. Different port or http vs https means a different origin.",
+          "say": "An origin is the triple of scheme, host and port. So localhost on port three thousand and localhost on port eight thousand are different origins, as are the http and https versions of the same host. That is why C O R S appears constantly in local development and confuses people who expect same-machine to mean same-origin."
+        },
+        {
+          "point": "Simple requests go straight through; anything else triggers a preflight OPTIONS first.",
+          "say": "Simple requests, a G E T, or a P O S T with a basic content type, are sent directly, and the browser checks the response headers before exposing the result to your script. Anything else, including a JSON P O S T or any custom header, triggers a preflight OPTIONS request asking permission before the real request is sent."
+        },
+        {
+          "point": "Critically: the request usually still reaches your server. CORS blocks the browser from reading the response.",
+          "say": "The crucial point for a senior answer: for simple requests, your server receives and fully processes the request. The database write happens. C O R S only prevents the browser from handing the response back to the calling script. So it protects the user from having their data read, not your server from being called."
+        },
+        {
+          "point": "It is a browser control, not server security. Authentication and authorization are still entirely your job.",
+          "say": "Which means C O R S is not an access control mechanism. Anyone can call your A P I with curl or a server-side script, where C O R S simply does not exist. Authentication, authorization and rate limiting remain entirely your responsibility, and treating a C O R S policy as protection is a misconception I would gently correct in an interview."
+        },
+        {
+          "point": "Never reflect the Origin header with credentials enabled: that allows any site to make authenticated requests.",
+          "say": "The dangerous misconfiguration is reflecting whatever Origin the request carries while also allowing credentials. That effectively lets any website on the internet make authenticated requests as your logged-in users and read the responses. The specification forbids wildcard with credentials for exactly this reason, and reflecting the origin is the same hole wearing a disguise."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "// ❌ reflecting any origin + credentials = any site can read authenticated data\napp.use(cors({origin: true, credentials: true}));\n\n// ✅ explicit allowlist\napp.use(cors({\n  origin: ['https://app.example.com', 'https://admin.example.com'],\n  credentials: true,\n  methods: ['GET', 'POST', 'PATCH', 'DELETE'],\n  allowedHeaders: ['Content-Type', 'Authorization'],\n  maxAge: 86400,          // cache the preflight for a day\n}));\n\n// preflight flow:\n//   OPTIONS /orders  Origin, Access-Control-Request-Method\n//   -> 204 Access-Control-Allow-Origin/Methods/Headers\n//   then the real request is sent",
+        "say": "The maxAge is a practical detail worth knowing. Without it, the browser sends a preflight before nearly every non-simple request, which doubles your round trips on every A P I call. Caching the preflight for a day removes that entirely and is a free latency win that most people never configure because the default works and nobody looks at the network tab carefully."
+      },
+      "tradeoff": {
+        "point": "Trade-off: a permissive CORS policy makes integration easy and can expose authenticated endpoints. Allowlist explicitly, always.",
+        "say": "The trade-off is convenience against exposure. A wide-open policy makes local development and partner integrations effortless, and it means any page on the internet can read responses from your authenticated endpoints on behalf of a logged-in user. An explicit allowlist, sourced from configuration per environment, costs a few minutes and closes that completely."
+      }
+    },
+    {
+      "n": 14,
+      "id": "fundamentals-14",
+      "tag": "CSP",
+      "question": "What is a Content Security Policy and how do you deploy one?",
+      "intuition": {
+        "line": "It does not stop injection: it stops injected code from running. That is the second line of defence.",
+        "say": "A content security policy is a header telling the browser which sources it may execute scripts from. And the framing that makes it click is that it is explicitly a second line of defence. Your output encoding is what prevents injection. C S P is what saves you when your encoding has a gap, because a missed escape becomes a blocked console error instead of a compromised session. That is enormously valuable, because on any large codebase you will eventually miss one. The core protection is blocking inline scripts, since most X S S payloads are inline. That is also what makes adoption hard, because inline handlers and inline snippets are everywhere in real applications and in every third-party tag. The modern approach is a per-response nonce: a random value on the header and on each of your legitimate script tags, which an injected script cannot know. And you always deploy in Report-Only mode first, because enforcing a policy you have not measured will break your site for users you did not think about."
+      },
+      "headline": "A response header telling the browser which sources of script, style and media it may execute: the strongest XSS mitigation available.",
+      "points": [
+        {
+          "point": "CSP is an allowlist enforced by the browser: only these origins may load scripts, styles, images, frames.",
+          "say": "A content security policy is a response header declaring which sources the browser may load and execute resources from. The browser enforces it, so even if an attacker successfully injects a script tag, it will not execute unless its source is allowed by your policy."
+        },
+        {
+          "point": "It is defence in depth: it does not stop injection, it stops the injected code from executing.",
+          "say": "It is explicitly a second line of defence, and framing it that way matters. It does not prevent injection: your encoding does that. What it does is prevent injected code from executing, so a missed escape becomes a blocked console error rather than a compromised session. On a large codebase you will eventually miss one."
+        },
+        {
+          "point": "Blocking inline scripts is the core protection, and the hardest part to adopt on an existing site.",
+          "say": "The core protection is blocking inline scripts, since most X S S payloads are inline. That is also what makes adoption hard on an existing application, because inline event handlers and inline script blocks are extremely common in legacy templates and in nearly every third-party snippet you were asked to add."
+        },
+        {
+          "point": "Nonce-based CSP is the modern approach: a per-response random value that only your own scripts carry.",
+          "say": "The modern approach is nonce-based. You generate a random value per response, put it in the header and on each legitimate script tag, and the browser executes only scripts carrying that nonce. An injected script cannot know it, because it is regenerated on every single response."
+        },
+        {
+          "point": "strict-dynamic lets a trusted script load its dependencies, which makes CSP workable with real bundlers.",
+          "say": "Pair the nonce with strict-dynamic, which says a script you already trusted may load further scripts. Without it, maintaining an allowlist of every C D N and every dynamically imported chunk is unmanageable with modern bundlers, and that is precisely why so many early C S P deployments were abandoned as unworkable."
+        },
+        {
+          "point": "Roll it out in Report-Only mode first, collect violations, then enforce. Never enforce on day one.",
+          "say": "Deploy with the Report-Only header first. The browser reports what would have been blocked without breaking anything, so you collect real violations from real users for a week or two, fix the legitimate ones, and only then switch to enforcement. Enforcing a policy you have not measured will break your site for some segment of users you never considered."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "// nonce-based, per response\nconst nonce = crypto.randomBytes(16).toString('base64');\nres.setHeader('Content-Security-Policy', [\n  `script-src 'nonce-${nonce}' 'strict-dynamic' https:`,\n  \"object-src 'none'\",           // kills Flash/plugin vectors\n  \"base-uri 'none'\",             // prevents <base> tag hijacking\n  \"frame-ancestors 'none'\",      // clickjacking protection\n  \"require-trusted-types-for 'script'\",   // blocks DOM XSS sinks\n  'report-uri /csp-report',\n].join('; '));\n\n// then in the template\n<script nonce=\"${nonce}\">/* only this runs */</script>\n\n// roll out safely:\n// Content-Security-Policy-Report-Only: ...  -> collect -> then enforce",
+        "say": "Two directives people forget and both matter. Base-uri none, because injecting a base tag can redirect every relative script U R L on the page to an attacker's server, which bypasses an otherwise well-constructed policy. And frame-ancestors, which is the modern replacement for the X-Frame-Options header and is what actually protects you from clickjacking."
+      },
+      "tradeoff": {
+        "point": "Trade-off: a strict CSP breaks inline scripts, some analytics and many third-party widgets. That friction is the security.",
+        "say": "The trade-off is real friction with third parties. Analytics, tag managers, chat widgets and A B testing tools frequently inject inline scripts and will break. That friction is exactly the protection working as designed, but it means C S P adoption is partly a negotiation with marketing about which vendors are worth an exception, which is why Report-Only mode and real violation data matter so much for having that conversation productively."
+      }
+    },
+    {
+      "n": 15,
+      "id": "fundamentals-15",
+      "tag": "DDoS",
+      "question": "What is a DDoS attack and how do you defend against one?",
+      "intuition": {
+        "line": "You cannot block your way out of a hundred thousand sources: the defence has to be upstream and behavioural.",
+        "say": "The distributed part is what makes this hard. One attacker from one address is a firewall rule. A hundred thousand compromised devices, each sending traffic that looks individually plausible, cannot be filtered by source: you have to distinguish by behaviour, and at a scale that overwhelms your own capacity to even inspect it. Which leads to the key insight: for volumetric attacks the defence is not in your application at all. If the traffic saturates your network link, it never reaches your code, so nothing you write matters: you need a provider with far more capacity absorbing it upstream, and your origin must not be directly reachable, or attackers simply route around the protection. Where your application does matter is layer seven attacks: requests that look completely legitimate but target your most expensive endpoint. There the defences are rate limiting by identity, aggressive caching, strict timeouts, and load shedding: rejecting fast when saturated rather than queueing until you collapse."
+      },
+      "headline": "Overwhelm a system from many sources: defended in layers, mostly at the edge, long before the traffic reaches your application.",
+      "points": [
+        {
+          "point": "Distributed means many sources, so you cannot simply block an IP: that is what makes it hard.",
+          "say": "The distributed part is what makes it difficult. A single-source flood is trivially blocked by a firewall rule. Traffic from a botnet of a hundred thousand addresses, each looking individually plausible, cannot be filtered that way: you have to distinguish by behaviour, at a volume that may exceed your ability to inspect it."
+        },
+        {
+          "point": "Volumetric attacks saturate bandwidth, often amplified via DNS or NTP reflection. Only your provider can absorb these.",
+          "say": "Volumetric attacks aim to saturate your network capacity, often using amplification: a small spoofed request to a D N S or N T P server that replies with a much larger response to the victim. You cannot defend against these yourself, because the traffic fills the pipe before reaching you. That is what scrubbing providers exist for."
+        },
+        {
+          "point": "Protocol attacks (SYN flood) exhaust connection state; application attacks (layer 7) look like real requests.",
+          "say": "Protocol attacks like a S Y N flood exhaust connection tracking state rather than bandwidth. Application-layer attacks are the subtlest: they send requests that look entirely legitimate but target your most expensive endpoint, a complex search, a report generation, so a modest request rate consumes all your capacity."
+        },
+        {
+          "point": "The primary defence is a CDN or scrubbing service absorbing traffic before it reaches your origin.",
+          "say": "The primary defence is not in your application. It is a C D N or scrubbing service in front, absorbing and filtering traffic across a network far larger than yours. And critically, your origin must not be directly reachable: if attackers discover your origin address, they route around the protection entirely and it was worth nothing."
+        },
+        {
+          "point": "At the app layer: rate limiting per identity, caching, timeouts, and shedding load rather than queueing it.",
+          "say": "At the application layer the tools are rate limiting keyed by user or A P I key rather than just address, aggressive caching so repeated requests never reach your database, strict timeouts on everything, and load shedding: returning a fast five hundred three when saturated rather than queueing requests until the process collapses."
+        },
+        {
+          "point": "Design for graceful degradation: shed expensive features first and keep the core service alive.",
+          "say": "And design for degradation. Under extreme load, disable the expensive optional features, recommendations, search suggestions, personalization, and keep the core path alive. Serving a reduced experience to everyone beats serving nothing to anyone, and having those switches built and tested before the incident is what makes it possible at three in the morning."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "// layered defence, cheapest first\n// 1. CDN/WAF absorbs volumetric traffic (origin IP must stay hidden)\n// 2. edge rate limiting per IP / ASN / fingerprint\n// 3. application rate limiting per authenticated identity\n// 4. cache aggressively so repeats never touch the DB\n// 5. shed load rather than queue it\n\n// sliding-window limit, keyed by identity not just IP\nconst key = `rl:${userId ?? ip}`;\nconst count = await redis.incr(key);\nif (count === 1) await redis.expire(key, 60);\nif (count > LIMIT) throw new HttpException('Too Many Requests', 429);\n\n// shed load instead of collapsing\nif (eventLoopLagMs > 200) return res.status(503)\n  .set('Retry-After', '5').send();   // fast, cheap rejection",
+        "say": "The load-shedding block at the bottom is the part teams skip and it matters enormously. When a service is saturated, accepting requests and queueing them makes everything slower for everyone and eventually kills the process. Rejecting immediately with a five hundred three and a Retry-After keeps the service alive and lets your remaining healthy capacity actually serve someone rather than everyone timing out."
+      },
+      "tradeoff": {
+        "point": "Trade-off: aggressive filtering blocks real users. A CAPTCHA wall stops attacks and costs conversions: tune per endpoint.",
+        "say": "The trade-off is false positives. Aggressive filtering, CAPTCHA challenges and strict rate limits stop attacks and also block legitimate users: everyone behind a corporate network shares one address, and a challenge on your signup page measurably costs conversions. So the response should be graduated: strict limits on expensive and abusable endpoints like login and search, generous limits on ordinary reads, and challenges only when behavioural signals justify them."
+      }
+    },
+    {
+      "n": 16,
+      "id": "fundamentals-16",
+      "tag": "Load balancers",
+      "question": "What is a load balancer and what should you know about how it distributes traffic?",
+      "intuition": {
+        "line": "The interesting part is not distributing requests: it is the health check deciding who gets them.",
+        "say": "Distributing requests across instances is the easy part, and it is not where the engineering is. The engineering is in the health check, and there is a genuine tension in it. Make the check too shallow, just confirm the process is listening, and the balancer happily routes traffic to an instance whose database connection is dead, so users get errors from a server that reports itself healthy. Make it too deep, check every dependency, and when one shared dependency has a blip, every instance marks itself unhealthy simultaneously and the balancer has nowhere to send anything. You turned a degradation into a total outage. The resolution is separating liveness from readiness. Liveness answers should I be restarted, and stays shallow. Readiness answers should I receive traffic, and can check dependencies. Conflating them means a database blip triggers a restart loop, which is how a five-minute problem becomes an hour-long one."
+      },
+      "headline": "It spreads requests across healthy instances: the algorithm, the health checks and the session handling are what actually matter.",
+      "points": [
+        {
+          "point": "It gives you horizontal scaling plus availability: instances can fail or be replaced without downtime.",
+          "say": "A load balancer distributes requests across several backend instances, giving you two things: horizontal scale, because you add capacity by adding instances, and availability, because an unhealthy instance is removed from rotation automatically and deploys can roll without dropping traffic."
+        },
+        {
+          "point": "Layer 4 balances on TCP (fast, protocol-agnostic); layer 7 understands HTTP and can route by path or header.",
+          "say": "Layer four balancing operates on T C P, forwarding packets without inspecting content: extremely fast and protocol-agnostic. Layer seven understands H T T P, so it can route by path, host or header, terminate T L S, and retry idempotent requests. Most application traffic uses layer seven for that flexibility."
+        },
+        {
+          "point": "Algorithms: round robin, least connections, weighted, and consistent hashing for cache affinity.",
+          "say": "Round robin is the simple default. Least connections is usually better in practice, because it accounts for requests taking different amounts of time: round robin will cheerfully keep sending new work to an instance already stuck on slow requests. Weighted handles instances of different sizes, and consistent hashing routes the same key to the same instance for cache locality."
+        },
+        {
+          "point": "Health checks are critical: too shallow routes to broken instances, too deep and one dependency fails everything.",
+          "say": "Health checks are where the real engineering is. A check that only confirms the process is listening will route traffic to an instance whose database connection is dead. But a check verifying every dependency means one shared dependency failing marks every instance unhealthy at once, and the balancer has nowhere left to send traffic."
+        },
+        {
+          "point": "So separate liveness from readiness: liveness means restart me, readiness means stop sending traffic.",
+          "say": "The resolution is separating liveness from readiness. Liveness answers should I be restarted: keep it shallow, checking only that the process itself is functioning. Readiness answers should I receive traffic, and that can check critical dependencies. Conflating them causes restart loops during a database blip, which turns a degradation into a full outage."
+        },
+        {
+          "point": "Sticky sessions solve WebSocket handshakes and break even load distribution. Prefer stateless instances.",
+          "say": "Session affinity pins a client to one instance. It is necessary for Socket dot io's polling handshake and for any in-memory session state, and it undermines even distribution and makes deploys disruptive: every instance you replace disconnects its pinned users. The better answer is stateless instances with session state in Redis, so any instance can serve any request."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "// liveness: shallow. \"Am I alive?\" -> restart me if not\napp.get('/healthz', (_, res) => res.send('ok'));\n\n// readiness: dependencies. \"Should I get traffic?\"\napp.get('/readyz', async (_, res) => {\n  try {\n    await Promise.all([db.query('SELECT 1'), redis.ping()]);\n    res.send('ready');\n  } catch { res.status(503).send('not ready'); }\n});\n\n// graceful shutdown: stop taking traffic BEFORE closing connections\nprocess.on('SIGTERM', async () => {\n  isShuttingDown = true;        // readiness starts failing\n  await sleep(5000);            // let the LB notice and drain\n  await server.close();         // then finish in-flight requests\n  await db.destroy();\n});",
+        "say": "The graceful shutdown is the part that causes real deploy errors when it is missing. If you close the server immediately on S I G T E R M, the load balancer is still routing requests to you for several seconds and those users get connection errors on every single deploy. Failing readiness first, waiting for the balancer to notice and drain you, then closing, is what makes deploys genuinely invisible to users."
+      },
+      "tradeoff": {
+        "point": "Trade-off: the load balancer is itself a single point of failure and a latency hop. It needs redundancy and health monitoring too.",
+        "say": "The trade-off worth naming is that the load balancer becomes a critical dependency and an extra network hop. Managed offerings handle their own redundancy, and a self-managed one needs its own failover, typically D N S-level or a floating address, otherwise you have carefully eliminated every single point of failure except the one component sitting in front of all of them."
+      }
+    },
+    {
+      "n": 17,
+      "id": "fundamentals-17",
+      "tag": "CDN",
+      "question": "What is a CDN and what does it actually do for you?",
+      "intuition": {
+        "line": "Latency is bounded by the speed of light: the only fix is being physically closer.",
+        "say": "That is the argument, and it is not an engineering opinion, it is physics. A round trip from Buenos Aires to a server in Virginia is well over a hundred milliseconds no matter how fast your server is, and T C P plus T L S handshakes multiply that before a single byte of content moves. No amount of optimization removes distance. A C D N puts a copy of your content in a location near the user, so the distance shrinks and everything built on top of it gets faster. The second benefit is equally valuable and less discussed: origin offload. A ninety-five percent hit rate means your servers handle one request in twenty, which changes your capacity planning entirely and is what lets a small origin survive a viral traffic spike. And the technique that removes the hard part, invalidation, is content-hashed filenames: if the U R L changes when the content changes, you can cache forever and never invalidate anything."
+      },
+      "headline": "Geographically distributed caches serving content near the user: the wins are latency, origin offload and absorbing attacks.",
+      "points": [
+        {
+          "point": "The physical argument: latency is bounded by the speed of light. 200ms round trips do not go away with faster servers.",
+          "say": "The fundamental argument is physics. A round trip from South America to a server in Virginia is well over a hundred milliseconds regardless of how fast the server is, and the T C P and T L S handshakes multiply it. Serving from a nearby edge location is the only way to remove distance from the equation."
+        },
+        {
+          "point": "Static assets are the obvious win: images, JS, CSS, fonts and video cached at the edge.",
+          "say": "The obvious use is static assets: images, JavaScript bundles, style sheets, fonts and video. Those are identical for every user, highly cacheable, and usually the bulk of your bytes. Serving them from the edge removes most of the load time and most of the traffic from your origin at once."
+        },
+        {
+          "point": "Origin offload matters as much: a 95% cache hit rate means your servers handle 5% of the requests.",
+          "say": "Origin offload is just as valuable as latency. A ninety-five percent hit rate means your infrastructure handles one request in twenty. That changes your capacity planning entirely, and it is what lets a modest origin survive a traffic spike from a viral post without falling over."
+        },
+        {
+          "point": "Cache-Control is the contract: max-age for freshness, stale-while-revalidate to serve instantly while refreshing.",
+          "say": "The control surface is H T T P caching headers. Max-age sets freshness, s-maxage targets shared caches specifically, and stale-while-revalidate is the powerful one: it lets the edge serve a slightly stale response instantly while fetching a fresh one in the background, so users never wait for a revalidation."
+        },
+        {
+          "point": "Immutable assets plus content-hashed filenames means you never invalidate: a new build is a new URL.",
+          "say": "The pattern that removes cache invalidation entirely is content-hashed filenames with a one-year immutable cache. A new build produces a new file name, so there is nothing to invalidate: the H T M L points at the new U R L and the old one simply stops being requested. That is why bundlers hash their output by default."
+        },
+        {
+          "point": "Modern CDNs do more: TLS termination, compression, image transformation, WAF, and edge compute.",
+          "say": "And a modern C D N is more than a cache. It terminates T L S close to the user, removing handshake round trips. It compresses, transforms and resizes images on the fly, filters attacks with a web application firewall, and runs code at the edge for redirects, authentication checks and personalization without ever reaching your origin."
+        }
+      ],
+      "code": {
+        "lang": "bash",
+        "content": "# content-hashed asset: never revalidated, never invalidated\nCache-Control: public, max-age=31536000, immutable\n\n# HTML: must revalidate, but serve instantly meanwhile\nCache-Control: public, max-age=0, s-maxage=60, stale-while-revalidate=600\n\n# personalized: never store in a shared cache\nCache-Control: private, no-store\n\n# API response cached at the edge, with tag-based purge\nCache-Control: public, s-maxage=300\nCache-Tag: product-123, category-shoes\n# then: purge by tag when the product changes",
+        "say": "The second header is the pattern I use for H T M L and it is worth understanding. The browser always revalidates, so users get updates promptly. The C D N serves its cached copy for a minute, and then keeps serving a stale copy for up to ten minutes while it refreshes in the background. So users effectively never wait on your origin, even in the moment right after the cache expires."
+      },
+      "tradeoff": {
+        "point": "Trade-off: caching is easy and invalidation is not. A wrong cached response can persist globally for as long as its TTL.",
+        "say": "The trade-off is that a mistake propagates globally. Caching a personalized or authenticated response at the edge means serving one user's data to everyone, worldwide, until it expires, and that is a real and recurring incident class, not a theoretical one. So the discipline is explicit Cache-Control on every response rather than relying on defaults, private or no-store on anything user-specific, and tag-based purging so you can correct a mistake in seconds rather than waiting out a T T L."
+      }
+    },
+    {
+      "n": 18,
+      "id": "fundamentals-18",
+      "tag": "REST vs GraphQL",
+      "question": "What are the trade-offs between a REST API and a GraphQL API?",
+      "intuition": {
+        "line": "REST gets HTTP caching for free. GraphQL gets exactly the fields the client asked for. You cannot have both.",
+        "say": "That is the trade in one sentence. REST maps resources to U R Ls and uses H T T P verbs, which means the entire ecosystem, browsers, proxies, C D Ns, monitoring, already understands your A P I with no configuration. A G E T to a U R L is cacheable by definition, so C D N caching and conditional requests come free. GraphQL gives up all of that: everything is a P O S T to one endpoint, so no H T T P layer can cache anything, and you rebuild caching at the field level in the client. In exchange, the client gets exactly the fields it needs across several resources in one round trip, which for a mobile client on a slow network is a genuine improvement. So the decision is about how many clients you have and how different their needs are. Many diverse clients over a rich graph: GraphQL earns it. One web client: you took on the complexity and got flexibility nobody is using."
+      },
+      "headline": "REST is resources with HTTP semantics and free caching; GraphQL is one flexible endpoint that moves complexity to the server.",
+      "points": [
+        {
+          "point": "REST maps resources to URLs and uses HTTP verbs and status codes as the contract.",
+          "say": "REST models resources as U R Ls and uses H T T P verbs and status codes as its semantics. That means the whole existing ecosystem, proxies, C D Ns, browsers, monitoring tools, load balancers, already understands your A P I without any special configuration or plugins."
+        },
+        {
+          "point": "That gives you HTTP caching, CDN caching and conditional requests essentially for free.",
+          "say": "The biggest practical advantage is caching. Because a G E T to a U R L is cacheable by definition, C D Ns, browsers and reverse proxies cache it with no work from you, and E Tags give you conditional requests. GraphQL posts everything to one endpoint, so none of that applies and caching must be rebuilt at the field level."
+        },
+        {
+          "point": "REST's weaknesses: over-fetching, under-fetching, and version churn as clients diverge.",
+          "say": "REST's weaknesses are over-fetching, where an endpoint returns forty fields for a list that needs three, and under-fetching, where a screen needs four sequential calls. And as clients diverge you accumulate either bespoke endpoints for each one or versioned endpoints you must maintain."
+        },
+        {
+          "point": "GraphQL solves that: one request, exactly the fields you need, across multiple resources.",
+          "say": "GraphQL addresses both directly. One request returns exactly the requested fields across several related resources, so a mobile client transfers only what it uses and makes one round trip instead of four. The schema is also strongly typed and introspectable, which gives genuinely excellent tooling."
+        },
+        {
+          "point": "The costs land on the server: N+1 resolvers, query complexity limits, and per-field authorization.",
+          "say": "The costs move to the server. N plus one resolution requires DataLoader everywhere. Arbitrary client queries mean you must enforce depth and complexity limits or one request can exhaust your database. Authorization becomes per-field. And error handling is unusual: a partial failure returns two hundred with an errors array, which surprises every client developer once."
+        },
+        {
+          "point": "Decide on client diversity: many clients over a rich graph favours GraphQL; few clients and a stable shape favours REST.",
+          "say": "My decision rule is client diversity. Many independent clients, web, mobile, partners, each needing different shapes of a richly connected graph is where GraphQL earns its complexity. One or two clients with a stable, largely flat shape is better served by REST. And t R P C is now a strong third option when client and server are one TypeScript codebase."
+        }
+      ],
+      "code": {
+        "lang": "bash",
+        "content": "# REST: 4 round trips, over-fetches on every one\nGET /orders/42                 # 40 fields, you need 3\nGET /orders/42/items\nGET /customers/7\nGET /customers/7/address\n\n# GraphQL: 1 round trip, exactly the fields needed\nquery { order(id: 42) {\n  total\n  items { sku qty }\n  customer { name address { city } }\n}}\n\n# But: REST gets this for free, GraphQL does not\nCache-Control: public, s-maxage=300\nETag: \"a1b2c3\"      -> 304 Not Modified on revalidation",
+        "say": "This contrast is the whole argument on one screen. GraphQL's win on round trips and payload size is real and significant on mobile: four sequential requests on a slow connection is a visibly slower screen. And the caching REST gets for free is equally real, and rebuilding it is one of the genuine ongoing costs of adopting GraphQL that rarely appears in the initial evaluation."
+      },
+      "tradeoff": {
+        "point": "Trade-off: GraphQL trades server complexity for client flexibility. If you have one client, you paid the cost and got no benefit.",
+        "say": "The summary is that GraphQL trades server complexity for client flexibility, and whether that is a good trade depends entirely on how many clients you have and how different their needs are. Adopting it for a single web client means taking on N plus one management, complexity budgets and harder caching in exchange for flexibility that nobody is exercising, which is a cost with no matching benefit."
+      }
+    },
+    {
+      "n": 19,
+      "id": "fundamentals-19",
+      "tag": "HTTP caching",
+      "question": "Explain HTTP caching. What is the difference between max-age, ETag and stale-while-revalidate?",
+      "intuition": {
+        "line": "Freshness means do not even ask. Validation means ask cheaply. The third option is answer now, ask afterwards.",
+        "say": "H T T P caching has two mechanisms and one modern addition, and separating them makes the headers stop looking arbitrary. Freshness is the strongest: with max-age, the cache serves the response with no network request at all. Zero latency, and the risk that the content changed and you do not know. Validation is the fallback: once stale, the cache asks the server has this changed, sending the E Tag, and gets back a tiny three hundred four if not. You still pay a round trip, and you save the payload. And then stale-while-revalidate gives you both: serve the stale copy instantly and refresh in the background, so the user never waits for a revalidation. Beyond those, the directive people get wrong is no-cache, which does not mean do not cache: it means store it but always revalidate. If you actually mean never store this, that is no-store, and confusing them on a banking page is a real mistake."
+      },
+      "headline": "Freshness lets a cache answer without asking; validation lets it confirm cheaply: combine both for correctness and speed.",
+      "points": [
+        {
+          "point": "Freshness (max-age): the cache serves the response with no network request at all until it expires.",
+          "say": "Freshness is the strongest form. With max-age, the cache serves the response directly with no network request whatsoever, which is the fastest possible outcome: zero latency. The risk is staleness, since the cache has no way to know the resource changed before it expires."
+        },
+        {
+          "point": "Validation (ETag / Last-Modified): the cache asks 'has this changed?' and gets a tiny 304 if not.",
+          "say": "Validation is the fallback. Once the response is stale, the cache sends a conditional request with an If-None-Match header carrying the E Tag. If nothing changed, the server responds three hundred four with no body at all. You still pay the round trip, and you save transferring the payload, which for a large resource is most of the cost."
+        },
+        {
+          "point": "stale-while-revalidate: serve the stale copy instantly, refresh in the background. Best of both.",
+          "say": "stale-while-revalidate is the modern addition that gets you both properties. Once stale, the cache serves the old copy immediately while fetching a fresh one in the background. The user never waits for a revalidation, and the next request gets fresh content. For H T M L and A P I responses that tolerate slight staleness, it is transformative."
+        },
+        {
+          "point": "public vs private matters: private stops shared caches storing personalized responses.",
+          "say": "The public and private directives control who may store the response. Private means only the user's own browser, never a shared cache or C D N. Getting that wrong on an authenticated response means a C D N serves one user's data to another: a serious and depressingly common incident."
+        },
+        {
+          "point": "no-cache does not mean do not cache: it means store it but always revalidate. no-store means never store.",
+          "say": "This naming trips people up constantly. No-cache means you may store this but must revalidate before every use. No-store means never write it to disk or memory at all. For genuinely sensitive data, banking pages, tokens, personal records, you want no-store, and using no-cache there is a real mistake with real consequences."
+        },
+        {
+          "point": "s-maxage targets shared caches specifically, so the CDN and the browser can have different TTLs.",
+          "say": "s-maxage lets you set a different lifetime for shared caches than for browsers. The typical pattern is max-age zero so the browser always checks, with s-maxage of sixty so the C D N absorbs the load. You get near-instant responses and can still purge centrally, because you only have to invalidate the C D N rather than wait out every browser's cache."
+        }
+      ],
+      "code": {
+        "lang": "bash",
+        "content": "# hashed asset: never changes, never revalidate\nCache-Control: public, max-age=31536000, immutable\n\n# HTML: browser revalidates, CDN absorbs load, nobody waits\nCache-Control: public, max-age=0, s-maxage=60, stale-while-revalidate=600\n\n# authenticated page: shared caches must NOT store it\nCache-Control: private, no-store\n\n# validation exchange\n# ->  GET /api/orders   If-None-Match: \"a1b2c3\"\n# <-  304 Not Modified            (no body: bytes saved, round trip paid)\n\n# ETag comes from the content, not the timestamp\nres.setHeader('ETag', `\"${createHash('sha1').update(body).digest('hex')}\"`);",
+        "say": "The second line is the configuration I reach for on almost every dynamic page, and it is worth understanding why each part is there. Max-age zero means the browser always checks, so users see updates promptly. S-maxage sixty means the C D N absorbs the traffic so origin load stays low. And stale-while-revalidate means nobody ever waits for the refresh: the three directives together give you fresh content and near-zero latency."
+      },
+      "tradeoff": {
+        "point": "Trade-off: longer TTLs cut load and increase the window of stale or wrong content. Version URLs so you never need to invalidate.",
+        "say": "The trade-off is freshness against load, and the way to escape it entirely is versioned U R Ls. If the U R L changes whenever the content changes, you can cache forever and never invalidate anything, because a new version is simply a different resource that was never cached. That is why content-hashed filenames are standard for assets, and where you can apply the same idea to A P I resources, you should."
+      }
+    },
+    {
+      "n": 20,
+      "id": "fundamentals-20",
+      "tag": "Rate limiting",
+      "question": "How would you implement rate limiting for an API?",
+      "intuition": {
+        "line": "Pick the algorithm for the burst behaviour you want, and key it by identity, because IP addresses lie.",
+        "say": "Two decisions matter and people usually only think about the first. The algorithm decides how bursts behave. A fixed window counter is simplest and has a boundary problem: a client can send the full limit at the end of one window and again at the start of the next, achieving double the intended rate in two seconds. A sliding window log is exact and costs memory proportional to traffic, which is worst exactly when you need it most. Token bucket is usually what you want: tokens refill at a steady rate up to a maximum, which permits a legitimate burst while enforcing the average. The second decision is the key, and it matters more than people think. Limiting by I P alone punishes everyone behind a corporate network, who share one address, and does nothing against an attacker with I P v six, who has effectively unlimited addresses. Key by A P I key or user id where you have one."
+      },
+      "headline": "Choose the algorithm for the burst behaviour you want, key it by identity rather than IP, and enforce it at the edge.",
+      "points": [
+        {
+          "point": "Fixed window is simplest and allows a 2x burst at the boundary: 100 at 11:59:59 and 100 at 12:00:00.",
+          "say": "The fixed window counter is the simplest: a counter per key per minute. Its flaw is the boundary problem: a client can send the full limit at the very end of one window and the full limit at the start of the next, achieving double the intended rate across a two-second span."
+        },
+        {
+          "point": "Sliding window log is exact but stores a timestamp per request: memory grows with traffic.",
+          "say": "A sliding window log fixes that by storing a timestamp per request and counting those within the window. It is exact, and it costs memory proportional to request volume, which is worst precisely when you are under attack and need it most, so it does not scale well as a defence."
+        },
+        {
+          "point": "Token bucket is the usual production choice: a steady refill rate with a bucket size that permits controlled bursts.",
+          "say": "Token bucket is what I would usually ship. Tokens refill at a constant rate up to a maximum, and each request consumes one. That models real usage well: it allows a legitimate burst up to the bucket size while enforcing the average rate over time, which is generally what you actually want rather than a hard cliff."
+        },
+        {
+          "point": "Key by identity, not just IP: shared NAT means one office looks like one client, and IPv6 makes per-IP limits useless.",
+          "say": "Keying matters as much as the algorithm. Limiting by address alone punishes everyone behind a corporate network or a mobile carrier gateway, who share one address and collectively hit your limit. And an attacker with I P v six has effectively unlimited addresses, so it does not stop them. Key by A P I key or user id where you have one."
+        },
+        {
+          "point": "Different limits per endpoint: login and search are expensive and abusable, a health check is not.",
+          "say": "Apply different limits per endpoint by cost and risk. Login needs tight limits to resist credential stuffing. Expensive search or report endpoints need protection from accidental abuse. A cheap cached read can be generous. One global limit is either too strict for normal use or too loose to protect anything."
+        },
+        {
+          "point": "Always return 429 with Retry-After and RateLimit headers: a well-behaved client can then back off correctly.",
+          "say": "And communicate the limits. Return four twenty-nine with a Retry-After header and the standard RateLimit headers showing limit, remaining and reset. A client that can see its budget backs off correctly; one that cannot retries immediately and makes the problem worse. Rate limiting without feedback creates retry storms."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "// token bucket in Redis, atomic via Lua (no read-modify-write race)\nconst LUA = `\nlocal tokens = tonumber(redis.call('HGET', KEYS[1], 'tokens') or ARGV[1])\nlocal last   = tonumber(redis.call('HGET', KEYS[1], 'ts') or ARGV[4])\nlocal refill = (ARGV[4] - last) * ARGV[2]\ntokens = math.min(tonumber(ARGV[1]), tokens + refill)\nif tokens < 1 then return {0, tokens} end\ntokens = tokens - 1\nredis.call('HSET', KEYS[1], 'tokens', tokens, 'ts', ARGV[4])\nredis.call('EXPIRE', KEYS[1], ARGV[3])\nreturn {1, tokens}`;\n\nconst [allowed, left] = await redis.eval(LUA, 1,\n  `rl:${userId ?? ip}:${route}`, capacity, refillPerMs, ttl, Date.now());\n\nif (!allowed) {\n  res.set({'Retry-After': '1', 'RateLimit-Remaining': '0'});\n  throw new HttpException('Too Many Requests', 429);\n}",
+        "say": "The Lua script is the important detail and the reason this is correct. Reading the counter and then writing it back in two separate commands is a race: under concurrency several requests read the same value and all of them pass the check, so your limit of a hundred lets through four hundred. Lua executes atomically inside Redis, so the check and the decrement cannot interleave. That is exactly the kind of detail that separates a working rate limiter from one that looks like it works."
+      },
+      "tradeoff": {
+        "point": "Trade-off: distributed rate limiting needs shared state, which adds latency. Local limits are faster and allow N× the limit across N instances.",
+        "say": "The trade-off is accuracy against latency. Per-instance in-memory limiting is fast and free, and with ten instances a client gets ten times the intended limit. Shared state in Redis is accurate and adds a network round trip to every request, plus a dependency that can fail, so you must decide explicitly whether to fail open or closed when Redis is down. A common compromise is a generous local limit for cheap protection plus a precise distributed limit only on the endpoints that genuinely matter."
+      }
+    }
+  ]
+}

@@ -1,0 +1,516 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 07.4 · Validación, configuración y módulos dinámicos</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 07.4 · NestJS</p>
+    <h1>Validación, configuración y módulos dinámicos</h1>
+    <p class="standfirst">Dos bordes donde conviene fallar temprano: el request que entra y el
+      arranque del proceso. Con una matriz de <code>ValidationPipe</code> que medí y me sorprendió,
+      y una validación de config que dejaba pasar una URL rota.</p>
+    <div class="meta-row">
+      <span>18 minutos</span>
+      <span>Corpus: <code>nestjs-05</code>, <code>nestjs-08</code>, <code>nestjs-12</code></span>
+      <span>Medido en Nest 11.1.28, class-validator 0.15.1, zod 4.4.3</span>
+    </div>
+  </header>
+
+  <h2 id="el-hueco">Las dos formas de enterarte tarde</h2>
+
+  <p>Falta <code>DATABASE_URL</code> en el entorno. Sin validación, el valor es
+    <code>undefined</code>, tu connection string queda así:</p>
+
+  <pre><code>postgres://<span class="hl">undefined</span>/app</code></pre>
+
+  <p>La app arranca. El health check pasa. El deploy sale verde. Y falla en el primer request que
+    toca la base, o peor, en el único camino de código que usa esa variable y que nadie probó.</p>
+
+  <p>Con un schema, medido sobre la misma app:</p>
+
+  <pre class="full"><code>### B. falta DATABASE_URL
+  NO BOOTEA (1 ms): [{ "code": "invalid_type", "path": ["DATABASE_URL"],
+                       "message": "Invalid input: expected string, received undefined" }]</code></pre>
+
+  <p>Mismo bug, radio de explosión completamente distinto: uno lo revierte el orquestador solo,
+    el otro lo diagnostica una persona a las tres de la mañana.</p>
+
+  <p>La versión de esa misma historia en el borde del request es un body con
+    <code>isAdmin: true</code> que llega al ORM porque nadie lo filtró. Las dos se resuelven con
+    la misma idea, así que van juntas.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer: el <code>ValidationPipe</code> hace <strong>dos</strong>
+      cosas, en orden, y usa <strong>dos</strong> librerías distintas. Decilas en voz alta.
+      Y contestá también por qué el DTO tiene que ser una clase y no una interface.</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>La razón de la clase es la misma que la de la inyección de dependencias, que vimos en la
+        <a href="0701-modulos-y-contenedor-di.html">lección 07.1</a>: las interfaces se borran al
+        compilar y las clases no. Si esa conexión te salió sola, tenés el modelo bien armado.</p>
+    </div>
+  </div>
+
+  <h2 id="pipe">Qué hace el ValidationPipe, en concreto</h2>
+
+  <p>Dos pasos. <strong>class-transformer</strong> convierte el objeto plano que salió del parser
+    de JSON en una instancia de tu clase DTO. Después <strong>class-validator</strong> corre las
+    reglas de los decoradores contra esa instancia. Si algo falla, sale un 400 con todos los
+    mensajes juntos, no solo el primero.</p>
+
+  <p>Los decoradores atan metadata a la clase, y esa metadata sobrevive a la compilación. Un DTO
+    escrito como interface no falla ruidosamente: <strong>valida cero cosas, en silencio</strong>.</p>
+
+  <p>Las cuatro opciones que importan:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Opción</th><th>Qué hace</th><th>Por qué la prendés</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><code>whitelist</code></td>
+          <td>Borra del objeto toda propiedad que no tenga un decorador de validación</td>
+          <td>Mass assignment. Un cliente que manda <code>isAdmin: true</code> en un update de
+            perfil y llega al ORM</td>
+        </tr>
+        <tr>
+          <td><code>forbidNonWhitelisted</code></td>
+          <td>En vez de borrarlas, rechaza el request entero</td>
+          <td>Convierte un bug del cliente en un error visible en vez de un campo ignorado
+            en silencio</td>
+        </tr>
+        <tr>
+          <td><code>transform</code></td>
+          <td>Devuelve la instancia de la clase en lugar del objeto plano</td>
+          <td>Sin esto, métodos y getters del DTO no existen, y algunas validaciones anidadas
+            se comportan distinto</td>
+        </tr>
+        <tr>
+          <td><code>enableImplicitConversion</code></td>
+          <td>Convierte los valores al tipo declarado antes de validar</td>
+          <td>Un <code>:id</code> tipado <code>number</code> llega como número y no como
+            <code>"42"</code>. Medido: <code>typeof: "number"</code>, y la comparación con
+            <code>=== 42</code> da <code>true</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="matriz">La matriz que medí, y lo que no esperaba</h2>
+
+  <p>El corpus del que sale esta lección afirma que sin <code>@Type(() =&gt; AddressDto)</code>,
+    un <code>@ValidateNested</code> no valida nada. Lo fui a comprobar con nueve combinaciones:
+    tres configuraciones del pipe por tres bodies distintos. Salió más interesante que eso.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr>
+          <th>Configuración del pipe</th>
+          <th>sin <code>@Type</code>, address inválido</th>
+          <th>con <code>@Type</code>, address inválido</th>
+          <th>con <code>@Type</code>, tipos equivocados</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>transform</code> + <code>enableImplicitConversion</code></td>
+          <td>400, lo caza</td>
+          <td>400, lo caza</td>
+          <td>400 con <strong>1 error de 3</strong></td>
+        </tr>
+        <tr>
+          <td><code>transform</code>, sin implicit</td>
+          <td><strong>201</strong>, y <code>address</code> llega <code>{}</code></td>
+          <td>400, lo caza</td>
+          <td>400 con los 3 errores</td>
+        </tr>
+        <tr>
+          <td>sin <code>transform</code> (el default)</td>
+          <td><strong>201</strong>, y <code>address</code> llega <code>{}</code></td>
+          <td>400, lo caza</td>
+          <td>400 con los 3 errores</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Tres lecturas, y las tres cambian cómo configurarías el pipe.</p>
+
+  <p><strong>La primera:</strong> el corpus tenía razón a medias. Sin <code>@Type</code> la
+    validación anidada efectivamente no hace nada, pero solo si <code>enableImplicitConversion</code>
+    está apagado. Con la conversión implícita prendida, class-transformer lee la metadata
+    <code>design:type</code> del campo, deduce la clase sola, y funciona igual. Es la misma
+    metadata del compilador de la lección 07.1, en otro lado.</p>
+
+  <p><strong>La segunda es peor que "no valida".</strong> Con <code>whitelist</code> prendido y
+    sin <code>@Type</code>, el objeto anidado no queda intacto: queda <strong>vacío</strong>.</p>
+
+  <pre class="full"><code>HTTP 201 {"clase":"Object","b":{"customerId":"1111…","address":<span class="hl">{}</span>}}</code></pre>
+
+  <p>Como <code>address</code> quedó siendo un <code>Object</code> plano, el whitelist mira sus
+    propiedades, no encuentra decoradores en ninguna, y las borra todas. Tu handler recibe un
+    201 y un objeto sin nada adentro. Eso no es "validación que no corrió": es data que
+    desapareció en el camino con un status de éxito.</p>
+
+  <div class="callout note">
+    <span class="label">La tercera, y es una opinión que puede discutirse</span>
+    <p><code>enableImplicitConversion</code> <strong>debilita tus validadores de tipo</strong>.
+      Con el body <code>{ street: 12345, number: "-7" }</code>, la conversión implícita da un
+      solo error:</p>
+    <pre><code><span class="c">// con enableImplicitConversion</span>
+["address.number must not be less than 1"]
+
+<span class="c">// sin enableImplicitConversion, el mismo body</span>
+["address.street must be a string",
+ "address.number must not be less than 1",
+ "address.number must be an integer number"]</code></pre>
+    <p>La conversión pasó <code>12345</code> a <code>"12345"</code>, así que
+      <code>@IsString()</code> quedó satisfecho, y <code>"-7"</code> a <code>-7</code>, así que
+      <code>@IsInt()</code> también. Solo sobrevivió el <code>@Min(1)</code>, que es semántico y
+      no de tipo.</p>
+    <p>La opinión: lo prendería igual, porque el problema de los path y query params llegando
+      como string es real y ocurre todos los días. Y lo diría en voz alta en el review, porque
+      significa que <strong>en un body JSON tus <code>@IsInt</code> y <code>@IsString</code> casi
+      no rechazan nada</strong>. Si querés que un campo de body sea estrictamente un número,
+      necesitás además <code>@Type(() =&gt; Number)</code> explícito o un
+      <code>@IsNumber()</code> con la validación de tipo forzada.</p>
+  </div>
+
+  <p>Y el whitelist en el nivel raíz sí funciona como promete:</p>
+
+  <pre class="full"><code><span class="c">// body: { customerId: "…", isAdmin: true, rol: "root", address: {…} }</span>
+HTTP 201 {"customerId":"1111…","address":{"street":"Corrientes","number":348}}
+<span class="c">//        isAdmin y rol se cayeron antes de llegar al handler</span></code></pre>
+
+  <p>Registralo global con <code>useGlobalPipes</code>. Una validación que hay que acordarse de
+    poner es una validación que va a faltar en el endpoint que alguien agrega un viernes.</p>
+
+  <h3>Y la pregunta que va con esto: ¿class-validator o Zod?</h3>
+
+  <p>Muchos equipos pasaron a Zod con un pipe propio. No es una preferencia de moda: el schema y
+    el tipo salen de la misma definición, así que no se pueden desincronizar, y no depende de la
+    metadata de decoradores. Contra eso, class-validator es lo idiomático en Nest y es de donde
+    el generador de Swagger saca el schema.</p>
+
+  <div class="dtree full" data-ndtree="nest-validacion"></div>
+
+  <h2 id="config">La configuración: validá el entorno entero al arrancar</h2>
+
+  <p>Misma idea, otro borde. Un schema que corre en el bootstrap y decide si el proceso arranca.</p>
+
+  <pre class="full"><code>const schema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']),
+  PORT: z.coerce.number().default(3000),
+  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+  JWT_SECRET: z.string().min(32),
+});
+
+ConfigModule.forRoot({
+  isGlobal: true,
+  validate: (raw) =&gt; schema.parse(raw),   <span class="c">// si tira, la app no arranca</span>
+});</code></pre>
+
+  <p>El <code>min(32)</code> del secreto parece un detalle y no lo es: atrapa el deploy que sale
+    con <code>changeme</code>, que pasa cualquier chequeo de presencia y despacha un firmador de
+    tokens que puede falsificar cualquiera. Medido:</p>
+
+  <pre class="full"><code>### C. JWT_SECRET = "changeme"
+  NO BOOTEA (0 ms): [{ "code": "too_small", "minimum": 32, "path": ["JWT_SECRET"],
+                       "message": "Too small: expected string to have &gt;=32 characters" }]</code></pre>
+
+  <div class="callout trap">
+    <span class="label">Acá me equivoqué escribiendo esta lección</span>
+    <p>La primera versión del schema decía <code>DATABASE_URL: z.url()</code> a secas. Probé con
+      el valor roto <code>localhost:5432</code> esperando que fallara. <strong>Booteó
+      igual.</strong></p>
+    <pre><code>valor                            z.url()  con protocol
+postgres://user:pw@db:5432/app   PASA     PASA
+localhost:5432                   <span class="hl">PASA</span>     rechaza
+db:5432                          <span class="hl">PASA</span>     rechaza
+no-es-una-url                    rechaza  rechaza
+javascript:alert(1)              <span class="hl">PASA</span>     rechaza</code></pre>
+    <p>El motivo, cuando lo mirás, es obvio: <code>new URL("localhost:5432")</code> parsea
+      <code>protocol: "localhost:"</code> y <code>pathname: "5432"</code>. Es una URL válida según
+      el estándar. Lo mismo con <code>javascript:alert(1)</code>.</p>
+    <p>La lección general es más útil que el arreglo puntual: <strong>un validador de formato no
+      es un validador de dominio</strong>. Si la variable tiene que ser una conexión a Postgres,
+      escribí eso, no "una URL". Y probá tu schema con los valores rotos que esperás, porque un
+      schema que no rechaza nada da la misma falsa seguridad que no tener schema.</p>
+  </div>
+
+  <p>Las tres reglas que van con esto:</p>
+
+  <ul class="tight">
+    <li><strong><code>process.env</code> aparece en un solo archivo.</strong> Leerlo en otro lado
+      esquiva la validación y el tipado, y esconde una dependencia: no podés saber qué
+      configuración necesita un service mirando su constructor.</li>
+    <li><strong><code>getOrThrow</code> antes que <code>get</code>.</strong> Un valor que vuelve
+      <code>undefined</code> en silencio se propaga y explota lejos del origen.</li>
+    <li><strong>Los <code>.env</code> son de desarrollo.</strong> En producción los secretos
+      salen de un secrets manager, inyectados en runtime y con rotación. Una factory async los
+      puede traer en el bootstrap, que encaja natural con el modelo de Nest.</li>
+  </ul>
+
+  <p>Y para estructurar, <code>registerAs</code> te deja armar slices con namespace, así cada
+    módulo inyecta la porción tipada que necesita en vez de un service genérico que puede leer
+    cualquier cosa.</p>
+
+  <h2 id="dinamicos">Módulos dinámicos: por qué la config necesita esta maquinaria</h2>
+
+  <p>Un módulo estático registra siempre los mismos providers. Sirve para tu código y falla para
+    cualquier cosa reutilizable, porque un módulo de base de datos no puede tener hardcodeado tu
+    connection string.</p>
+
+  <p>Un módulo dinámico es un método estático que recibe opciones y devuelve una definición de
+    módulo armada con esas opciones. Tres convenciones:</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Método</th><th>Qué configura</th></tr></thead>
+      <tbody>
+        <tr><td><code>forRoot</code></td>
+          <td>Una vez, para toda la app: la conexión, el origen de config, el transporte de logs</td></tr>
+        <tr><td><code>forFeature</code></td>
+          <td>Por módulo que lo necesite: los repositorios de <em>estas</em> entidades, sin
+            reabrir la conexión</td></tr>
+        <tr><td><code>forRootAsync</code></td>
+          <td>Lo mismo que <code>forRoot</code>, pero construyendo las opciones con una factory
+            que puede inyectar providers</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Esa tercera fila es la que se pregunta. <code>forRootAsync</code> no existe porque conectarse
+    sea asincrónico: existe porque <strong>las opciones dependen de otro provider</strong>. Tu
+    connection string sale del <code>ConfigService</code>, que es un provider, y para inyectarlo
+    hace falta una factory que corra dentro del contenedor. Leer <code>process.env</code>
+    directamente en el <code>forRoot</code> lo evitaría, y correría antes de la validación.</p>
+
+  <pre><code>StorageModule.forRootAsync({
+  inject: [ConfigService],
+  useFactory: async (cfg: ConfigService) =&gt; ({
+    bucket: cfg.getOrThrow('S3_BUCKET'),
+    region: cfg.getOrThrow('AWS_REGION'),
+  }),
+});</code></pre>
+
+  <p>Desde Nest 9 está <code>ConfigurableModuleBuilder</code>, que genera todo ese boilerplate,
+    incluidas las variantes async y el token de opciones. Si escribís un módulo compartido
+    interno, esa es la forma moderna, y te evita escribir a mano cuatro sobrecargas y equivocarte
+    en la async.</p>
+
+  <div class="callout key">
+    <span class="label">Cuándo NO escribir un módulo dinámico</span>
+    <p>Toda esta maquinaria existe para que un módulo sea reutilizable entre aplicaciones con
+      configuraciones distintas. Para un módulo interno que se usa en una sola app, un módulo
+      estático que inyecta <code>ConfigService</code> y listo es más simple y mucho más claro.</p>
+    <p>La regla que uso: módulo dinámico solo cuando hay reuso real entre proyectos, o cuando
+      necesito varias instancias configuradas distinto en la misma app.</p>
+    <p>Y con <code>isGlobal</code>: lo uso para config y logging, que son infraestructura
+      genuinamente ambiente, y para nada más. Saca el <code>import</code>, y con él saca la
+      dependencia visible: un módulo deja de declarar qué usa, y no lo podés saber leyéndolo.</p>
+  </div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz
+    data-note="Medido: HTTP 201 con address:{}. El whitelist le borró las propiedades porque, sin @Type, el anidado quedó siendo un Object plano sin decoradores.">
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">DTO con <code>@ValidateNested()</code> pero sin <code>@Type</code>, pipe con
+      <code>whitelist: true</code> y sin conversión implícita. Mandás un objeto anidado inválido.
+      ¿Qué recibe el handler?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Sin @Type el anidado queda como Object plano, el whitelist le borra todo, y el request pasa.">
+        El objeto anidado llega vacío y con 201</button>
+      <button class="opt"
+        data-explain="Eso pasa con @Type puesto, o con la conversión implícita prendida, que deduce la clase sola.">
+        Un 400 con los errores del objeto anidado</button>
+      <button class="opt"
+        data-explain="Sin validar sí, entero no: el whitelist le vacía las propiedades por falta de decoradores.">
+        El objeto anidado llega entero y sin validar</button>
+      <button class="opt"
+        data-explain="No hay excepción en ningún lado: el fallo es silencioso y devuelve un éxito.">
+        Un 500, porque class-transformer no sabe qué instanciar</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">¿Por qué existe <code>forRootAsync</code> si ya está <code>forRoot</code>?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Las opciones salen del ConfigService, que es un provider, y para inyectarlo hace falta una factory dentro del contenedor.">
+        Porque las opciones dependen de otro provider inyectable</button>
+      <button class="opt"
+        data-explain="La conexión la abre el módulo por su cuenta: eso no obliga a que las opciones sean async.">
+        Porque conectarse a la base es siempre asincrónico</button>
+      <button class="opt"
+        data-explain="Se puede llamar varias veces si el módulo lo soporta: no es la limitación que resuelve.">
+        Porque forRoot no se puede llamar dos veces</button>
+      <button class="opt"
+        data-explain="El registro perezoso es otra cosa, y se hace con lazy loading de módulos, no con esto.">
+        Porque el módulo debe registrarse de forma perezosa</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Prendés <code>whitelist: true</code>. ¿Contra qué te protege, concretamente?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Verificado: isAdmin y rol se cayeron del body antes de llegar al handler, porque no tenían decorador.">
+        Contra mass assignment: descarta las propiedades sin decorador</button>
+      <button class="opt"
+        data-explain="De la inyección SQL te protege el driver con queries parametrizadas, no el pipe.">
+        Contra inyección SQL en los campos de texto</button>
+      <button class="opt"
+        data-explain="El tamaño del payload lo limita el body parser con su opción de límite, antes del pipe.">
+        Contra payloads enormes que agotan la memoria disponible</button>
+      <button class="opt"
+        data-explain="De los tipos se ocupan los decoradores de cada campo, y la conversión implícita los debilita.">
+        Contra tipos equivocados que el handler recibe igual</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>El principio común</li>
+    <li>Qué hace el ValidationPipe</li>
+    <li>Las opciones que importan</li>
+    <li>Dónde falla en silencio</li>
+    <li>La config, en el arranque</li>
+    <li>Por qué forRootAsync</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>El principio común.</b> Hay dos bordes donde conviene fallar temprano y por las mismas
+      razones: el request que entra y el arranque del proceso. Un dato inválido que pasa el borde
+      no se detecta después, se manifiesta en otro lado y con otro síntoma. Una variable de
+      entorno faltante sin validar hace que la aplicación arranque bien, el health check pase, el
+      deploy salga verde, y falle en el primer request que la usa. Validar en el borde convierte
+      los dos casos en un error inmediato y ubicable.</p>
+
+    <p><b>Qué hace el ValidationPipe.</b> Dos pasos con dos librerías. Primero class-transformer
+      convierte el objeto plano que salió del parser de JSON en una instancia de tu clase DTO.
+      Después class-validator corre las reglas de los decoradores contra esa instancia, y si algo
+      falla devuelve un cuatrocientos con todos los mensajes juntos. Por eso el DTO tiene que ser
+      una clase y no una interface: los decoradores atan metadata a la clase y esa metadata
+      sobrevive a la compilación, mientras que la interface se borra. Un DTO escrito como
+      interface no da error, simplemente no valida nada.</p>
+
+    <p><b>Las opciones que importan.</b> <code>whitelist</code> borra las propiedades que no
+      tienen decorador, que es la defensa contra mass assignment: alguien mandando
+      <code>isAdmin</code> en un update de perfil. <code>forbidNonWhitelisted</code> va más lejos
+      y rechaza el request, que convierte un bug del cliente en algo visible.
+      <code>transform</code> te devuelve la instancia de la clase. Y la conversión implícita
+      convierte los path y query params a los tipos declarados, sin la cual un id numérico llega
+      como string y las comparaciones fallan en silencio. Todo eso registrado global, porque una
+      validación que hay que acordarse de aplicar es la que va a faltar.</p>
+
+    <p><b>Dónde falla en silencio.</b> Esto lo medí y es el detalle que traería a la entrevista.
+      Un <code>@ValidateNested</code> sin <code>@Type</code> no valida el objeto anidado, y con
+      <code>whitelist</code> prendido pasa algo peor: como el anidado quedó siendo un objeto
+      plano sin decoradores, el whitelist le borra todas las propiedades y el handler recibe un
+      objeto vacío con un doscientos uno. Y hay una vuelta más: si prendés la conversión
+      implícita, class-transformer deduce la clase de la metadata del compilador y el
+      <code>@Type</code> deja de ser necesario, pero a cambio la conversión coacciona los valores
+      antes de validar, así que en un body JSON tus <code>@IsInt</code> y <code>@IsString</code>
+      casi no rechazan nada. Lo prendería igual y lo diría en el review.</p>
+
+    <p><b>La config, en el arranque.</b> Un schema de Zod o Joi que valida todo el entorno en el
+      bootstrap. Si falta una variable o está malformada, el proceso no arranca, el health check
+      falla y el orquestador revierte solo. Tres reglas alrededor: <code>process.env</code>
+      aparece en un solo archivo, porque leerlo en otro lado esquiva la validación y esconde una
+      dependencia; <code>getOrThrow</code> antes que <code>get</code>; y los <code>.env</code> son
+      de desarrollo, en producción los secretos vienen de un secrets manager. Y una cosa que
+      aprendí midiendo: cuidado con confiar en el validador de formato. Un <code>z.url()</code> a
+      secas acepta <code>localhost:5432</code>, porque para el estándar eso es una URL con
+      protocolo <code>localhost:</code>. Hay que restringir el protocolo.</p>
+
+    <p><b>Por qué forRootAsync.</b> Un módulo dinámico es un método estático que recibe opciones
+      y devuelve una definición de módulo armada con ellas, y por eso un módulo de librería puede
+      ser reutilizable sin conocer tu connection string. La variante async existe por un motivo
+      que se malinterpreta: no es porque conectarse sea asincrónico, es porque las opciones
+      dependen del <code>ConfigService</code>, que es un provider, y para inyectarlo hace falta
+      una factory que corra dentro del contenedor. Desde Nest nueve el
+      <code>ConfigurableModuleBuilder</code> genera todo ese boilerplate. Y no lo usaría para
+      módulos internos de una sola aplicación: ahí un módulo estático que inyecta
+      <code>ConfigService</code> es más simple y más claro.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"El DTO puede ser una interface, es lo mismo"</td>
+          <td>Tiene que ser una <strong>clase</strong>: la metadata de los decoradores se atacha
+            a la clase. Con interface la validación no falla, no valida nada.</td>
+        </tr>
+        <tr>
+          <td>"<code>whitelist</code> limpia el payload"</td>
+          <td>Nombrá el ataque: <strong>mass assignment</strong>. Es la diferencia entre sonar a
+            higiene y sonar a seguridad.</td>
+        </tr>
+        <tr>
+          <td>"<code>@ValidateNested</code> valida el objeto anidado"</td>
+          <td>Solo con <code>@Type</code>, o con conversión implícita prendida. Sin eso y con
+            whitelist, el anidado llega <strong>vacío</strong> y con 201.</td>
+        </tr>
+        <tr>
+          <td>"<code>forRootAsync</code> es para operaciones asincrónicas"</td>
+          <td>Es para que las opciones puedan <strong>inyectar providers</strong>, típicamente
+            el <code>ConfigService</code>. Lo async es la consecuencia, no el motivo.</td>
+        </tr>
+        <tr>
+          <td>Poner <code>isGlobal</code> en todo lo compartido</td>
+          <td>Saca el import y con él la <strong>dependencia visible</strong>. Config y logging,
+            y nada más.</td>
+        </tr>
+        <tr>
+          <td>"Validamos la config con un schema" y quedarse ahí</td>
+          <td>Contá qué pasa si falla: <strong>el proceso no arranca</strong> y el deploy se
+            revierte solo. Esa consecuencia es el argumento.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://docs.nestjs.com/techniques/validation">NestJS · Validation</a>, y en
+      particular la sección <em>Stripping properties</em>, que es la que documenta
+      <code>whitelist</code> y <code>forbidNonWhitelisted</code>. La elegí sobre la doc de
+      class-validator porque muestra la integración concreta con el pipe global, que es donde
+      están las decisiones.</p>
+    <p>Para la parte de módulos dinámicos,
+      <a href="https://docs.nestjs.com/fundamentals/dynamic-modules">NestJS · Dynamic modules</a>.
+      Leé hasta <em>Configurable module builder</em>: la primera mitad explica el mecanismo a
+      mano y la segunda te dice que no lo escribas a mano.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Pasame tu configuración del pipe.</strong> Si querés, mandame las opciones del
+      <code>ValidationPipe</code> global de tu app y un DTO con objetos anidados, y te digo qué
+      está validando de verdad y qué está pasando de largo. La matriz de arriba la armé
+      corriéndola, y sobre tu código se puede correr igual.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0703-ciclo-de-vida-request.html">&larr; Lección 07.3</a>
+    <a class="primary" href="0705-persistencia-testing-estructura.html">Siguiente: persistencia, testing y estructura &rarr;</a>
+    <a href="../reference/nestjs.html">Referencia: NestJS</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/nestjs-dtree.js"></script>

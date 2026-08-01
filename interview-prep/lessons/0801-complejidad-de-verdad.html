@@ -1,0 +1,591 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0801 · Complejidad de verdad</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/fundamentals-lab.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0801 · Fundamentals</p>
+    <h1>Complejidad de verdad</h1>
+    <p class="standfirst">Big O sin la ceremonia académica: qué contesta, qué esconde, y cuánto
+      cuesta de verdad cada operación de array y de hash. Todos los milisegundos de esta lección
+      salieron de correr el código, no de una tabla.</p>
+    <div class="meta-row">
+      <span>18 minutos</span>
+      <span>Corpus: <code>fundamentals-01</code>, <code>fundamentals-02</code>,
+        <code>fundamentals-03</code></span>
+      <span>Medido en Node v25.1.0</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">Por qué esta lección existe</h2>
+
+  <p>La pregunta de complejidad casi nunca es «¿cuál es la complejidad de un quicksort?». Eso lo
+    recita cualquiera. Lo que el entrevistador quiere ver es si mirás un bloque de código y
+    detectás que adentro de un <code>for</code> hay un <code>.includes()</code> que lo convierte
+    en cuadrático. Y después, si sabés cuándo eso <em>no</em> importa.</p>
+
+  <p>La segunda parte es la que separa una respuesta de junior de una de senior. Big O te dice
+    cómo escala algo. No te dice si hoy, con tus datos, es rápido. Un senior sabe las dos cosas y
+    sabe cuál aplicar en cada momento.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer nada. Tenés un array de 100.000 elementos y necesitás
+      agregarle uno al principio. Con <code>unshift</code>. ¿Cuánto pensás que tarda comparado con
+      un <code>push</code> al final? ¿El doble? ¿Diez veces? Decilo en voz alta y después abrí.</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p><strong>582 veces más.</strong> Llenar un array de 100.000 elementos con
+        <code>push</code> tarda 0,87 ms. Con <code>unshift</code>, 507,85 ms. No es una diferencia
+        de constante: es <code>O(n)</code> contra <code>O(1)</code>, y a esa escala la diferencia
+        se vuelve la mitad de un segundo.</p>
+      <p>Si dijiste «el doble» o «diez veces», sos la mayoría. Esa intuición es la que esta
+        lección viene a romper.</p>
+    </div>
+  </div>
+
+  <h2 id="que-mide">Qué mide Big O y qué no</h2>
+
+  <p>Big O contesta una sola pregunta: <strong>si duplico la entrada, ¿qué le pasa al
+    trabajo?</strong> Nada más. No habla de milisegundos, no habla de tu máquina, no habla de si
+    tu implementación es buena.</p>
+
+  <ul>
+    <li><code>O(1)</code>: duplicás la entrada y el trabajo queda igual.</li>
+    <li><code>O(log n)</code>: duplicás la entrada y sumás <strong>un</strong> paso. Por eso una
+      búsqueda binaria sobre mil millones de elementos son unos treinta pasos.</li>
+    <li><code>O(n)</code>: duplicás la entrada, duplicás el trabajo.</li>
+    <li><code>O(n log n)</code>: el techo de los sorts por comparación.</li>
+    <li><code>O(n²)</code>: duplicás la entrada y cuadruplicás el trabajo.</li>
+    <li><code>O(2ⁿ)</code> y <code>O(n!)</code>: agregás <em>un</em> elemento y duplicás el
+      trabajo. Terreno de fuerza bruta sobre subconjuntos y permutaciones.</li>
+  </ul>
+
+  <p>Las constantes y los términos menores se caen porque dejan de importar cuando <code>n</code>
+    crece: <code>3n² + 500n + 9000</code> es <code>O(n²)</code>. Con <code>n</code> igual a diez
+    eso es mentira operativa; con <code>n</code> igual a un millón es la única verdad que queda.</p>
+
+  <aside class="side">Cuando decís <code>O(n)</code> estás hablando de una <strong>cota
+    superior</strong>. Existen <code>Θ</code> (cota ajustada) y <code>Ω</code> (cota inferior),
+    pero en una entrevista de producto nadie los usa. Si el entrevistador los menciona, sabe de
+    qué habla y conviene seguirle el juego.</aside>
+
+  <h3>Por qué el peor caso y no el promedio</h3>
+
+  <p>El promedio describe el comportamiento típico. El peor caso es el único que podés
+    <strong>garantizar</strong>, y un atacante no te manda entradas típicas: te manda la peor que
+    encuentra. El ejemplo canónico es el ataque de <em>hash flooding</em>, donde alguien fabrica
+    claves que caen todas en el mismo bucket y convierte el <code>O(1)</code> promedio de una tabla
+    hash en <code>O(n)</code>. Tu servidor se cae con pedidos chiquitos.</p>
+
+  <p>Y la complejidad de <strong>espacio</strong> cuenta igual. Una recursión sin ninguna
+    asignación igual cuesta <code>O(profundidad)</code> en frames de stack, que es finito. Sobre
+    eso volvemos en la lección siguiente, donde lo medimos.</p>
+
+  <h2 id="arrays">El costo real de cada operación de array</h2>
+
+  <p>Un array guarda los elementos <strong>contiguos en memoria</strong>. De ahí sale todo:
+    llegar a la posición <code>i</code> es una cuenta (<code>base + i × tamaño</code>), o sea
+    <code>O(1)</code>; y cualquier cosa que rompa la contigüidad obliga a mover todo lo que está
+    a la derecha, o sea <code>O(n)</code>.</p>
+
+  <div class="flab full" data-flab>
+    <script type="application/json">{
+      "titulo": "Medido en esta máquina",
+      "sub": "Node v25.1.0, mejor de varias corridas con process.hrtime. Las barras usan escala de raíz cuadrada, si no la barra chica desaparece.",
+      "unidad": "ms",
+      "nota": "El código de estas mediciones es un bucle simple por operación, sin librerías. La <b>posición</b> decide el costo, no la operación: <code>push</code> y <code>pop</code> tocan el final y son constantes, <code>unshift</code> y <code>shift</code> tocan el principio y mueven todo el array.",
+      "vistas": [
+        {
+          "nombre": "push contra unshift",
+          "grupos": [
+            { "label": "llenar un array de n = 1.000", "barras": [
+              { "n": "push", "v": 0.03, "tono": "fast" },
+              { "n": "unshift", "v": 0.08, "tono": "slow" }] },
+            { "label": "n = 10.000", "barras": [
+              { "n": "push", "v": 0.09, "tono": "fast" },
+              { "n": "unshift", "v": 4.25, "tono": "slow" }] },
+            { "label": "n = 50.000", "barras": [
+              { "n": "push", "v": 0.5, "tono": "fast" },
+              { "n": "unshift", "v": 124.67, "tono": "slow" }] },
+            { "label": "n = 100.000  (582 veces más lento)", "barras": [
+              { "n": "push", "v": 0.87, "tono": "fast" },
+              { "n": "unshift", "v": 507.85, "tono": "slow" }] }
+          ]
+        },
+        {
+          "nombre": "vaciar: pop contra shift",
+          "grupos": [
+            { "label": "vaciar un array de n = 20.000", "barras": [
+              { "n": "pop()", "v": 0.28, "tono": "fast" },
+              { "n": "shift()", "v": 20.94, "tono": "slow" }] },
+            { "label": "n = 50.000", "barras": [
+              { "n": "pop()", "v": 0.05, "tono": "fast" },
+              { "n": "shift()", "v": 130.3, "tono": "slow" }] },
+            { "label": "n = 100.000", "barras": [
+              { "n": "pop()", "v": 0.09, "tono": "fast" },
+              { "n": "shift()", "v": 516.63, "tono": "slow" }] }
+          ]
+        },
+        {
+          "nombre": "buscar: includes contra Set",
+          "grupos": [
+            { "label": "5.000 búsquedas sobre n = 1.000", "barras": [
+              { "n": "arr.includes()", "v": 2.04, "tono": "slow" },
+              { "n": "set.has()", "v": 0.16, "tono": "fast" }] },
+            { "label": "n = 10.000", "barras": [
+              { "n": "arr.includes()", "v": 20.15, "tono": "slow" },
+              { "n": "set.has()", "v": 0.19, "tono": "fast" }] },
+            { "label": "n = 100.000  (2.680 veces)", "barras": [
+              { "n": "arr.includes()", "v": 194.76, "tono": "slow" },
+              { "n": "set.has()", "v": 0.07, "tono": "fast" }] }
+          ]
+        },
+        {
+          "nombre": "ordenado: indexOf contra binaria",
+          "grupos": [
+            { "label": "1.000 búsquedas sobre n = 1.000 (log2 = 10 pasos)", "barras": [
+              { "n": "indexOf()", "v": 0.51, "tono": "slow" },
+              { "n": "búsqueda binaria", "v": 0.066, "tono": "fast" }] },
+            { "label": "n = 100.000 (17 pasos)", "barras": [
+              { "n": "indexOf()", "v": 40.23, "tono": "slow" },
+              { "n": "búsqueda binaria", "v": 0.084, "tono": "fast" }] },
+            { "label": "n = 10.000.000 (24 pasos)", "barras": [
+              { "n": "indexOf()", "v": 3835.03, "tono": "slow" },
+              { "n": "búsqueda binaria", "v": 0.173, "tono": "fast" }] }
+          ]
+        }
+      ]
+    }</script>
+  </div>
+
+  <p>Mirá la última vista un segundo. El array crece diez mil veces (de mil a diez millones) y la
+    búsqueda binaria pasa de 0,066 ms a 0,173 ms. Eso es <code>log n</code> en la vida real: de
+    10 pasos a 24. El <code>indexOf</code>, en cambio, pasa de medio milisegundo a casi cuatro
+    segundos.</p>
+
+  <div class="callout trap">
+    <span class="label">El bucle escondido, que es lo que te van a mostrar</span>
+    <p>Este código parece <code>O(n)</code> porque hay un solo <code>for</code>:</p>
+    <pre><code>for (const user of users) {
+  if (banned.some(b =&gt; b.userId === user.id)) { … }
+}</code></pre>
+    <p>No lo es. El <code>.some()</code> recorre <code>banned</code> entero por cada usuario:
+      es <code>O(n·m)</code>. Con 20.000 y 20.000, medido acá: <strong>355,44 ms</strong>. La
+      versión con un <code>Set</code> precomputado, que es <code>O(n+m)</code>:
+      <strong>1,83 ms</strong>. Ciento noventa y cuatro veces.</p>
+    <pre><code><span class="c">// O(n + m)</span>
+const bannedIds = new Set(banned.map(b =&gt; b.userId));
+for (const user of users) {
+  if (bannedIds.has(user.id)) { … }
+}</code></pre>
+    <p>Los verbos que esconden un bucle adentro de otro:
+      <code>includes</code>, <code>indexOf</code>, <code>find</code>, <code>some</code>,
+      <code>filter</code>, <code>every</code>. Si ves uno adentro de un <code>for</code>, ya
+      encontraste la respuesta.</p>
+  </div>
+
+  <h2 id="hash">La tabla hash: O(1) hasta que no</h2>
+
+  <p>Una tabla hash calcula, a partir de la clave, en qué bucket vive el valor. Una cuenta y un
+    acceso: <code>O(1)</code>. Dos claves distintas pueden caer en el mismo bucket, y eso se
+    resuelve con <em>chaining</em> (una lista por bucket) o con <em>open addressing</em> (probar
+    el siguiente lugar libre). En el peor caso todas las claves colisionan, la tabla degenera en
+    una lista y quedás en <code>O(n)</code>.</p>
+
+  <h3>Qué esconde la palabra «amortizado»</h3>
+
+  <p>Cuando el array se llena, el motor pide un bloque más grande y <strong>copia todo</strong>.
+    Esa operación puntual es <code>O(n)</code>. Decimos <code>O(1)</code> amortizado porque
+    repartida entre todas las operaciones anteriores, el costo por operación queda constante. Pero
+    el pico existe y es real. Medí el tiempo de cada uno de dos millones de <code>push</code> y
+    busqué los que tardaron más de 50 microsegundos:</p>
+
+  <pre><code>push #    15044   80,6 us
+push #    22583  146,2 us
+push #    33892  151,0 us
+push #    50855  240,8 us
+push #    76300  319,7 us
+push #   114467  467,9 us
+push #   171718  663,6 us
+push #   257594 1125,7 us
+push #   386408 1675,3 us
+push #   579629 2502,0 us
+push #   869461 3942,7 us
+push #  1304209 5626,8 us
+
+<span class="c">13 picos en 2.000.000 de push. Suman 26,1 ms.</span>
+<span class="c">Repartido: 0,013 us por operación. Eso es "amortizado".</span></code></pre>
+
+  <aside class="side">Fijate en los índices de los picos: 15.044, 22.583, 33.892, 50.855. Cada uno
+    es aproximadamente <strong>1,5 veces</strong> el anterior. Ese es el factor de crecimiento que
+    usa V8 para los arrays. No lo memorices, pero saber que <em>hay</em> un factor de crecimiento
+    es lo que hace que la palabra «amortizado» signifique algo.</aside>
+
+  <p>Ese pico de 5,6 ms no es un problema en un script. En un servicio con presupuesto de latencia
+    de 10 ms, sí lo es. Y ahí la respuesta correcta no es «evitá los arrays», es
+    <strong>preasignar</strong> cuando conocés el tamaño.</p>
+
+  <h2 id="riesgo">Lo que el corpus dice y no se sostuvo</h2>
+
+  <p>El material del que salió esta lección afirma, como tradeoff de senior, que
+    <em>«para un array de veinte elementos, un scan lineal sobre memoria contigua le gana
+    rutinariamente a un hash map»</em>. Es la frase que todos repetimos. La fui a medir y en V8
+    <strong>no pasa</strong>.</p>
+
+  <div class="flab full" data-flab>
+    <script type="application/json">{
+      "titulo": "Buscar en n chico: ¿de verdad gana el array?",
+      "sub": "2.000.000 de búsquedas por corrida, con un for escrito a mano (no .includes, para no cargarle el costo de la llamada). Node v25.1.0.",
+      "unidad": "ms",
+      "nota": "En las tres vistas gana el <code>Set</code>, incluso con cuatro elementos. La afirmación del corpus no se sostiene en este motor. Lo que sí es cierto está en la vista <b>construir el Set</b>.",
+      "vistas": [
+        {
+          "nombre": "claves numéricas",
+          "grupos": [
+            { "label": "n = 4", "barras": [
+              { "n": "for a mano", "v": 8.52, "tono": "slow" }, { "n": "set.has()", "v": 7.11, "tono": "fast" }] },
+            { "label": "n = 16", "barras": [
+              { "n": "for a mano", "v": 12.21, "tono": "slow" }, { "n": "set.has()", "v": 8.53, "tono": "fast" }] },
+            { "label": "n = 64", "barras": [
+              { "n": "for a mano", "v": 31.09, "tono": "slow" }, { "n": "set.has()", "v": 9.32, "tono": "fast" }] }
+          ]
+        },
+        {
+          "nombre": "claves string",
+          "grupos": [
+            { "label": "n = 4", "barras": [
+              { "n": "for a mano", "v": 32.87, "tono": "slow" }, { "n": "set.has()", "v": 19.28, "tono": "fast" }] },
+            { "label": "n = 16", "barras": [
+              { "n": "for a mano", "v": 67.84, "tono": "slow" }, { "n": "set.has()", "v": 22.5, "tono": "fast" }] },
+            { "label": "n = 64", "barras": [
+              { "n": "for a mano", "v": 308.96, "tono": "slow" }, { "n": "set.has()", "v": 25.37, "tono": "fast" }] }
+          ]
+        },
+        {
+          "nombre": "construir el Set",
+          "unidad": "ms",
+          "grupos": [
+            { "label": "20.000 veces: construir el Set y hacer UNA búsqueda, n = 10", "barras": [
+              { "n": "new Set + has", "v": 3.99, "tono": "slow" }, { "n": "arr.includes()", "v": 0.32, "tono": "fast" }] },
+            { "label": "n = 1.000", "barras": [
+              { "n": "new Set + has", "v": 343.79, "tono": "slow" }, { "n": "arr.includes()", "v": 16.33, "tono": "fast" }] },
+            { "label": "n = 10.000", "barras": [
+              { "n": "new Set + has", "v": 9399.6, "tono": "slow" }, { "n": "arr.includes()", "v": 155.93, "tono": "fast" }] }
+          ]
+        }
+      ]
+    }</script>
+  </div>
+
+  <div class="callout note">
+    <span class="label">Qué aprendí midiendo esto</span>
+    <p>Mi hipótesis era la del corpus: con pocos elementos, la localidad de memoria del array
+      debería ganarle al costo de hashear. Salió al revés en las tres variantes, incluso con
+      cuatro elementos. En V8, <code>Set.has</code> sobre enteros chicos es tan barato que no le
+      queda margen al scan.</p>
+      <p>Pero la intuición de fondo <strong>sí es correcta</strong>, solo que el costo está en otro
+      lado: <strong>construir</strong> la estructura. Si armás un <code>Set</code> para hacer una
+      sola búsqueda, el array te gana por doce veces con diez elementos y por sesenta con diez mil.
+      La regla útil, entonces, no es «para n chico usá array», es
+      <strong>«el hash se amortiza con la cantidad de búsquedas, no con el tamaño»</strong>. Una
+      búsqueda: array. Muchas búsquedas sobre el mismo conjunto: hash, sin importar el tamaño.</p>
+    <p>Esto es una medición en un motor y una versión. Si lo decís en una entrevista, decilo así:
+      «lo medí en Node 25 y me dio al revés de lo que esperaba». Vale más que la frase de manual.</p>
+  </div>
+
+  <h3>Map contra objeto, también medido</h3>
+
+  <p>La recomendación estándar es usar <code>Map</code> en vez de un objeto plano como
+    diccionario. Con matices:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Con un millón de claves string</th><th>Objeto</th><th><code>Map</code></th><th>Quién gana</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Insertar</td><td>203,8 ms</td><td>213,5 ms</td><td>Empate</td></tr>
+        <tr><td>Leer</td><td><strong>76,7 ms</strong></td><td>153,6 ms</td><td>El objeto, por el doble</td></tr>
+        <tr><td>Borrar</td><td>1.114,1 ms</td><td><strong>482,6 ms</strong></td><td>El <code>Map</code>, por 2,3 veces</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>O sea que el argumento de performance para preferir <code>Map</code> es débil, y hasta se da
+    vuelta en lectura. Los argumentos buenos son de <strong>semántica</strong>: acepta claves de
+    cualquier tipo (no solo strings), garantiza orden de inserción, tiene <code>.size</code>, es
+    iterable, y no arrastra el prototipo.</p>
+
+  <div class="callout trap">
+    <span class="label">El prototipo, y una corrección al corpus</span>
+    <p>Un objeto vacío no está vacío. Hereda de <code>Object.prototype</code>:</p>
+    <pre><code>const cache = {};
+typeof cache['toString']            <span class="c">// "function"  !!</span>
+'toString' in cache                 <span class="c">// true</span>
+cache.hasOwnProperty('toString')    <span class="c">// false</span>
+
+new Map().has('toString')           <span class="c">// false</span>
+Object.create(null)['toString']     <span class="c">// undefined</span></code></pre>
+    <p>El corpus muestra <code>o['__proto__'] = {isAdmin: true}</code> como ejemplo de prototype
+      pollution. <strong>Ese ejemplo no contamina nada.</strong> Lo corrí: reemplaza el prototipo
+      de <em>ese</em> objeto y <code>({}).isAdmin</code> sigue dando <code>undefined</code>. La
+      contaminación de verdad necesita un <strong>merge recursivo</strong>:</p>
+    <pre><code>merge({}, JSON.parse('{"__proto__": {"isAdmin": true}}'));
+({}).isAdmin   <span class="c">// true  <- ahora sí, TODOS los objetos</span></code></pre>
+    <p>Si te preguntan por prototype pollution, la respuesta correcta menciona el merge, no la
+      asignación directa. Y la defensa es <code>Object.create(null)</code>, un <code>Map</code>, o
+      saltear <code>__proto__</code>, <code>constructor</code> y <code>prototype</code> en el
+      merge.</p>
+  </div>
+
+  <h2 id="arbol">Practicá el criterio, no los ejemplos</h2>
+
+  <p>En la entrevista no te van a preguntar por un caso que ya viste. Recorré este árbol con tres
+    o cuatro casos inventados y fijate si tu intuición coincide con el criterio.</p>
+
+  <div class="ftree full" data-ftree>
+    <script type="application/json">{
+      "titulo": "¿Qué estructura uso?",
+      "start": "q1",
+      "nodos": {
+        "q1": {
+          "q": "¿Cuántas veces vas a buscar sobre este mismo conjunto?",
+          "opts": [
+            { "label": "Una sola vez", "hint": "Lo armás y lo consultás una vez", "to": "una" },
+            { "label": "Muchas veces", "hint": "El conjunto sobrevive a varias consultas", "to": "q2" }
+          ]
+        },
+        "q2": {
+          "q": "¿Necesitás orden, rangos o «el siguiente mayor a X»?",
+          "opts": [
+            { "label": "Sí, necesito orden", "hint": "Rangos, top N, recorrido ordenado", "to": "ordenado" },
+            { "label": "No, solo pertenencia o lookup por clave", "hint": "¿Está? ¿Cuál es su valor?", "to": "q3" }
+          ]
+        },
+        "q3": {
+          "q": "¿Vas a insertar y borrar mucho, o las claves son de un tipo que no es string?",
+          "opts": [
+            { "label": "Sí, o las claves son objetos y números", "hint": "Alta rotación, o claves no string", "to": "map" },
+            { "label": "No, es sobre todo lectura con claves string", "hint": "Se llena una vez y se lee mucho", "to": "objeto" }
+          ]
+        },
+        "una": {
+          "veredicto": "Array, y listo",
+          "tono": "good",
+          "html": "<p>Construir un <code>Set</code> para una sola búsqueda es un desperdicio medido: con diez elementos el array le gana <strong>doce veces</strong>, con diez mil le gana <strong>sesenta</strong>. El costo de construcción es <code>O(n)</code> y no se amortiza contra nada.</p><p>El error clásico es armar el <code>Set</code> <em>adentro</em> del bucle que lo consulta. Ahí lo estás construyendo n veces.</p>"
+        },
+        "ordenado": {
+          "veredicto": "Estructura ordenada, no hash",
+          "tono": "warn",
+          "html": "<p>Un hash no tiene orden: no podés pedir «el siguiente» ni un rango. Un árbol balanceado te da <code>O(log n)</code> más recorrido ordenado y rangos.</p><p><strong>Por eso los índices de una base son B-trees y no hash tables</strong>: los rangos y el <code>ORDER BY</code> importan más que el factor constante. En JavaScript no hay árbol balanceado en el estándar, así que en la práctica es un array ordenado con búsqueda binaria, o una librería.</p>"
+        },
+        "map": {
+          "veredicto": "Map o Set",
+          "tono": "good",
+          "html": "<p>Medido acá: en borrado el <code>Map</code> le gana al objeto por <strong>2,3 veces</strong> con un millón de claves. Y acepta claves de cualquier tipo, mantiene orden de inserción, tiene <code>.size</code> y es iterable.</p><p>Si además las claves vienen del usuario, el <code>Map</code> te saca de encima toda la clase de bugs de prototipo.</p>"
+        },
+        "objeto": {
+          "veredicto": "Un objeto plano está bien",
+          "tono": "good",
+          "html": "<p>Medido: leer un millón de claves string de un objeto tarda <strong>76,7 ms</strong> contra <strong>153,6 ms</strong> del <code>Map</code>. El objeto gana en lectura.</p><p>Con una condición: si las claves las controla el usuario, usá <code>Object.create(null)</code>, o vas a tener <code>toString</code> y <code>constructor</code> respondiendo que sí existen.</p>"
+        }
+      }
+    }</script>
+  </div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Recorrés 20.000 usuarios y por cada uno hacés
+      <code>banned.some(b =&gt; b.userId === user.id)</code> sobre otros 20.000. ¿Qué complejidad
+      tiene?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El .some() recorre banned entero por cada usuario: 20.000 por 20.000. Medido acá: 355,44 ms contra 1,83 ms con un Set.">
+        Cuadrática, porque some recorre todo</button>
+      <button class="opt"
+        data-explain="Sería lineal si el some fuera constante, y no lo es: es un scan completo.">
+        Lineal, porque hay un for</button>
+      <button class="opt"
+        data-explain="Logarítmica requiere descartar la mitad en cada paso, y acá no se descarta nada.">
+        Logarítmica, porque some corta antes</button>
+      <button class="opt"
+        data-explain="Constante sería no depender del tamaño, y acá depende de los dos tamaños.">
+        Constante, porque son arrays chicos</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Los picos son reales: en dos millones de push medí 13 picos, el más grande de 5.626 microsegundos. Repartidos entre todas las operaciones dan 0,013 microsegundos cada uno.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Decimos que <code>push</code> es <code>O(1)</code> <em>amortizado</em>.
+      ¿Qué esconde esa palabra?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Cuando el buffer se llena, el motor pide uno más grande y copia todo: ese push puntual es O(n) y en la medición llegó a 5,6 ms.">
+        Un pico ocasional de copia completa</button>
+      <button class="opt"
+        data-explain="El promedio no se calcula sobre varias corridas sino sobre la secuencia de operaciones.">
+        Un promedio entre distintas corridas medidas</button>
+      <button class="opt"
+        data-explain="No hay ninguna operación asíncrona: el push es completamente sincrónico.">
+        Un trabajo diferido a otra vuelta</button>
+      <button class="opt"
+        data-explain="El garbage collector puede correr después, pero no es lo que amortiza el push.">
+        Una limpieza posterior del garbage collector</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Tenés una lista de 10.000 ids y necesitás saber, para <strong>un</strong> id
+      puntual, si está. ¿Conviene armar un <code>Set</code>?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Construir el Set es O(n) y no se amortiza contra una sola búsqueda: medido, el includes ganó por sesenta veces.">
+        No, construirlo cuesta más que buscar</button>
+      <button class="opt"
+        data-explain="El Set gana cuando hay muchas búsquedas sobre el mismo conjunto, no con una sola.">
+        Sí, porque su búsqueda es constante</button>
+      <button class="opt"
+        data-explain="El tamaño no es lo que decide acá: decide la cantidad de búsquedas que vas a hacer.">
+        Sí, porque diez mil es mucho</button>
+      <button class="opt"
+        data-explain="Sí hay una regla clara: el hash se amortiza con la cantidad de consultas.">
+        Depende del tipo de dato guardado</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Qué contesta Big O</li>
+    <li>Por qué el peor caso</li>
+    <li>Arrays: la posición decide</li>
+    <li>Hash: constante hasta que no</li>
+    <li>Lo que Big O no te dice</li>
+    <li>Cómo lo uso en la práctica</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Qué contesta Big O.</b> Contesta una sola pregunta: si duplico la entrada, qué le pasa
+      al trabajo. No habla de milisegundos ni de mi máquina, habla de tasa de crecimiento. Por eso
+      las constantes y los términos menores se caen: <code>3n²</code> más <code>500n</code> es
+      <code>O(n²)</code>, porque con <code>n</code> grande el cuadrático se come todo. La escalera
+      que uso es constante, logarítmico, lineal, <code>n log n</code>, cuadrático y exponencial. Y
+      el espacio cuenta igual que el tiempo: una recursión sin asignar nada igual cuesta
+      profundidad en frames de stack.</p>
+
+    <p><b>Por qué el peor caso.</b> Porque es lo único que puedo garantizar. El promedio describe
+      el comportamiento típico y esconde la entrada patológica, y esa entrada no aparece sola: te
+      la manda alguien. El ejemplo canónico es hash flooding, donde un atacante fabrica claves que
+      colisionan todas y convierte el <code>O(1)</code> promedio de la tabla en <code>O(n)</code>,
+      con lo cual el servidor se cae con pedidos chiquitos.</p>
+
+    <p><b>Arrays: la posición decide.</b> Un array guarda los elementos contiguos, y de ahí sale
+      todo. Acceder por índice es una cuenta de direcciones, constante. Buscar es lineal si está
+      desordenado y logarítmico si está ordenado y usás binaria. Y cualquier cambio estructural
+      cuesta según <em>dónde</em> lo hagas: al final es constante amortizado, al principio o al
+      medio es lineal porque hay que correr todo lo que sigue. Lo medí: llenar un array de cien
+      mil con <code>push</code> son 0,87 milisegundos, con <code>unshift</code> son 507. Quinientos
+      ochenta y dos veces, y no es una constante fea, es la diferencia entre constante y lineal.</p>
+
+    <p><b>Hash: constante hasta que no.</b> Una tabla hash calcula el bucket a partir de la clave,
+      así que insertar, leer y borrar son constantes en promedio. Las colisiones se resuelven con
+      chaining o con open addressing. El peor caso es lineal, cuando todo colisiona. Y hay un
+      detalle que se menciona poco: el resize también es lineal y rehashea todo, o sea que el
+      amortizado esconde un pico de latencia concreto. Yo lo medí sobre dos millones de
+      <code>push</code>: trece picos, el más grande de 5,6 milisegundos. En un script no importa;
+      con un presupuesto de latencia de diez milisegundos, sí.</p>
+
+    <p><b>Lo que Big O no te dice.</b> Ignora constantes y localidad de memoria, que son las que
+      dominan con <code>n</code> chico. Yo repetía la frase de que para veinte elementos un scan
+      lineal le gana a un hash, la fui a medir en Node 25 y me dio al revés: gana el
+      <code>Set</code> incluso con cuatro elementos. Lo que sí se sostiene es otra cosa, y es el
+      costo de <strong>construir</strong> la estructura: si armo un <code>Set</code> para hacer una
+      sola búsqueda, el array me gana por sesenta veces con diez mil elementos. Así que la regla
+      que uso es que el hash se amortiza con la cantidad de consultas, no con el tamaño.</p>
+
+    <p><b>Cómo lo uso en la práctica.</b> En una revisión de código busco tres cosas: un método de
+      array adentro de un bucle, que es el cuadrático disfrazado de lineal; un
+      <code>unshift</code> o un <code>splice</code> en el medio de un array grande; y un
+      <code>Set</code> o un <code>Map</code> construido adentro del bucle que lo consulta.
+      Después, si la duda es cuál de dos implementaciones es más rápida <em>hoy</em>, la
+      asintótica no me sirve: mido.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>«<code>O(1)</code> es más rápido que <code>O(n)</code>»</td>
+          <td>«<code>O(1)</code> no crece con la entrada. Cuál es más rápido con
+            <em>tu</em> n es otra pregunta, y se mide»</td>
+        </tr>
+        <tr>
+          <td>«el hash es <code>O(1)</code>»</td>
+          <td>«<code>O(1)</code> en promedio, <code>O(n)</code> en el peor caso, y el resize es un
+            pico de <code>O(n)</code> que el amortizado esconde»</td>
+        </tr>
+        <tr>
+          <td>«acá hay un solo <code>for</code>, es lineal»</td>
+          <td>«hay un solo <code>for</code>, pero adentro hay un <code>.some()</code>: es
+            <code>O(n·m)</code>»</td>
+        </tr>
+        <tr>
+          <td>«para pocos elementos conviene el array»</td>
+          <td>«conviene el array si vas a buscar una vez: lo que amortiza el hash es la cantidad
+            de consultas, no el tamaño»</td>
+        </tr>
+        <tr>
+          <td>«usá <code>Map</code>, es más rápido»</td>
+          <td>«usá <code>Map</code> por semántica: cualquier tipo de clave, orden de inserción y
+            sin prototipo. En lectura pura el objeto le gana»</td>
+        </tr>
+        <tr>
+          <td>«<code>obj['__proto__'] = x</code> es prototype pollution»</td>
+          <td>«la contaminación pasa en un merge recursivo; la asignación directa solo cambia el
+            prototipo de ese objeto»</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://v8.dev/blog/elements-kinds">V8 · Elements kinds in JavaScript</a>. La elegí
+      sobre cualquier tabla de complejidad porque explica lo que las tablas no dicen: un array de
+      JavaScript <strong>no es un array</strong>, es un objeto con un backing store que V8 elige
+      entre varias representaciones, y que se degrada a modo diccionario si le metés huecos o
+      mezclás tipos. Eso explica por qué las mediciones de esta lección a veces contradicen la
+      teoría.</p>
+    <p>Como complemento, <a
+      href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Map#objects_vs._maps">MDN
+      · Objects vs. Maps</a>, que es la comparación oficial y no usa el argumento de performance
+      que acá quedó desmentido.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Traeme un pedazo de código del trabajo.</strong> Pegame una función que sospeches
+      lenta y le buscamos el bucle escondido juntos. Y si querés practicar la respuesta hablada,
+      pedime que te tire cinco fragmentos y que me digas la complejidad de cada uno en voz alta,
+      con el porqué. Es la forma exacta en que aparece la pregunta.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a class="primary" href="0802-arboles-y-grafos.html">Siguiente: árboles y grafos &rarr;</a>
+    <a href="../reference/fundamentals.html">Referencia: Fundamentals</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/fundamentals-lab.js"></script>

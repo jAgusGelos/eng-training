@@ -1,0 +1,465 @@
+{
+  "topic": "fundamentals",
+  "questions": [
+    {
+      "n": 1,
+      "id": "fundamentals-01",
+      "tag": "Big O",
+      "question": "What is Big O notation, and why do we care about worst case?",
+      "intuition": {
+        "line": "It answers one question: if I double the input, what happens to the work?",
+        "say": "Big O is not about speed. It is about how the cost grows as the input grows, and that distinction matters because it changes what the notation is useful for. Order n means doubling the input doubles the work. Order n squared means doubling the input quadruples it. Order log n means doubling the input adds roughly one more step, which is why binary search over a billion items takes about thirty comparisons. Constants get dropped because they stop mattering as n grows: three n squared and five hundred n both lose to the quadratic term eventually. And we focus on worst case because that is the guarantee you can actually rely on. Average case describes typical behaviour, but an attacker, or an unlucky data distribution, finds the pathological input. Hash flooding attacks are exactly that: deliberately crafting keys so a hash table's average constant time becomes its worst case linear time, and your server falls over on small requests."
+      },
+      "headline": "Big O describes how runtime or space grows with input size, ignoring constants: it predicts behaviour at scale, not speed today.",
+      "points": [
+        {
+          "point": "It measures growth rate, not time. O(n) says nothing about milliseconds: it says doubling n doubles the work.",
+          "say": "Big O describes growth rate, not absolute time. It says nothing about milliseconds. Order n means doubling the input doubles the work, whatever the constant factor happens to be on your particular machine. That is why it is useful for predicting behaviour at a scale you have not tested yet."
+        },
+        {
+          "point": "Constants and lower-order terms drop: 3n² + 500n + 9000 is O(n²).",
+          "say": "Constants and lower-order terms are dropped, because for large n the highest-order term dominates everything else. Three n squared plus five hundred n is order n squared: at n equals a million, the quadratic term is thousands of times larger than the linear one, so the rest is noise."
+        },
+        {
+          "point": "Worst case matters because it bounds the guarantee: average case can hide a pathological input.",
+          "say": "We focus on worst case because it is the guarantee you can rely on. Average case describes typical behaviour, and an attacker or an unlucky data distribution finds the pathological input. Hash flooding denial-of-service attacks exploit exactly that gap between average and worst case."
+        },
+        {
+          "point": "The ladder to know: O(1) < O(log n) < O(n) < O(n log n) < O(n²) < O(2ⁿ) < O(n!).",
+          "say": "The ladder to have memorized: constant, logarithmic, linear, linearithmic, quadratic, exponential, factorial. Anything at or below n log n scales to large inputs. Quadratic starts hurting around tens of thousands. Exponential is unusable beyond about thirty elements, which is a useful number to remember."
+        },
+        {
+          "point": "Space complexity counts too, and recursion costs O(depth) in stack frames even with no allocations.",
+          "say": "Space complexity matters alongside time. And a detail people miss: recursion consumes stack proportional to its depth even if it allocates nothing on the heap. That is why a recursive traversal of a deeply unbalanced tree can overflow the stack while an iterative version with an explicit stack handles it fine."
+        },
+        {
+          "point": "Amortized analysis explains array push: usually O(1), occasionally O(n) to resize, O(1) averaged over all operations.",
+          "say": "Amortized analysis is worth being able to explain. Appending to a dynamic array is usually constant, but occasionally it must allocate a bigger buffer and copy everything, which is linear. Because capacity doubles each time, that expensive copy happens rarely enough that the average cost per operation stays constant. Same reasoning for hash table resizing."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "// O(1), index access, hash lookup\n// O(log n), binary search, B-tree lookup, balanced BST\n// O(n): single loop, linear scan\n// O(n log n): efficient sorting, most divide and conquer\n// O(n²), nested loop over the same input\n// O(2^n), naive recursive fib, subset enumeration\n\n// Beware the hidden loop: this is O(n·m), not O(n):\nfor (const user of users) // n\n if (bannedIds.includes(user.id)) // m, Array.includes is O(m)!\n ban(user);\n\n// O(n + m) with a Set:\nconst banned = new Set(bannedIds); // O(m)\nfor (const user of users) // O(n)\n if (banned.has(user.id)) ban(user); // O(1)",
+        "say": "That second block is the practical version of this question and it appears in real code constantly. It looks like a single loop, so people count it as linear. But includes performs a linear scan of the banned list on every iteration, so it is the product of the two sizes. With ten thousand users and ten thousand banned ids, that is a hundred million comparisons instead of twenty thousand. Converting to a Set is the single most common real-world Big O fix."
+      },
+      "tradeoff": {
+        "point": "Trade-off: asymptotics ignore constants and cache locality. For small n, an O(n²) array scan often beats an O(n) hash map.",
+        "say": "The nuance a senior should add is that Big O ignores constant factors and memory locality, which dominate at small sizes. For an array of twenty items, a linear scan over contiguous memory routinely beats a hash map, because the hash computation and pointer chasing cost more than twenty comparisons on cached data. Asymptotics tell you how something scales, not which is faster at your actual n: for that you measure."
+      }
+    },
+    {
+      "n": 2,
+      "id": "fundamentals-02",
+      "tag": "Array complexity",
+      "question": "What are the worst-case complexities of array operations: access, search, insert, delete?",
+      "intuition": {
+        "line": "Elements sit next to each other in memory: that makes indexing instant and insertion expensive.",
+        "say": "Everything about array performance follows from one implementation fact: the elements are stored contiguously, one after another in memory. That gives you constant-time access by index, because the address is just arithmetic: base address plus index times element size, no searching at all. And it is exactly why insertion and deletion in the middle are linear: to keep everything contiguous, every element after the insertion point has to shift by one position. So the cost of an operation depends entirely on where you do it. At the end, appending is essentially free. At the beginning, every single element moves. That is why building a list in reverse with unshift is quadratic while push-then-reverse is linear, same result, same line count, and one of them falls over at scale. Matching the structure to where you actually operate is the whole lesson here."
+      },
+      "headline": "Access by index is O(1); anything that shifts elements is O(n): the position determines the cost.",
+      "points": [
+        {
+          "point": "Access by index is O(1): the address is base + index × elementSize. No searching involved.",
+          "say": "Access by index is constant time because the memory address is computed arithmetically: base address plus index times element size. There is no traversal and no comparison. That is the defining property of an array and the reason it exists as a distinct structure."
+        },
+        {
+          "point": "Search is O(n) unsorted, O(log n) sorted with binary search.",
+          "say": "Searching an unsorted array is linear: you may have to check every element. If it is sorted you get logarithmic with binary search, which is exactly why sorting first pays off when you will search many times: you pay n log n once and then each search is thirty comparisons instead of a billion."
+        },
+        {
+          "point": "Insert or delete at the end is O(1) amortized; at the beginning or middle it is O(n) because everything shifts.",
+          "say": "Appending at the end is amortized constant time. Inserting or deleting anywhere else is linear, because every subsequent element must shift to keep the memory contiguous. That is why unshift and splice at the front are dramatically slower than push, and it is a cost people routinely forget."
+        },
+        {
+          "point": "Amortized O(1) push: capacity doubles on overflow, so the occasional O(n) copy averages out.",
+          "say": "The amortized part matters. When the backing store is full, the array allocates a larger one, typically double, and copies everything, which is linear. But because capacity doubles rather than growing by one, that copy happens rarely enough that the average cost per push stays constant."
+        },
+        {
+          "point": "JS arrays are objects, not true arrays: they can deoptimize into dictionary mode with holes or mixed types.",
+          "say": "A JavaScript-specific caveat: arrays are objects, and V eight only uses a fast contiguous representation when the array is dense and type-homogeneous. Create a hole by deleting an element or assigning a far index, or mix numbers with objects, and it can fall back to dictionary mode where access is a hash lookup rather than an offset."
+        },
+        {
+          "point": "The practical takeaway: if you insert at the front often, you want a linked list or a deque, not an array.",
+          "say": "The practical takeaway is to match the structure to the access pattern. Frequent insertion at the front means a linked list or a deque. Frequent lookup by key means a Map. Arrays are excellent for ordered iteration and index access, and poor for anything that repeatedly shifts elements around."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "arr[i]            // O(1)   address arithmetic\narr.push(x)       // O(1)   amortized\narr.pop()         // O(1)\narr.unshift(x)    // O(n)   shifts every element right\narr.shift()       // O(n)   shifts every element left\narr.splice(i,1)   // O(n)   shifts everything after i\narr.includes(x)   // O(n)   linear scan\narr.indexOf(x)    // O(n)\narr.sort()        // O(n log n)\narr.slice()       // O(n)   copies\n\n// building a list in reverse: O(n²) vs O(n)\nfor (const x of items) out.unshift(x);   // n × O(n) = O(n²)\nfor (const x of items) out.push(x);\nout.reverse();                            // O(n) + O(n) = O(n)",
+        "say": "The comparison at the bottom is a genuine performance bug I have found in production. Building a reversed list with unshift is quadratic, each unshift moves every element already in the array, and it looks completely innocent. Pushing and then reversing once is linear and takes the same number of lines. With ten thousand items the difference is fifty million operations versus twenty thousand."
+      },
+      "tradeoff": {
+        "point": "Trade-off: arrays give cache-friendly iteration and O(1) index access, at the cost of O(n) structural changes.",
+        "say": "The trade-off is that arrays store elements contiguously, which gives excellent cache locality for iteration and constant-time indexing, and makes any structural change linear because contiguity must be preserved. A linked list inverts that exactly: constant-time insertion given a node reference, and poor iteration performance because every node is a pointer chase to an unpredictable memory location, which defeats the C P U cache."
+      }
+    },
+    {
+      "n": 3,
+      "id": "fundamentals-03",
+      "tag": "Hash complexity",
+      "question": "What are the complexities of hash table operations, and when do they degrade?",
+      "intuition": {
+        "line": "Compute where the value should be, go there directly: unless everything lands in the same place.",
+        "say": "A hash table turns a key into a number, uses that number to pick a bucket, and goes straight there. No searching, which is why insert, lookup and delete are constant time on average. The word average is doing real work in that sentence, because different keys can produce the same bucket, a collision, and then that bucket holds several entries you have to search through. With a good hash function and ordinary data, collisions are rare and the constant time holds. In the worst case, where every key collides, the whole structure degenerates into a linked list and every operation becomes linear. That sounds theoretical until you realize it can be induced deliberately: an attacker sends thousands of crafted keys that all hash to the same bucket, and your constant-time query parsing becomes quadratic C P U work from a small request. That is hash flooding, and it is why modern runtimes randomize their hash seed per process."
+      },
+      "headline": "Average O(1) for insert, lookup and delete: worst case O(n) when every key collides.",
+      "points": [
+        {
+          "point": "The hash function maps a key to a bucket index, so lookup is one computation plus one access.",
+          "say": "A hash table applies a hash function to the key to compute a bucket index, then accesses that bucket directly. There is no searching involved, which is why insert, lookup and delete are constant on average: the cost does not depend on how many items are stored."
+        },
+        {
+          "point": "Collisions are handled by chaining (a list per bucket) or open addressing (probe for the next free slot).",
+          "say": "Different keys can hash to the same bucket. Chaining stores a list, or in modern implementations a tree, per bucket. Open addressing probes for the next free slot. Either way a collision turns a single access into a short search, which is where the constant-time guarantee starts to erode."
+        },
+        {
+          "point": "Worst case is O(n): if every key collides, the table degenerates into a linked list.",
+          "say": "In the worst case, where every key hashes to the same bucket, the structure degenerates into a linked list and every operation becomes linear. With a decent hash function and random data this essentially never happens by accident, but it can absolutely be forced on purpose."
+        },
+        {
+          "point": "That is a real attack: hash-flooding DoS sends crafted keys that all collide, turning O(1) into O(n).",
+          "say": "That is the hash flooding attack. An attacker sends thousands of crafted keys that all hash to the same bucket, and your constant-time parameter parsing becomes quadratic, consuming C P U from a small request. The mitigation is randomized hash seeds per process, which modern runtimes including V eight implement by default."
+        },
+        {
+          "point": "Resizing is O(n) and rehashes everything: amortized away, but it is a real latency spike at that moment.",
+          "say": "When the load factor crosses a threshold, typically around seventy-five percent, the table resizes and rehashes every key into the new buckets. That is a linear operation. Amortized it is constant, and at that instant it is a genuine latency spike, which matters for tail latency on a hot path."
+        },
+        {
+          "point": "In JS, prefer Map over a plain object: any key type, insertion order, no prototype keys, and better delete behaviour.",
+          "say": "In JavaScript, prefer Map over a plain object for dictionary use. Map accepts any key type including objects, preserves insertion order, has no prototype chain so no proto collisions or injection risk, and its delete does not deoptimize the structure the way deleting object properties can."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "map.get(k)     // O(1) average, O(n) worst\nmap.set(k, v)  // O(1) average, O(n) on resize\nmap.delete(k)  // O(1) average\nmap.has(k)     // O(1) average\n// iteration order = insertion order (guaranteed for Map)\n\n// object as a dictionary: prototype pollution risk\nconst o = {};\no['__proto__'] = {isAdmin: true};   // dangerous with user-controlled keys\n\n// safe alternatives\nconst safe = Object.create(null);   // no prototype at all\nconst m = new Map();                 // keys are never prototype properties\n\n// the classic optimization: O(n·m) -> O(n+m)\nconst set = new Set(bigList);\nitems.filter((x) => set.has(x.id));",
+        "say": "The prototype pollution example is worth knowing because it bridges into the security questions. Using a plain object as a dictionary with user-controlled keys is a genuine vulnerability class: an attacker sets a key that modifies the prototype and affects every object in your program. Map, or Object dot create null, eliminates it entirely because there is no prototype to pollute."
+      },
+      "tradeoff": {
+        "point": "Trade-off: hash tables buy O(1) lookup with memory overhead and no ordering. A sorted structure gives O(log n) plus range queries.",
+        "say": "The trade-off is that hash tables give constant-time lookup at the cost of extra memory, they must stay below their load factor, so they are always partly empty, and they provide no ordering, so you cannot ask for the next key or a range. A balanced tree gives you logarithmic operations plus ordered traversal and range queries. That is precisely why database indexes are B-trees rather than hash tables: range queries and ORDER BY matter more than the constant factor."
+      }
+    },
+    {
+      "n": 4,
+      "id": "fundamentals-04",
+      "tag": "Tree traversal",
+      "question": "What are the strategies for traversing a tree, and when do you use each?",
+      "intuition": {
+        "line": "Depth-first dives to the bottom with a stack; breadth-first sweeps level by level with a queue. Same code, different container.",
+        "say": "That is the insight worth carrying away, because it collapses what looks like two algorithms into one. Take a traversal, put the nodes you have discovered into a container, and repeatedly take one out and process it. If the container is a stack, you always take the most recently added node, so you dive deep before coming back: that is depth-first. If it is a queue, you take the oldest, so you finish each level before descending: that is breadth-first. One word changed, completely different traversal order. Then the three depth-first variants are about when you process the node relative to its children: before them, between them, or after. Pre-order for copying, in-order for getting sorted output from a search tree, post-order for deleting because you must free children first. And the choice between depth and breadth is often about memory: depth-first costs the height, breadth-first costs the widest level."
+      },
+      "headline": "Depth-first (pre, in, post-order) goes deep with a stack; breadth-first goes level by level with a queue.",
+      "points": [
+        {
+          "point": "Pre-order (node, left, right): process the node before its children, used for copying and serializing a tree.",
+          "say": "Pre-order visits the node before its children. You use it when the parent must be handled first: copying a tree, serializing it, or rendering a nested structure where the container element must exist before its contents can go inside it."
+        },
+        {
+          "point": "In-order (left, node, right): on a binary search tree this yields the elements in sorted order.",
+          "say": "In-order visits the left subtree, then the node, then the right. On a binary search tree that produces the elements in sorted order, which is the property that lets a B-tree index satisfy an ORDER BY without a separate sort step, connecting this directly back to database performance."
+        },
+        {
+          "point": "Post-order (left, right, node): process children first, used for deletion, and for evaluating expression trees.",
+          "say": "Post-order handles both children before the node itself. That is what you need for deleting a tree, because you must free the children before the parent, and for evaluating an expression tree, where the operands must be computed before the operator can be applied."
+        },
+        {
+          "point": "BFS visits level by level using a queue: it finds the shortest path in an unweighted graph.",
+          "say": "Breadth-first traversal visits every node at one depth before descending, using a queue. Its defining property is that in an unweighted tree or graph it finds the shortest path, because it reaches every node by the fewest possible edges: the first time you see a node is via the shortest route."
+        },
+        {
+          "point": "DFS uses O(h) memory (the height); BFS uses O(w) (the widest level). That decides which is feasible.",
+          "say": "The memory profiles differ and often decide the choice. Depth-first uses space proportional to the height of the tree. Breadth-first uses space proportional to the widest level, which for a balanced binary tree is about half the nodes. So for a wide shallow tree depth-first is far cheaper; for a deep narrow one breadth-first avoids stack overflow."
+        },
+        {
+          "point": "Recursion is elegant but risks stack overflow: an explicit stack is the iterative equivalent for deep trees.",
+          "say": "Depth-first is naturally recursive and reads beautifully, but recursion depth is bounded by the call stack, and JavaScript has no tail call optimization in practice. For arbitrarily deep structures, a file system, a comment thread, a category tree from user data, an explicit stack is the safe implementation."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "// DFS pre-order, iterative, no stack overflow risk\nfunction dfs(root, visit) {\n const stack = [root];\n while (stack.length) {\n const node = stack.pop();\n visit(node);\n for (let i = node.children.length - 1; i >= 0; i--)\n stack.push(node.children[i]); // reversed: preserves left-to-right\n }\n}\n\n// BFS: shortest path, level by level\nfunction bfs(root, visit) {\n const queue = [root];\n while (queue.length) {\n const node = queue.shift(); // use an index pointer to avoid O(n) shift\n visit(node);\n queue.push(...node.children);\n }\n}\n// Same code shape: stack -> DFS, queue -> BFS. That is the whole difference.",
+        "say": "The comment at the bottom is the insight: these two functions are identical except for which end of the container they take from. And two details worth noting: pushing children in reverse order preserves left-to-right visiting, because a stack reverses what you put in. And shift on a JavaScript array is linear, so for a large breadth-first traversal you use an index pointer instead of actually removing from the front."
+      },
+      "tradeoff": {
+        "point": "Trade-off: BFS guarantees the shortest path but can hold an entire level in memory. DFS is memory-light but may find a longer path first.",
+        "say": "The trade-off is guarantees against memory. Breadth-first finds the shortest path and may hold an enormous frontier: on a wide graph, an entire level at once. Depth-first is memory-efficient and may find a much longer path first, or dive into an effectively infinite branch. Iterative deepening combines them when you need the shortest path with bounded memory, by running depth-first repeatedly with an increasing limit."
+      }
+    },
+    {
+      "n": 5,
+      "id": "fundamentals-05",
+      "tag": "Graph traversal",
+      "question": "How do you traverse a graph, and what changes compared to a tree?",
+      "intuition": {
+        "line": "A graph can loop back on itself, so without a visited set, your traversal runs forever.",
+        "say": "A tree has exactly one path to each node and no cycles, which is what makes traversing it simple. A graph breaks both assumptions: there can be many paths to the same node, and the graph can contain cycles. So the exact code that traverses a tree correctly will, on a graph, revisit nodes repeatedly and, with a cycle, never terminate. The fix is one line: a visited set that you check before enqueuing. And the detail worth knowing is that you mark on enqueue, not on dequeue, because otherwise the same node can be added to the queue several times before it is first processed, and your queue balloons. Everything else transfers from tree traversal. Breadth-first still finds the shortest path in terms of edge count, which stops being true the moment edges have weights, and then you need Dijkstra, which is breadth-first with a priority queue ordered by accumulated cost."
+      },
+      "headline": "A graph has cycles and multiple paths to a node, so you must track visited nodes or you loop forever.",
+      "points": [
+        {
+          "point": "The essential difference: a tree has one path to each node, a graph can have many, and cycles.",
+          "say": "The essential difference is that a tree has exactly one path to each node and no cycles. A graph can have many paths to the same node and can contain cycles, so the naive traversal that works perfectly on a tree revisits nodes and, with a cycle, never terminates at all."
+        },
+        {
+          "point": "So you need a visited set, checked before enqueueing: otherwise you revisit nodes and never terminate.",
+          "say": "The fix is a visited set. Mark a node when you first encounter it and skip it afterwards. And importantly, mark it when you enqueue rather than when you dequeue: otherwise the same node can be added several times before it is first processed, and your queue grows far beyond what it should."
+        },
+        {
+          "point": "BFS on an unweighted graph gives the shortest path; for weighted graphs you need Dijkstra with a priority queue.",
+          "say": "Breadth-first still gives the shortest path in terms of edge count. The moment edges have weights that breaks, because the route with fewest hops may not be the cheapest. Then you need Dijkstra, which is breadth-first with a priority queue ordered by accumulated cost, or A star if you have a heuristic estimate of the remaining distance."
+        },
+        {
+          "point": "Representation matters: adjacency list is O(V+E) space, adjacency matrix is O(V²) but O(1) edge lookup.",
+          "say": "The representation shapes the complexity. An adjacency list uses space proportional to vertices plus edges, which suits sparse graphs, and most real graphs are sparse. An adjacency matrix uses vertices squared but answers is there an edge between these two in constant time, which suits dense graphs and certain algorithms."
+        },
+        {
+          "point": "Topological sort is DFS-based ordering for a DAG: dependency resolution, build order, task scheduling.",
+          "say": "Topological sort is worth knowing because it appears constantly in real systems. It orders the nodes of a directed acyclic graph so that every edge points forward, which is exactly dependency resolution: build order, module loading, task scheduling. And if the sort fails, you have detected a cycle, which is how build tools report circular dependencies."
+        },
+        {
+          "point": "Cycle detection: in a directed graph track nodes on the current path, not just visited.",
+          "say": "For cycle detection in a directed graph, a simple visited set is not enough: revisiting a node you already finished exploring is perfectly fine. You track nodes currently on the recursion path, usually with three colours: unvisited, in progress, and done. Encountering an in-progress node means you have found a cycle."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "function shortestPath(graph, start, target) {\n  const queue = [[start]];\n  const visited = new Set([start]);        // mark on ENQUEUE, not dequeue\n\n  for (let i = 0; i < queue.length; i++) { // index pointer: avoids O(n) shift\n    const path = queue[i];\n    const node = path[path.length - 1];\n    if (node === target) return path;      // BFS -> first hit IS shortest\n\n    for (const next of graph[node] ?? []) {\n      if (visited.has(next)) continue;     // without this: infinite loop\n      visited.add(next);\n      queue.push([...path, next]);\n    }\n  }\n  return null;\n}",
+        "say": "Two details interviewers look for here. Marking visited at enqueue time prevents the same node being queued many times by different neighbours. And because it is breadth-first, the first time you reach the target you already have the shortest path: you can return immediately rather than exploring the rest of the graph, which people often forget and end up doing far more work than necessary."
+      },
+      "tradeoff": {
+        "point": "Trade-off: carrying the full path per queue entry costs O(V²) memory. Store parent pointers and reconstruct instead.",
+        "say": "The trade-off in that implementation is memory: storing a complete path with every queue entry costs space proportional to vertices times path length. The efficient version stores a parent map, each node remembers which node discovered it, and reconstructs the path once at the end by walking backwards from the target. Same answer, dramatically less memory, and worth mentioning as the production version."
+      }
+    },
+    {
+      "n": 6,
+      "id": "fundamentals-06",
+      "tag": "Functional programming",
+      "question": "What is functional programming, and what does it buy you in a real codebase?",
+      "intuition": {
+        "line": "A pure function is one you can understand completely by reading it: nothing outside it matters.",
+        "say": "That is the property everything else builds on. A pure function always returns the same output for the same input and has no side effects: it does not mutate its arguments, does not touch global state, does not perform I O. Which means to understand it, you read it: you do not need to know what else is running, what happened before, or what the database contains. That is an enormous reduction in the amount you have to hold in your head, and it is why pure functions are trivially testable: no mocks, no setup, just call it and check the result. Immutability supports the same goal by ensuring nothing can change under you. And composition lets you build big behaviour from small pieces you have already verified. In practice I do not write purely functional TypeScript. The pattern that works is a pure core with an imperative shell: push I O and mutation to the edges, keep the business logic in the middle pure and testable."
+      },
+      "headline": "Pure functions, immutable data and composition: the payoff is code you can reason about and test locally.",
+      "points": [
+        {
+          "point": "A pure function: same input, same output, no side effects. That is the core unit.",
+          "say": "The foundation is the pure function: given the same input it always returns the same output, and it has no observable side effects. No mutation of arguments, no I O, no reading mutable global state. That single property is what makes everything else possible."
+        },
+        {
+          "point": "Purity gives referential transparency: you can replace a call with its result without changing behaviour.",
+          "say": "Purity gives referential transparency: a call can be replaced by its result without changing the program's meaning. That is what makes memoization safe, makes parallelization safe, and makes testing trivial, because there is nothing to mock and no setup required before calling it."
+        },
+        {
+          "point": "Immutability means you never mutate: transformations return new values, so shared data cannot be corrupted.",
+          "say": "Immutability means transformations return new values rather than modifying existing ones. Nothing can be changed under you by another part of the program, which eliminates an entire category of bugs where two modules share a reference and one of them mutates it without the other knowing."
+        },
+        {
+          "point": "Functions are first class: pass them, return them, compose small ones into bigger behaviour.",
+          "say": "Functions are first-class values you can pass, return and compose. Map, filter and reduce are the everyday examples: you describe what transformation you want rather than how to iterate, and composing small verified functions replaces writing a bespoke loop each time."
+        },
+        {
+          "point": "Declarative over imperative: say what you want, not the step-by-step mechanics of getting it.",
+          "say": "The result is declarative code. A chain of filter and map states the intent directly, whereas the imperative equivalent buries that intent in index arithmetic and accumulator variables. For most business logic the declarative version is easier to read and much harder to get subtly wrong."
+        },
+        {
+          "point": "Pragmatically: pure core, imperative shell. Keep side effects at the edges and the logic in between pure.",
+          "say": "In practice I do not write purely functional applications in TypeScript. The pattern that works is a pure core with an imperative shell: push I O, database access and mutation to the boundaries, and keep the business logic in the middle pure. That gives you most of the testability benefit without fighting the language."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "// imperative: how\nlet total = 0;\nfor (let i = 0; i < orders.length; i++) {\n  if (orders[i].status === 'paid') total += orders[i].total;\n}\n\n// declarative: what\nconst total = orders\n  .filter((o) => o.status === 'paid')\n  .reduce((sum, o) => sum + o.total, 0);\n\n// pure core, imperative shell\nconst priceOrder = (order: Order, rules: Rules): Priced => { /* pure */ };\n\nasync function handle(req) {\n  const order = await db.load(req.id);      // side effect at the edge\n  const priced = priceOrder(order, rules);  // pure: trivially testable\n  await db.save(priced);                    // side effect at the edge\n}",
+        "say": "The bottom block is the pattern I would actually advocate for and it is worth showing in an interview. priceOrder can be tested with plain objects, no database, no mocks, no framework, so you can run thousands of pricing cases in milliseconds. And the side effects are confined to two lines that are trivial to review. That structure is what makes complex business logic testable at all."
+      },
+      "tradeoff": {
+        "point": "Trade-off: immutability allocates and deep chains can be slower. In hot loops, a mutable local accumulator is fine: it is not shared.",
+        "say": "The honest trade-off is performance. Every transformation allocates, and chaining several array methods means several intermediate arrays and several passes over the data. In a hot loop over a large collection, a single imperative pass with a mutable local accumulator is meaningfully faster, and it is still safe, because a local variable is not shared state. Dogmatic purity in a hot path is a real cost for no real benefit."
+      }
+    },
+    {
+      "n": 7,
+      "id": "fundamentals-07",
+      "tag": "Imperative programming",
+      "question": "What are the advantages of imperative programming over functional?",
+      "intuition": {
+        "line": "Sometimes you need to stop early, or avoid allocating, and a chain of array methods cannot do either.",
+        "say": "The functional style has real advantages and it also has two concrete limitations that matter in practice. The first is early exit. A chain of filter and map always processes every element, so if you need the first ten matches out of a million records, the functional version does a million units of work twice before slicing. A loop with a break might touch twelve. That is not a micro-optimization: it is a different amount of work by orders of magnitude. The second is allocation. Each step in a chain creates an intermediate array, so three chained methods means three passes and two throwaway arrays. A single imperative loop with a local accumulator allocates nothing. And these are not opposed philosophies: modern TypeScript is multi-paradigm, and the right answer is functional style for data transformation where clarity dominates, imperative for algorithms and hot loops where the mechanics matter."
+      },
+      "headline": "Explicit control flow, in-place mutation and predictable memory: it maps closely to how the machine actually executes.",
+      "points": [
+        {
+          "point": "It maps directly to the hardware: sequential instructions, mutable memory, explicit loops.",
+          "say": "Imperative code maps closely to how the machine actually works: sequential instructions operating on mutable memory. That correspondence means fewer layers between what you wrote and what executes, which makes performance easier to predict and to reason about when it matters."
+        },
+        {
+          "point": "In-place mutation avoids allocation: one pass, one buffer, no intermediate arrays.",
+          "say": "In-place mutation avoids allocation entirely. A single loop with one accumulator produces no garbage, whereas a chain of map and filter allocates an intermediate array at each step. For large data or a hot path, that difference in allocation and garbage collection pressure is real and measurable."
+        },
+        {
+          "point": "Early exit is natural: break and return stop immediately, which functional chains cannot always express.",
+          "say": "Early termination is natural. A loop with a break stops the moment you have your answer. Array methods like map and filter always process every element: some, every and find do short-circuit, but a general transformation chain cannot express stop here, and that gap is sometimes enormous."
+        },
+        {
+          "point": "Debugging is more direct: step through line by line, inspect variables at each point.",
+          "say": "Debugging is more direct. You step through line by line and inspect state at each point. A deeply composed functional pipeline gives you anonymous stack frames and intermediate values that only exist inside a chain, which is genuinely harder to inspect in a debugger at two in the morning."
+        },
+        {
+          "point": "Some algorithms are inherently stateful: in-place sorting, graph traversal with visited sets, dynamic programming tables.",
+          "say": "And some algorithms are inherently stateful. In-place sorting, graph traversal with a visited set, dynamic programming tables, most stream processing. Forcing those into a functional style makes them slower and less readable: you end up simulating mutation with accumulators and the intent gets buried."
+        },
+        {
+          "point": "The honest answer: they are not opposed. Use functional for data transformation, imperative for algorithms and hot loops.",
+          "say": "The honest answer is that this is not a competition. Modern TypeScript is multi-paradigm and the right approach is functional style for data transformation and business logic where clarity dominates, and imperative style for algorithms and performance-critical loops. Someone who insists on one everywhere is applying ideology rather than judgment."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "// functional: 3 passes, 2 intermediate arrays\nconst result = items.filter(isActive).map(toDto).slice(0, 10);\n\n// imperative: 1 pass, early exit, no intermediates\nconst result: Dto[] = [];\nfor (const item of items) {\n  if (!isActive(item)) continue;\n  result.push(toDto(item));\n  if (result.length === 10) break;    // stops after finding 10 of 1,000,000\n}\n\n// The imperative version is the right choice here: it may examine\n// 12 items instead of a million. Clarity is nearly identical.",
+        "say": "This is the example I would give, because the difference is not stylistic. With a million items where the first ten matches are near the front, the functional chain filters all million, maps the survivors, and then throws away everything after the tenth. The imperative loop touches twelve items and stops. Same output, and one of them is essentially free while the other is a performance incident."
+      },
+      "tradeoff": {
+        "point": "Trade-off: imperative code is faster and more flexible, and mutation is where concurrency and aliasing bugs live.",
+        "say": "The trade-off is that mutation is precisely where the hard bugs live: aliasing, where two references point to the same object, and unclear ownership of who may change what. So my rule is that mutation should be local. A mutable accumulator inside a function is completely safe because nothing else can observe it. Mutating a shared object that was passed in as an argument is where the trouble starts, and that distinction is the one that matters."
+      }
+    },
+    {
+      "n": 8,
+      "id": "fundamentals-08",
+      "tag": "Web Vitals",
+      "question": "What are Core Web Vitals and what causes each one to be poor?",
+      "intuition": {
+        "line": "Three metrics for the three things users complain about: it is slow to load, slow to respond, and it moves.",
+        "say": "Google settled on three metrics because they map onto three distinct complaints. Largest Contentful Paint measures when the biggest visible element renders: that is the it takes forever to load complaint, and it is caused by slow servers, render-blocking resources, and unoptimized images. Interaction to Next Paint measures how long every interaction takes to produce a visual response: that is the I clicked and nothing happened complaint, and it is caused by long JavaScript tasks blocking the main thread. And Cumulative Layout Shift measures content jumping around as things load: the I tapped the wrong button complaint, caused by images without dimensions and content injected above existing content. Each has a specific technical cause and a specific fix. And the distinction that matters operationally: a perfect Lighthouse score on your laptop means very little; what counts is field data from real users on real devices."
+      },
+      "headline": "LCP measures loading, INP measures responsiveness, CLS measures visual stability: the three things users actually feel.",
+      "points": [
+        {
+          "point": "LCP: Largest Contentful Paint: when the biggest element renders. Good is under 2.5 seconds.",
+          "say": "Largest Contentful Paint measures when the largest visible element finishes rendering, which approximates when the page looks loaded to a human. Good is under two and a half seconds. Poor L C P is usually slow server response, render-blocking C S S and JavaScript, or an unoptimized hero image."
+        },
+        {
+          "point": "INP: Interaction to Next Paint: replaced FID in 2024. Measures every interaction, not just the first.",
+          "say": "Interaction to Next Paint replaced First Input Delay in twenty twenty-four and it is much stricter. It measures the latency of every interaction throughout the page's life, not just the first one, and it includes the time to actually paint the response, so it captures the whole experience rather than just the initial delay."
+        },
+        {
+          "point": "INP is poor because of long tasks: heavy JavaScript blocking the main thread so nothing can repaint.",
+          "say": "Poor I N P is almost always long tasks on the main thread. Heavy JavaScript, a large re-render, an expensive filter, a synchronous parse, blocks the thread so the browser cannot paint the response to the click. Breaking work up and yielding is the fix, along with simply shipping less JavaScript."
+        },
+        {
+          "point": "CLS: Cumulative Layout Shift: content jumping as it loads. Good is under 0.1.",
+          "say": "Cumulative Layout Shift measures unexpected movement of content as the page loads: the classic experience of going to tap a button just as an advertisement loads above it and hitting the wrong thing. Good is under zero point one, and it is one of the most irritating experiences on mobile."
+        },
+        {
+          "point": "CLS causes: images without dimensions, injected banners, and web fonts swapping at a different size.",
+          "say": "The causes are predictable and the fixes are concrete: images and embeds without explicit width and height, content injected above existing content, and web fonts swapping in with different metrics. So always set dimensions or an aspect ratio, reserve space for dynamic content, and use font-display optional with size adjustment."
+        },
+        {
+          "point": "Lab vs field: Lighthouse is a simulated lab run; CrUX is real users. Optimize for field data.",
+          "say": "The distinction that matters operationally is lab versus field data. Lighthouse gives you a simulated run on your machine, reproducible and useful for debugging. The Chrome User Experience Report gives you real users on real devices and networks, and that is what actually counts: including for search ranking. A perfect Lighthouse score with poor field data means you are testing on hardware your users do not own."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "// measure REAL users, not your laptop\nimport {onLCP, onINP, onCLS} from 'web-vitals';\nonLCP(send); onINP(send); onCLS(send);\nfunction send(metric) {\n  navigator.sendBeacon('/rum', JSON.stringify({\n    name: metric.name, value: metric.value, rating: metric.rating,\n    id: metric.id, path: location.pathname,\n  }));\n}\n\n// CLS: reserve the space before the image loads\n<img src=\"hero.jpg\" width=\"1200\" height=\"600\" alt=\"\" />\n\n// LCP: prioritize the hero, deprioritize the rest\n<img src=\"hero.jpg\" fetchpriority=\"high\" />\n<img src=\"below-fold.jpg\" loading=\"lazy\" decoding=\"async\" />",
+        "say": "sendBeacon is the right transport here because it survives page unload, which a normal fetch does not, and the final C L S value is only known when the user leaves the page. Collecting these per route is what turns Web Vitals from a score you check occasionally into an engineering signal you can act on, because it tells you which specific pages are hurting."
+      },
+      "tradeoff": {
+        "point": "Trade-off: optimizing Vitals can conflict with product goals, ads, third-party scripts and personalization all hurt them.",
+        "say": "The trade-off worth raising is organizational rather than technical. The things that damage Web Vitals most are often things the business wants: advertising, analytics and marketing tags, personalization that delays rendering, A B testing scripts that block. So improving these metrics is frequently a negotiation about which third-party scripts survive, and framing it in terms of conversion impact is what makes that conversation winnable."
+      }
+    },
+    {
+      "n": 9,
+      "id": "fundamentals-09",
+      "tag": "Client performance",
+      "question": "A user reports the app is slow. How do you measure and diagnose client-side performance?",
+      "intuition": {
+        "line": "First separate load from interaction: they are different problems with different fixes.",
+        "say": "Slow is not a diagnosis, and the first useful move is to split it. Is the page slow to appear, or slow to respond once it is there? Those have almost nothing in common. Slow to appear is about network, bundle size, and server response: you look at the waterfall. Slow to respond is about main thread work: you look at a performance profile and find the long tasks. Asking what exactly feels slow narrows it immediately and saves you from optimizing the wrong half. The second thing that matters is reproducing under realistic conditions. Developers have fast machines on fast networks, and most users do not. Enabling four or six times C P U throttling and a slow network profile makes visible problems that simply do not appear on your laptop. And the third: your worst users are the ones you will never reproduce locally, which is why real user monitoring is not optional."
+      },
+      "headline": "Reproduce with real conditions, profile to find where time goes, then fix the largest cause. Never optimize on intuition.",
+      "points": [
+        {
+          "point": "First: is it load or interaction? Slow first paint and a sluggish click are completely different problems.",
+          "say": "First separate load performance from runtime performance, because they have different causes and different fixes. A slow initial load is about network, bundle size and server response. A sluggish interaction after load is about main thread work. Asking what exactly feels slow narrows the investigation immediately."
+        },
+        {
+          "point": "Reproduce with throttling: 4x CPU slowdown and Slow 4G. Your machine is not your user's machine.",
+          "say": "Reproduce under realistic conditions. Developers have fast machines on fast networks and most users do not. Enabling four or six times C P U throttling and a slow network profile in the dev tools makes problems visible that never appear on a development laptop, and those are the problems your users are actually reporting."
+        },
+        {
+          "point": "For load: the Network waterfall shows request chains, blocking resources and payload sizes.",
+          "say": "For load problems, the network waterfall shows the critical path, which requests block rendering, where the sequential chains are, and what is oversized. Look for render-blocking resources, dependency chains where one request must finish before the next starts, and the total JavaScript payload, which is usually the biggest lever."
+        },
+        {
+          "point": "For runtime: the Performance flame chart shows exactly which functions occupy the main thread.",
+          "say": "For runtime problems, record a performance profile while reproducing the interaction. The flame chart shows precisely which functions consume the main thread. Look for long tasks over fifty milliseconds, forced synchronous layout, and work that repeats far more often than you expected."
+        },
+        {
+          "point": "In React, use the Profiler: it shows which components rendered, how long, and why.",
+          "say": "In React specifically, the Profiler shows which components rendered on each commit, how long each took, and with the record-why-each-rendered option, what triggered it. That answers the common case where a small state change re-renders a large subtree that had no reason to update."
+        },
+        {
+          "point": "Then instrument production with RUM: your worst users are the ones you never reproduce locally.",
+          "say": "And instrument production with real user monitoring, segmented by device class, connection and route. Local reproduction finds the problems you can imagine. Field data finds the ones you cannot: the low-end Android device on a congested network that represents a real share of your users and none of your testing."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "// find long tasks in production, with attribution\nnew PerformanceObserver((list) => {\n  for (const entry of list.getEntries()) {\n    if (entry.duration > 50)\n      report('long_task', {duration: entry.duration, scripts: entry.scripts});\n  }\n}).observe({type: 'long-animation-frame', buffered: true});\n\n// measure a specific interaction\nperformance.mark('filter:start');\napplyFilters();\nperformance.mark('filter:end');\nperformance.measure('filter', 'filter:start', 'filter:end');\n\n// the biggest wins are usually structural, in this order:\n//  1. ship less JavaScript (code split by route)\n//  2. virtualize long lists\n//  3. defer non-critical work until after first interaction\n//  4. only then: memoization and micro-optimizations",
+        "say": "The Long Animation Frames A P I is the modern one to know, because unlike the older long tasks A P I it attributes the blocking work to specific scripts, so you get which code caused it rather than merely that something did. And the ordered list at the bottom is the priority I actually follow, because those structural fixes routinely dominate micro-optimizations by an order of magnitude."
+      },
+      "tradeoff": {
+        "point": "Trade-off: profiling takes time and instrumentation costs a little performance. Guessing costs far more, usually a week on the wrong thing.",
+        "say": "The trade-off is that measuring properly takes time up front, and real user monitoring adds a small amount of its own overhead. But optimizing on intuition is dramatically more expensive: I have watched teams spend a week memoizing components when the actual problem was a two megabyte unsplit bundle. Measurement is what makes the effort land where it matters."
+      }
+    },
+    {
+      "n": 10,
+      "id": "fundamentals-10",
+      "tag": "Server performance",
+      "question": "How do you find and fix server-side performance problems?",
+      "intuition": {
+        "line": "Percentiles, not averages, and a trace, not a guess.",
+        "say": "Two habits separate a productive investigation from a week of guessing. The first is looking at percentiles rather than averages. An average latency of twenty milliseconds is entirely compatible with one percent of requests taking four seconds, and that one percent is the reason people are complaining. On a page making ten backend calls, most users hit at least one of those slow requests. So p ninety-five and p ninety-nine are the numbers that describe the experience. The second is distributed tracing. Without it, you know a request took eight hundred milliseconds and you are guessing where it went. With it, you see that six hundred of those were one database query, or that a service made forty sequential calls where one batch would have done. That turns a multi-hour investigation into a two-minute one. And then the fixes have a consistent ranking: database work first, blocked event loop second, unbounded external calls third."
+      },
+      "headline": "Start from the four golden signals, use distributed tracing to find where time goes, then fix the dominant cause.",
+      "points": [
+        {
+          "point": "Start with the golden signals: latency, traffic, errors, saturation. They tell you which layer to open.",
+          "say": "Start with the four golden signals: latency, traffic, errors and saturation. Together they tell you whether this is a load problem, a dependency problem, or a resource limit, which decides where to look next instead of opening dashboards at random."
+        },
+        {
+          "point": "Always look at p95 and p99, never the mean. The average hides the experience that generates complaints.",
+          "say": "Look at percentiles rather than averages. The mean is dominated by fast requests and hides the tail entirely. A p ninety-nine of four seconds means one request in a hundred is terrible, and on a page making ten backend calls most users will hit at least one of them."
+        },
+        {
+          "point": "Distributed tracing shows the breakdown per request: which service, which query, how much time each.",
+          "say": "Distributed tracing is the highest-leverage tool. It shows a single request's journey across services with timing per span, so you see immediately that six hundred of eight hundred milliseconds went to one query, or that a service made forty sequential calls that could have been one batch."
+        },
+        {
+          "point": "The usual causes, in order: slow queries and N+1, blocking the event loop, and unbounded external calls.",
+          "say": "The usual causes in a Node service, in rough order of frequency: database work, missing indexes and N plus one patterns; C P U-bound work blocking the event loop; and external calls without timeouts, where a slow dependency holds your workers hostage until they free up."
+        },
+        {
+          "point": "Timeouts and circuit breakers on every external call: without them, one slow dependency cascades.",
+          "say": "Every external call needs a timeout, a bounded retry with jitter, and ideally a circuit breaker. Without a timeout, a dependency that hangs consumes your connections and workers until you fall over. That is how one slow third party becomes a full outage in your own service, and it is entirely preventable."
+        },
+        {
+          "point": "Then: connection pooling, caching, and finally horizontal scaling, scaling a broken query just costs more.",
+          "say": "After that the levers are connection pooling sized correctly, caching hot repeated reads, and horizontal scaling. Scaling out comes last, because adding instances behind a slow query just means more instances waiting on the same overloaded database: you multiplied the cost without fixing anything."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "// every external call: timeout + bounded retry\nconst res = await fetch(url, {signal: AbortSignal.timeout(3000)});\n\n// detect event loop blocking, the metric most Node services lack\nconst h = monitorEventLoopDelay({resolution: 20});\nh.enable();\nsetInterval(() => gauge('loop.p99_ms', h.percentile(99) / 1e6), 10_000);\n\n// trace what actually costs time\nconst span = tracer.startSpan('orders.list');\nspan.setAttribute('tenant', tenantId);\ntry { return await query(); }\nfinally { span.end(); }\n\n// find the real load: total time, not slowest query\n// SELECT calls, mean_exec_time, total_exec_time, query\n// FROM pg_stat_statements ORDER BY total_exec_time DESC;",
+        "say": "That last comment repeats a point worth internalizing, because it is the single most common mistake in database investigation. Order by total execution time, not mean. The query dominating your database is usually a fast one called constantly, not the slow one that runs nightly. Optimizing by mean time sends you to the wrong query almost every single time."
+      },
+      "tradeoff": {
+        "point": "Trade-off: observability costs money and some overhead. Not having it costs hours per incident: sample traces rather than dropping them.",
+        "say": "The trade-off is that tracing and metrics cost real money at volume and add a small amount of latency. The answer is sampling rather than removal: trace a small percentage of requests plus all errors and all slow requests, which gives you full diagnostic value at a fraction of the cost. Having no tracing does not save money; it converts a ten-minute diagnosis into a multi-hour one, repeatedly, at the worst possible times."
+      }
+    }
+  ]
+}

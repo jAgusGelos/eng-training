@@ -1,0 +1,352 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0904 · EventBridge: enrutar eventos sin acoplar</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0904 · AWS</p>
+    <h1>EventBridge: enrutar eventos sin acoplar</h1>
+    <p class="standfirst">EventBridge se parece a una cola y no lo es. No hay consumo, no hay ack y
+      no hay nadie esperando: es un router que empuja. De esa diferencia salen sus dos ventajas
+      reales y su forma más silenciosa de perder eventos.</p>
+    <div class="meta-row">
+      <span>18 minutos</span>
+      <span>Sin corpus previo: tema nuevo</span>
+      <span>Requiere: <a href="0903-sqs-operarla.html">lección 0903</a></span>
+    </div>
+  </header>
+
+  <h2 id="gancho">Un bus no es una cola</h2>
+
+  <p>En SQS el mensaje se queda hasta que alguien lo consume y lo borra. En EventBridge el evento
+    entra al bus, se compara contra las reglas, se entrega a los targets que coinciden, y ahí
+    termina su vida. Si ninguna regla coincide, el evento se descarta y no queda registro. Si el
+    target falla y se agotan los reintentos sin DLQ configurado, el evento también se descarta.</p>
+
+  <p>Eso no es un defecto, es el modelo: un router de eventos, no un almacén de trabajo pendiente.
+    Pero explica el modo de falla más silencioso de EventBridge, que es un productor publicando
+    contra un patrón que dejó de coincidir después de un cambio de esquema. No falla nada, y los
+    eventos dejan de llegar.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer. Tenés un servicio que publica <code>OrderPlaced</code> y tres
+      servicios que reaccionan. Uno de los tres está caído tres horas. ¿Qué pasa con sus eventos,
+      y qué pasaría si en vez de EventBridge tuvieras SQS?</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>La respuesta completa incluye un número que suele subestimarse: cuánto reintenta EventBridge
+        por defecto antes de rendirse. Está abajo, y es bastante más generoso de lo que la gente
+        supone.</p>
+    </div>
+  </div>
+
+  <h2 id="modelo">Cómo se enruta</h2>
+
+  <p>Un evento es un JSON con una envoltura fija: <code>source</code>, <code>detail-type</code>,
+    <code>time</code>, <code>account</code>, <code>region</code>, y adentro tu payload en
+    <code>detail</code>. Las reglas matchean con un <strong>event pattern</strong>, que tiene la
+    misma forma que el evento pero con los valores reemplazados por listas o por operadores.</p>
+
+  <pre><code><span class="c">// el evento que publica tu servicio</span>
+{
+  "source": "com.miapp.orders",
+  "detail-type": "OrderPlaced",
+  "detail": { "orderId": "A-1", "total": 1500, "pais": "AR" }
+}
+
+<span class="c">// una regla que solo agarra las órdenes grandes de Argentina</span>
+{
+  "source": ["com.miapp.orders"],
+  "detail-type": ["OrderPlaced"],
+  "detail": {
+    "pais": ["AR"],
+    "total": [{ "numeric": ["&gt;", 1000] }]
+  }
+}</code></pre>
+
+  <p>Ese filtrado por contenido es lo que separa a EventBridge de SNS, que filtra por atributos del
+    mensaje y no por el cuerpo. Acá el ruteo vive en infraestructura en vez de en un
+    <code>if</code> adentro del consumidor, y eso es lo que permite sumar un consumidor nuevo sin
+    tocar al productor.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Límite</th><th>Valor</th><th>Qué implica</th></tr></thead>
+      <tbody>
+        <tr><td>Targets por regla</td><td><strong>5</strong>, y no se puede subir</td>
+          <td>Con más consumidores, se parten en varias reglas</td></tr>
+        <tr><td>Reglas por bus</td><td>300 por defecto</td>
+          <td>Alcanza salvo que armes una regla por cliente, que es un antipatrón</td></tr>
+        <tr><td>Buses por cuenta</td><td>100 por defecto</td>
+          <td>Un bus por dominio es un buen default, no uno por servicio</td></tr>
+        <tr><td>Tamaño del patrón</td><td>2.048 caracteres</td>
+          <td>Un patrón enorme suele indicar que el ruteo está mal modelado</td></tr>
+        <tr><td><code>PutEvents</code></td>
+          <td><strong>10.000/s</strong> en us-east-1, us-west-2 y eu-west-1.
+            <strong>400/s</strong> en las regiones chicas</td>
+          <td>Veinticinco veces de diferencia según dónde estés parado</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Esa última fila sorprende en las entrevistas de arquitectura regional. El mismo diseño que
+    aguanta en Virginia se throttlea en una región secundaria, y no es algo que se note hasta que
+    pasa.</p>
+
+  <h2 id="entrega">Entrega: qué garantiza y qué no</h2>
+
+  <div class="callout key">
+    <span class="label">Los reintentos por defecto, que son generosos</span>
+    <p>Si un target falla, EventBridge reintenta durante <strong>24 horas</strong> y hasta
+      <strong>185 veces</strong>, con backoff exponencial y jitter. Cuando se agota, el evento va al
+      DLQ si configuraste uno, y si no, se descarta.</p>
+    <p>Hay excepciones que no reintentan nada y van derecho al DLQ: permisos que faltan, un target
+      que ya no existe, una dirección inválida. Tiene sentido, porque reintentar 185 veces un
+      <code>NO_PERMISSIONS</code> no arregla nada. Cada mensaje del DLQ llega con
+      <code>ERROR_CODE</code>, <code>RETRY_ATTEMPTS</code> y
+      <code>EXHAUSTED_RETRY_CONDITION</code>, que te dice si se acabó por intentos o por edad del
+      evento. Detalle: el DLQ de EventBridge tiene que ser una cola <strong>standard</strong>, no
+      acepta FIFO.</p>
+  </div>
+
+  <p><strong>No hay garantía de orden.</strong> Los eventos se entregan en orden arbitrario, y esto
+    no se configura. Si el orden importa, EventBridge no es la pieza: va SQS FIFO con
+    <code>MessageGroupId</code>, como vimos en la <a href="0903-sqs-operarla.html">0903</a>.</p>
+
+  <div class="callout note">
+    <span class="label">Un dato de la doc oficial que se contradice a sí mismo</span>
+    <p>La <a href="https://docs.aws.amazon.com/decision-guides/latest/sns-or-sqs-or-eventbridge/sns-or-sqs-or-eventbridge.html">decision
+      guide oficial de AWS</a> tiene, en la misma página, dos afirmaciones incompatibles sobre
+      EventBridge. En la tabla comparativa dice "At-least-once delivery". Tres párrafos más abajo,
+      en la sección de garantías, dice "Ensures exactly-once processing, guaranteeing that each
+      event is processed only once by the target services".</p>
+    <p>La correcta es <strong>at-least-once</strong>: EventBridge puede entregar el mismo evento más
+      de una vez y los targets tienen que ser idempotentes. Lo anoto porque es un buen recordatorio
+      de que la documentación oficial también se equivoca, y porque si citás esa frase en una
+      entrevista contra alguien que operó el servicio, la vas a perder. Cuando dos páginas de AWS
+      se contradicen, la que gana es la del servicio, no la guía comparativa.</p>
+  </div>
+
+  <h2 id="ventajas">Las dos cosas que solo hace EventBridge</h2>
+
+  <h3>Archive y replay</h3>
+
+  <p>Podés archivar todos los eventos de un bus, con la retención que elijas, y después
+    <strong>reproducirlos</strong> sobre una regla en un rango de tiempo. Eso es exclusivo: SQS te
+    deja hasta catorce días de mensajes sin consumir, pero no te deja volver a entregar lo que ya
+    se consumió bien.</p>
+
+  <p>Para qué sirve en la práctica: desplegaste un consumidor con un bug, procesó mal cuatro horas
+    de eventos, lo arreglás y reproducís esas cuatro horas. O sumás un servicio nuevo y le hacés
+    backfill del histórico sin pedirle nada al productor. Es una respuesta muy fuerte a "¿cómo te
+    recuperás de un bug en un consumidor?", porque no suele aparecer.</p>
+
+  <h3>Pipes y Scheduler</h3>
+
+  <p><strong>Pipes</strong> conecta un origen con un destino punto a punto, con filtrado y
+    enriquecimiento en el medio, y reemplaza la Lambda de pegamento que uno escribía para mover
+    cosas de una cola a otra. <strong>Scheduler</strong> es el cron administrado: millones de
+    schedules, one-shot o recurrentes, con zona horaria y ventana de flexibilidad. Reemplaza tanto
+    a las viejas reglas <code>cron()</code> de EventBridge como al contenedor que alguien dejó
+    encendido solo para correr un cron.</p>
+
+  <p>Si te preguntan "¿dónde ponés una tarea programada?", la respuesta 2026 es EventBridge
+    Scheduler, no una regla de bus ni un pod con crontab.</p>
+
+  <h2 id="combinar">El patrón que se espera en un diseño</h2>
+
+  <pre><code>productor ──&gt; EventBridge ──&gt; SQS ──&gt; Lambda ──&gt; base
+              (routing)     (buffer)  (proceso)
+                 │
+                 └──&gt; SQS ──&gt; otro consumidor
+                 └──&gt; archive (replay a mano si algo sale mal)</code></pre>
+
+  <p>La cola en el medio no está de adorno: EventBridge no hace buffering ni backpressure, así que
+    entrega al ritmo que llegan los eventos. Si tu consumidor es más lento que el productor,
+    necesitás algo que absorba, y ese algo es SQS. Además, con la cola en el medio el reintento
+    pasa a estar bajo tu control con la redrive policy, en vez de depender de los reintentos del
+    bus.</p>
+
+  <p>La regla que resume todo: <strong>EventBridge decide quién se entera, SQS decide a qué ritmo
+    se trabaja.</strong></p>
+
+  <h2 id="quiz">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Un target de EventBridge está caído. ¿Cuánto reintenta por defecto antes de
+      rendirse?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Veinticuatro horas y hasta 185 intentos, con backoff exponencial y jitter. Al agotarse va al DLQ si hay uno, y si no se descarta.">
+        Veinticuatro horas, hasta ciento ochenta y cinco veces</button>
+      <button class="opt"
+        data-explain="Dos reintentos es el comportamiento de la invocación asincrónica de Lambda, no el de EventBridge.">
+        Dos veces, igual que en la Lambda asincrónica</button>
+      <button class="opt"
+        data-explain="Sin reintentos irían solo los errores no recuperables, como permisos faltantes o un target inexistente.">
+        Ninguna vez, va derecho hacia el DLQ configurado</button>
+      <button class="opt"
+        data-explain="No reintenta para siempre: el techo son 24 horas de edad del evento o 185 intentos, lo que ocurra primero.">
+        Para siempre, hasta que el target termine respondiendo</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="EventBridge no hace buffering: entrega al ritmo que llegan los eventos. El backpressure lo aporta la cola.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">¿Por qué el patrón habitual pone una cola SQS entre EventBridge y el consumidor,
+      si EventBridge ya puede invocar la Lambda directo?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="EventBridge no amortigua nada: entrega al ritmo del productor. La cola absorbe el pico y te devuelve el control del reintento con la redrive policy.">
+        Para amortiguar el pico y controlar el reintento</button>
+      <button class="opt"
+        data-explain="El orden no se arregla así: EventBridge entrega en orden arbitrario antes de llegar a la cola.">
+        Para conseguir el orden estricto de los eventos</button>
+      <button class="opt"
+        data-explain="Sumar una cola agrega costo por request, no lo reduce; lo que aporta es control del ritmo.">
+        Para abaratar el costo total de las invocaciones</button>
+      <button class="opt"
+        data-explain="El filtrado por contenido ya lo hace la regla del bus, así que no es el motivo de sumar la cola.">
+        Para poder filtrar por el contenido del evento</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Un consumidor procesó mal cuatro horas de eventos por un bug. Ya lo arreglaste.
+      ¿Qué te permite recuperar esas cuatro horas?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El archive de EventBridge guarda los eventos del bus y el replay los vuelve a entregar sobre una regla en el rango de tiempo que elijas.">
+        El archive del bus, reproduciendo ese mismo rango</button>
+      <button class="opt"
+        data-explain="La retención de SQS conserva mensajes sin consumir, pero no devuelve los que ya se consumieron bien.">
+        La retención de SQS, de hasta catorce días</button>
+      <button class="opt"
+        data-explain="El DLQ solo tiene lo que falló en la entrega, y en este caso la entrega salió bien: el bug estaba después.">
+        El DLQ del target, que guardó cada evento</button>
+      <button class="opt"
+        data-explain="Reintentar no aplica: EventBridge entregó correctamente y no tiene motivo para volver a intentarlo.">
+        Los reintentos automáticos de esas últimas cuatro horas</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <h3>"¿Qué es EventBridge y cuándo lo usarías?"</h3>
+
+  <ol class="beat-index">
+    <li>Qué es, en una línea</li>
+    <li>Por qué el filtrado cambia el acoplamiento</li>
+    <li>Lo que garantiza y lo que no</li>
+    <li>Lo que solo hace él</li>
+    <li>Por qué le pongo una cola atrás</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Qué es, en una línea.</b> Un bus de eventos serverless que recibe eventos, los compara
+      contra reglas y los enruta a targets. La diferencia de fondo con una cola es que acá no hay
+      consumo ni ack: si ninguna regla matchea, el evento se descarta. Es un router, no un almacén
+      de trabajo pendiente.</p>
+
+    <p><b>Por qué el filtrado cambia el acoplamiento.</b> Las reglas matchean por el contenido del
+      evento, no solo por metadatos, así que el ruteo vive en infraestructura en vez de en un
+      <code>if</code> dentro del consumidor. En la práctica eso significa que sumar un consumidor
+      nuevo no requiere tocar al productor, que es exactamente lo que se busca en una arquitectura
+      orientada a eventos. Es la diferencia con SNS, que filtra por atributos del mensaje.</p>
+
+    <p><b>Lo que garantiza y lo que no.</b> Entrega al menos una vez, así que los targets tienen
+      que ser idempotentes, y no garantiza orden: los eventos llegan en orden arbitrario y eso no
+      se configura. Si falla la entrega reintenta durante veinticuatro horas y hasta ciento ochenta
+      y cinco veces con backoff y jitter, y después va al DLQ si hay uno configurado, o se pierde.
+      Ese DLQ es obligatorio en cualquier flujo que me importe, y tiene que ser una cola standard
+      porque no acepta FIFO.</p>
+
+    <p><b>Lo que solo hace él.</b> Archive y replay. Podés archivar todo lo que pasa por el bus y
+      después reproducir un rango de tiempo sobre una regla. Sirve para dos cosas concretas:
+      recuperarte de un consumidor con un bug, reprocesando las horas afectadas, y hacerle backfill
+      a un servicio nuevo sin pedirle nada al productor. Ni SQS ni SNS te dan eso. Y en el mismo
+      paquete están Pipes, para integraciones punto a punto sin escribir la Lambda de pegamento, y
+      Scheduler, que es hoy la respuesta correcta para una tarea programada.</p>
+
+    <p><b>Por qué le pongo una cola atrás.</b> El patrón que armo casi siempre es EventBridge para
+      el ruteo, una cola SQS por consumidor, y Lambda o el servicio que procesa. La cola está
+      porque EventBridge no hace buffering: entrega al ritmo que le llega. Si el consumidor es más
+      lento que el productor necesito algo que absorba, y de paso el reintento pasa a estar bajo mi
+      control con la redrive policy, en vez de depender del reintento del bus. Lo resumo así:
+      EventBridge decide quién se entera, SQS decide a qué ritmo se trabaja.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"EventBridge es una cola administrada"</td>
+          <td>Es un router. No hay consumo ni ack, y lo que no matchea ninguna regla se
+            descarta.</td>
+        </tr>
+        <tr>
+          <td>"EventBridge garantiza exactly-once"</td>
+          <td>At-least-once. Lo dice la doc del servicio, aunque la decision guide se contradiga a
+            sí misma en la misma página.</td>
+        </tr>
+        <tr>
+          <td>"Los eventos llegan en orden"</td>
+          <td>En orden arbitrario, y no es configurable. Si el orden importa va SQS FIFO por
+            grupo.</td>
+        </tr>
+        <tr>
+          <td>"Si falla, EventBridge reintenta un par de veces"</td>
+          <td>Veinticuatro horas y hasta 185 intentos. Sin DLQ, después se descarta.</td>
+        </tr>
+        <tr>
+          <td>"Conecto EventBridge directo a la Lambda"</td>
+          <td>Se puede, pero no hay backpressure. Con volumen variable, cola en el medio.</td>
+        </tr>
+        <tr>
+          <td>"Para un cron uso una regla programada"</td>
+          <td>EventBridge Scheduler, que maneja zona horaria, one-shot y escala a millones de
+            schedules.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-rule-dlq.html">AWS ·
+      Using dead-letter queues to process undelivered events in EventBridge</a>. La elijo por sobre
+      la página de introducción porque es la que explica el modo de falla real: qué se reintenta,
+      qué va derecho al DLQ sin reintentar, y qué metadatos trae cada mensaje fallado. Entender el
+      camino de error es lo que separa haber leído el servicio de haberlo operado.</p>
+    <p>Para los límites por región,
+      <a href="https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-quota.html">Amazon
+      EventBridge quotas</a>. Para la comparación con SQS y SNS,
+      <a href="https://docs.aws.amazon.com/decision-guides/latest/sns-or-sqs-or-eventbridge/sns-or-sqs-or-eventbridge.html">la
+      decision guide de AWS</a>, con la advertencia del callout de arriba.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Soy tu profesor en esta sesión.</strong> Pedime que te tome esta en inglés junto con
+      la de SQS, que es como suelen venir. O seguimos por lo que quedó afuera: el schema registry y
+      la evolución de eventos, cómo se versionan los eventos sin romper consumidores, o cómo se
+      arma el bus cross-account.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0903-sqs-operarla.html">&larr; Lección 0903: SQS</a>
+    <a class="primary" href="0905-elegir-la-pieza.html">Siguiente: elegir la pieza &rarr;</a>
+    <a href="../reference/aws.html">Referencia: AWS</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>

@@ -1,0 +1,465 @@
+{
+  "topic": "databases",
+  "questions": [
+    {
+      "n": 1,
+      "id": "databases-01",
+      "tag": "Scaling",
+      "question": "How do you scale a database? Walk me through the options in the order you would apply them.",
+      "intuition": {
+        "line": "Scaling is a ladder, and most people try to jump to the top rung without checking the first one.",
+        "say": "When someone says the database cannot handle the load, there is an ordered list of things to try, and the order matters enormously because each step costs about ten times more complexity than the one before it. The first step is not scaling at all: it is fixing the workload, because in my experience most scaling emergencies are a missing index or an N plus one, and adding hardware to a bad query buys you a few weeks while making the eventual fix harder. Then connection pooling, then caching, then a bigger machine, which is genuinely underrated, since modern hardware goes remarkably far and costs money instead of engineering time. Then read replicas, which scale reads only. And sharding last, because it is the only step that fundamentally changes your programming model: you lose cross-shard joins and transactions forever. The senior skill here is not knowing the list. It is stopping at the cheapest rung that meets your actual growth curve."
+      },
+      "headline": "Optimize, then cache, then scale up, then read replicas, then partition, and only then shard.",
+      "points": [
+        {
+          "point": "Step 0: fix the queries. Most 'we need to scale' problems are a missing index or an N+1.",
+          "say": "Step zero is fixing the workload itself. Look at which queries actually consume your database's time, not the slowest ones, the ones with the highest total time. It is usually a missing index, an N plus one, or a query that was fine at ten thousand rows and is not at ten million. Fixing one of those often removes the entire problem."
+        },
+        {
+          "point": "Step 1: connection pooling. Thousands of app connections against a DB that wants dozens is a classic outage.",
+          "say": "Then connection pooling. Postgres uses a process per connection, each with its own memory, so a few thousand connections from autoscaled application instances exhausts memory long before C P U becomes the issue. A pooler like PgBouncer in transaction mode fixes that with a configuration change and no code."
+        },
+        {
+          "point": "Step 2: caching. Move the hot, repeated reads off the database entirely.",
+          "say": "Then caching, to take hot repeated reads off the database entirely. Usually a small number of queries account for most of the load, the same product page, the same config lookup, and a cache with a sensible T T L removes them completely."
+        },
+        {
+          "point": "Step 3: vertical scaling. Modern hardware goes very far, and it costs no engineering time.",
+          "say": "Then vertical scaling, which is genuinely underrated. A modern machine with hundreds of gigabytes of R A M and N V M e storage handles workloads people assume require a distributed system. It costs money rather than engineering time, and engineering time is almost always the more expensive resource."
+        },
+        {
+          "point": "Step 4: read replicas. Scales reads only; every write still goes through one primary.",
+          "say": "Then read replicas, which fan out read traffic. Be clear that this does nothing for write throughput: every write still goes through one primary. And it introduces replication lag, so you have to decide which reads can tolerate staleness and which must go to the primary."
+        },
+        {
+          "point": "Step 5: partition, then shard. Sharding is last because it costs you joins, transactions and operational simplicity.",
+          "say": "Then partitioning within one database for manageability, and only then sharding across machines. Sharding is last because it is the only step that changes how you write code: no cross-shard joins, no cross-shard transactions, and a rebalancing problem you own forever."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "-- find the queries actually causing load (not the ones you assume)\nCREATE EXTENSION pg_stat_statements;\nSELECT calls, mean_exec_time, total_exec_time, query\nFROM pg_stat_statements\nORDER BY total_exec_time DESC LIMIT 10;\n\n-- cache hit ratio: below ~99% on OLTP means you need more RAM\nSELECT sum(blks_hit) * 100 / (sum(blks_hit) + sum(blks_read)) AS cache_hit_pct\nFROM pg_stat_database;\n\n-- connections: are you near max_connections?\nSELECT count(*), state FROM pg_stat_activity GROUP BY state;",
+        "say": "Note that the first query orders by total execution time, not mean. That distinction matters more than almost anything else in this topic. The query that dominates your database is usually not the slow one: it is a fast query called two million times an hour. Sorting by mean time sends you to optimize a report that runs twice a day while the real problem keeps running."
+      },
+      "tradeoff": {
+        "point": "Trade-off: each step buys headroom and costs complexity. Stop at the cheapest step that meets your actual growth curve.",
+        "say": "The framing to give an interviewer: each step buys roughly an order of magnitude of headroom and costs a step change in complexity. The senior judgment is stopping at the cheapest one that meets your real growth curve, rather than architecting for a scale you may never reach and paying that complexity every day from now until then."
+      }
+    },
+    {
+      "n": 2,
+      "id": "databases-02",
+      "tag": "Replication",
+      "question": "Explain database replication. What is the difference between synchronous and asynchronous, and what breaks?",
+      "intuition": {
+        "line": "Async replication means you can tell a user their order succeeded and then lose it.",
+        "say": "Replication copies your data to other machines, and the only real question is when the primary tells the client the write succeeded. With asynchronous replication, it says yes as soon as it has the write locally, and ships it to the replicas afterwards. That is fast, and it means there is a window, usually milliseconds, sometimes much longer under load, where the data exists on exactly one machine. If that machine dies during the window, the write is gone. And the painful part is that you already told the user it worked. With synchronous replication, the primary waits for a replica to confirm before acknowledging, so a failover cannot lose acknowledged data. You pay a network round trip on every single write. So the question is not which is better: it is how many seconds of acknowledged data you can afford to lose, which is a business question with a name: recovery point objective."
+      },
+      "headline": "Async replication is fast and can lose committed writes on failover; sync is durable and couples your latency to the slowest replica.",
+      "points": [
+        {
+          "point": "Async: the primary commits and acknowledges immediately, replicas catch up after. Fast, but lag is real.",
+          "say": "With asynchronous replication the primary commits and acknowledges the client immediately, then streams the log to replicas. It is fast and the primary is unaffected by replica health, which is a real operational benefit. And there is always a window where committed data exists on only one machine."
+        },
+        {
+          "point": "The failure mode: if the primary dies before shipping the WAL, those acknowledged writes are gone.",
+          "say": "That window is the failure mode. If the primary dies before shipping its log, writes you already acknowledged to users are lost. The database told the customer their order was placed, they got a confirmation, and after failover it never happened. That is a support conversation, not just a metric."
+        },
+        {
+          "point": "Sync: commit waits for at least one replica to confirm. No data loss on failover, higher write latency.",
+          "say": "Synchronous replication makes the commit wait until at least one replica confirms it has the data. Now a failover cannot lose acknowledged writes. You pay at least one network round trip on every write, and if that replica is in another region, that is tens of milliseconds on every single transaction."
+        },
+        {
+          "point": "Quorum commit is the middle ground: wait for k of n replicas, tolerating one slow node.",
+          "say": "Quorum commit is the practical middle ground: wait for any k of n replicas rather than a specific one. That gives you durability without letting a single slow or restarting replica stall every write in the system, which is what happens if you name a specific synchronous standby and it has a bad day."
+        },
+        {
+          "point": "Physical replication copies WAL blocks (whole cluster); logical replication decodes changes per table.",
+          "say": "Know the two mechanisms. Physical or streaming replication ships write-ahead log blocks and produces a byte-identical copy of the whole cluster: that is what you use for high availability. Logical replication decodes changes per table, which lets you replicate a subset, across major versions, or into an entirely different system."
+        },
+        {
+          "point": "Logical replication is what makes near-zero-downtime major version upgrades possible.",
+          "say": "That last point is practically valuable: logical replication is how you do a near-zero-downtime major version upgrade or a hardware migration. You replicate into the new system, let it catch up, and then switch over in seconds: rather than taking a maintenance window proportional to your database size."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "-- Postgres: quorum commit, any 1 of 3\nsynchronous_standby_names = 'ANY 1 (replica_a, replica_b, replica_c)'\nsynchronous_commit = on\n\n-- monitor lag in BYTES (time-based lag lies on an idle system)\nSELECT client_addr, state, sent_lsn, write_lsn, flush_lsn, replay_lsn,\n       pg_wal_lsn_diff(sent_lsn, replay_lsn) AS replay_lag_bytes\nFROM pg_stat_replication;\n\n-- a replication slot with no consumer will fill your disk and stop the primary\nSELECT slot_name, active, pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)\nFROM pg_replication_slots;",
+        "say": "That last query is a production lesson worth internalizing. A replication slot guarantees the primary retains write-ahead log until the replica consumes it. If that replica disappears and nobody drops the slot, the primary retains W A L forever, fills its disk, and shuts down. It is one of the most common self-inflicted Postgres outages, and it is entirely prevented by one alert on inactive slots."
+      },
+      "tradeoff": {
+        "point": "Trade-off: express it as RPO. Async means RPO > 0: decide with the business how many seconds of data you may lose.",
+        "say": "The way to have this conversation with a business is in terms of recovery point objective. Asynchronous replication means a non-zero R P O: you can lose some seconds of data on failover. For analytics that is completely fine. For payments it is not. Making that an explicit, documented product decision rather than a default someone configured years ago is the senior contribution here."
+      }
+    },
+    {
+      "n": 3,
+      "id": "databases-03",
+      "tag": "Availability",
+      "question": "Explain fault tolerance, redundancy and availability. How do you design for them?",
+      "intuition": {
+        "line": "Having a spare is not the same as surviving a failure, and untested failover is not failover.",
+        "say": "These three words get used interchangeably and they mean different things. Redundancy is having more than one of something. Fault tolerance is the system continuing to work when one fails, automatically, without a human. Those are not the same: two database servers with no automatic failover and no health checking is redundancy with zero fault tolerance, when the primary dies, you are down until someone wakes up. Availability is the measured outcome, expressed in nines. And here is the observation that matters most in practice: a failover mechanism that has never been exercised does not work. I have seen replicas that could not be promoted because of a configuration drift nobody noticed for a year, and backups that restored fine but took eleven hours when the business assumed one. Until you have tested it, what you have is a diagram, not a guarantee."
+      },
+      "headline": "Redundancy is having spares, fault tolerance is surviving a failure without human help, availability is the measured result.",
+      "points": [
+        {
+          "point": "Redundancy is a precondition, not a guarantee: two nodes with no failover mechanism is not fault tolerance.",
+          "say": "Redundancy means having more than one. Fault tolerance means the system keeps working when one fails, automatically. Two nodes with no health checking and no automatic promotion gives you the cost of redundancy and none of the benefit, because recovery still waits for a human to notice and act."
+        },
+        {
+          "point": "Availability is measured: 99.9% is 8.8 hours of downtime a year, 99.99% is 52 minutes.",
+          "say": "Availability is the measured outcome in nines, and knowing the numbers matters. Three nines is about eight point eight hours of downtime a year. Four nines is fifty-two minutes. Five nines is five minutes, which essentially rules out any human being in the recovery path. Each additional nine costs roughly an order of magnitude more."
+        },
+        {
+          "point": "Eliminate single points of failure, but remember dependencies multiply: two 99.9% services in series give 99.8%.",
+          "say": "You design by eliminating single points of failure, and by understanding that serial dependencies multiply. Two services each at three nines, where one requires the other, give you less than three nines combined. That arithmetic is why deep dependency chains quietly destroy availability even when every individual component looks healthy."
+        },
+        {
+          "point": "RPO = how much data you can lose; RTO = how long you can be down. Both are business decisions.",
+          "say": "Two numbers drive every design decision. Recovery point objective is how much data you can afford to lose. Recovery time objective is how long you can be down. Both are business decisions, and until someone gives you those numbers you cannot say whether an architecture is adequate: you can only say what it does."
+        },
+        {
+          "point": "Graceful degradation beats binary uptime: serve stale cache or a read-only mode instead of a 500.",
+          "say": "Design for graceful degradation rather than binary up or down. If the recommendation service is unavailable, show a default list. If the primary is down, serve read-only from a replica. Partial functionality is enormously better than an error page, and users perceive it as a minor glitch rather than an outage."
+        },
+        {
+          "point": "Untested failover is not failover. Run game days and actually fail things over.",
+          "say": "And the point I would emphasize above the rest: exercise it. Scheduled failover drills, restore tests, chaos experiments. A mechanism that has never run in anger has an unknown probability of working, and you will discover the answer during your worst incident, when you least want a surprise."
+        }
+      ],
+      "code": {
+        "lang": "bash",
+        "content": "# availability math for serial dependencies\n# api(99.95) x db(99.95) x cache(99.9) = 99.80%  -> ~17.5 h/year\n\n# make the cache optional and the number improves immediately:\n# api(99.95) x db(99.95) = 99.90%  -> ~8.8 h/year\n\n# what to actually verify, on a schedule:\n#  1. restore a backup into a fresh instance and query it\n#  2. promote a replica and measure real RTO\n#  3. kill the primary in staging during load\n#  4. confirm alerts fired and the runbook matched reality",
+        "say": "The comparison at the top is worth doing on your own architecture. Making a dependency optional improves availability more than adding redundancy to it: if your service can survive the cache being down, you have removed it from the equation entirely, and that is cheaper than making the cache highly available. And the checklist below is what turns the diagram into a guarantee."
+      },
+      "tradeoff": {
+        "point": "Trade-off: every nine multiplies cost and complexity. Ask what an hour of downtime actually costs before designing for five nines.",
+        "say": "The trade-off is that each additional nine multiplies cost, complexity and operational burden: multi-region, automated failover, and the on-call maturity to run it safely. So the first question is what an hour of downtime actually costs the business. For a lot of internal tools, three nines with a tested backup story is the correct engineering answer, and pretending otherwise wastes real money on complexity nobody needed."
+      }
+    },
+    {
+      "n": 4,
+      "id": "databases-04",
+      "tag": "Connection pooling",
+      "question": "Why do you need connection pooling, and what breaks without it?",
+      "intuition": {
+        "line": "More connections does not mean more throughput: past a point, it means less.",
+        "say": "The intuition most people have is that connections are cheap and more of them means more parallelism. Both halves are wrong. A connection in Postgres is an operating system process with its own memory, and establishing one costs a T C P handshake, T L S negotiation and authentication, often twenty to fifty milliseconds before a single query runs. And the second half is more surprising: past roughly the number of cores plus your disk parallelism, adding connections reduces total throughput, because you get lock contention and context switching rather than more work done. So the optimal pool size is usually much smaller than people expect, often in the low tens, not hundreds. A pool solves both problems: it reuses a small set of established connections, and it caps concurrency at a level the database actually performs best at. Everything else queues, which sounds bad and is much better than overwhelming the database."
+      },
+      "headline": "Connections are expensive and finite: a pool reuses a small set instead of opening one per request.",
+      "points": [
+        {
+          "point": "Opening a connection costs a TCP handshake, TLS negotiation and auth, often 20-50ms before any query runs.",
+          "say": "Establishing a connection means a T C P handshake, T L S negotiation, authentication and session setup. That is often twenty to fifty milliseconds before a single byte of query is sent. On a request that should take five milliseconds, the connection setup completely dominates."
+        },
+        {
+          "point": "In Postgres each connection is an OS process with its own memory: hundreds of idle ones are pure waste.",
+          "say": "In Postgres each connection is a separate operating system process with several megabytes of its own memory. So hundreds of mostly idle connections consume gigabytes of R A M and add context switching overhead, for no throughput benefit whatsoever. They are pure cost."
+        },
+        {
+          "point": "More connections is not more throughput: past the core count, throughput drops from contention.",
+          "say": "The counter-intuitive part is that beyond a point, more connections reduce total throughput. Once you exceed roughly the core count plus disk parallelism, you get lock contention and context switching, and the database does less useful work. The classic sizing formula gives a number in the low tens, which surprises people every time."
+        },
+        {
+          "point": "Serverless makes this worse: every cold start opens its own connection and you exhaust max_connections instantly.",
+          "say": "Serverless and autoscaled architectures make this acute. Every function instance opens its own connections, and instances scale independently of your database. A traffic spike creates thousands of connections and the database starts refusing them, which is why external poolers and data proxies exist specifically for those platforms."
+        },
+        {
+          "point": "PgBouncer modes: session (safe), transaction (best throughput), statement (rarely usable).",
+          "say": "For Postgres, PgBouncer has three modes. Session mode assigns a connection for the client's entire session, which is safe and pools poorly. Transaction mode returns the connection to the pool after each transaction and gives by far the best pooling ratio. Statement mode is per statement and breaks multi-statement transactions entirely."
+        },
+        {
+          "point": "Transaction mode breaks prepared statements, session variables, LISTEN/NOTIFY and advisory locks. Know that.",
+          "say": "And the caveat that catches people: transaction mode breaks anything relying on session state, server-side prepared statements, session variables, LISTEN NOTIFY, temporary tables, session-level advisory locks. Many O R Ms use prepared statements by default, so you have to configure them accordingly or you get confusing errors under load."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "// application pool: small and bounded, per instance\nconst pool = new Pool({\n max: 10, // NOT 100, 10 instances x 10 = 100 already\n idleTimeoutMillis: 30_000,\n connectionTimeoutMillis: 5_000, // fail fast instead of queueing forever\n});\n\n// what to watch\n// - pool wait time (queueing = pool too small OR queries too slow)\n// - pg_stat_activity: 'idle in transaction' is the killer\n\n// find connections holding transactions open with no work\nSELECT pid, now() - state_change AS idle_for, query\nFROM pg_stat_activity\nWHERE state = 'idle in transaction' ORDER BY idle_for DESC;",
+        "say": "The comment on the max is important: pool size is per instance, so ten instances with a pool of ten is a hundred connections against your database, and people forget to multiply. And that last query finds the most damaging pattern there is: a connection that opened a transaction and then went idle, usually because the code awaited a network call inside it. It holds locks and blocks vacuum indefinitely. Setting idle in transaction session timeout makes the database kill those automatically."
+      },
+      "tradeoff": {
+        "point": "Trade-off: a bigger pool hides slow queries by queueing them. Small pools fail fast, which is better feedback.",
+        "say": "The trade-off worth articulating is that increasing pool size feels like it fixes contention and usually just moves the queue from your application into the database, where it is harder to see. A small pool that rejects or fails fast gives you a clear signal that queries are too slow. A large pool converts that same problem into creeping latency for everyone. I would rather shed load explicitly than degrade silently."
+      }
+    },
+    {
+      "n": 5,
+      "id": "databases-05",
+      "tag": "ACID vs BASE",
+      "question": "Compare ACID and BASE. Is BASE just a marketing term for 'no guarantees'?",
+      "intuition": {
+        "line": "ACID puts the correctness work in the database. BASE moves it into your application.",
+        "say": "That is the cleanest way to frame this, because it cuts through the marketing. ACID means the database guarantees correctness: transactions, isolation, constraints. The cost is coordination, and coordination requires round trips, which bounds throughput and hurts availability when the network partitions. BASE, basically available, soft state, eventually consistent, refuses to pay that coordination cost. What it does not do is make the consistency problem disappear. It relocates it into your application, which now has to handle conflicts, deduplication, ordering and reconciliation. Sometimes that is exactly the right trade. Often it is a cost that never appears in the architecture diagram and shows up as bugs eighteen months later. And the useful modern answer is that this is not a system-wide choice at all: within one product, payments need ACID and activity feeds do not, and you should pick per data domain rather than per company."
+      },
+      "headline": "ACID gives correctness per transaction; BASE trades that for availability and scale, moving the correctness work into your application.",
+      "points": [
+        {
+          "point": "BASE = Basically Available, Soft state, Eventually consistent: the acronym is a deliberate joke on ACID.",
+          "say": "BASE stands for basically available, soft state, eventually consistent. The acronym was constructed as a chemistry pun on ACID, which tells you something about how rigorous the definition is. It is a philosophy and a marketing frame rather than a formal set of guarantees, and it is fine to say that."
+        },
+        {
+          "point": "Basically available: the system answers, possibly with stale or partial data, rather than refusing.",
+          "say": "Basically available means the system prioritizes answering over answering correctly: it returns possibly stale or partial data rather than refusing. Soft state means data can change without input as replicas converge. Eventually consistent means convergence is only guaranteed once writes stop."
+        },
+        {
+          "point": "The real motivation is scale: ACID across nodes needs coordination, and coordination limits throughput.",
+          "say": "The genuine motivation is not laziness, it is physics. ACID across many nodes requires coordination, coordination requires round trips, and round trips bound your throughput and hurt availability under partition. BASE is what you get when you decide not to pay that cost."
+        },
+        {
+          "point": "The honest critique: BASE does not remove the consistency problem, it relocates it into application code.",
+          "say": "And the honest critique is that BASE does not eliminate the consistency problem, it moves it. Your application now handles conflict resolution, deduplication, ordering and reconciliation. That is sometimes correct and it is a real cost that rarely appears in the diagram and always appears in the bug tracker."
+        },
+        {
+          "point": "The 2026 reality: NewSQL systems (Spanner, CockroachDB, Yugabyte) offer ACID with horizontal scale.",
+          "say": "And the framing has genuinely shifted. NewSQL systems, Spanner, CockroachDB, YugabyteDB, provide ACID transactions with horizontal scalability, using synchronized clocks and consensus protocols. So the old assumption that you must abandon ACID to scale is no longer straightforwardly true. You pay in latency instead of correctness, which is usually the better trade."
+        },
+        {
+          "point": "Best answer: choose per data type. Payments ACID, activity feeds BASE: in the same product.",
+          "say": "The best answer is that this is not a system-wide choice. Within one product, payments and inventory need ACID while activity feeds, view counts and recommendations are perfectly happy eventually consistent. Choosing per data domain rather than per company is the mature position and the one interviewers are listening for."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "// same product, two consistency requirements\n\n// ACID: must never double-charge or lose money\nawait db.transaction(async (tx) => {\n  await tx.accounts.decrement(from, amount);\n  await tx.accounts.increment(to, amount);\n  await tx.ledger.insert({from, to, amount});\n});\n\n// BASE: a view count that is a few seconds stale is fine\nawait redis.incr(`views:${postId}`);          // no transaction, no coordination\n// flushed to the DB in batches every 10s\n\n// The mistake is applying either one everywhere.",
+        "say": "This is the answer I would actually give: show that the decision is per data type, not per architecture. Putting the view counter in a transaction wastes throughput on something nobody would notice being slightly wrong. Putting the money transfer in Redis loses money. Both mistakes come from treating consistency as one global setting rather than a property you choose per piece of data."
+      },
+      "tradeoff": {
+        "point": "Trade-off: ACID costs coordination latency; BASE costs application complexity forever. Neither is free.",
+        "say": "The summary trade-off is that ACID costs coordination latency and limits horizontal scale, while BASE costs permanent application complexity: every consumer must handle staleness, duplicates and conflicts, forever, including the ones written by people who join in two years. Neither is free, and an engineer who presents one as strictly better has probably not operated the other."
+      }
+    },
+    {
+      "n": 6,
+      "id": "databases-06",
+      "tag": "Consistent hashing",
+      "question": "What is consistent hashing and what problem does it solve?",
+      "intuition": {
+        "line": "With plain hash-mod-N, adding one server moves almost all your keys. Consistent hashing moves only a fraction.",
+        "say": "Say you have four cache servers and you pick one with hash of key modulo four. Simple and it works. Now add a fifth server. The modulus changes from four to five, so nearly every key maps somewhere different: roughly eighty percent of your cache is instantly wrong, meaning eighty percent misses and a stampede onto your database at the exact moment you were adding capacity because you were under load. That is the problem. Consistent hashing fixes it by putting both the servers and the keys on a circle. A key belongs to the first server you meet going clockwise. Now adding a server only steals keys from its immediate neighbour on the circle: on average one over N of the keys move, and everything else stays exactly where it was. That single property is what makes distributed caches and Dynamo-style databases able to add and remove nodes without a catastrophe each time."
+      },
+      "headline": "It keeps key placement stable when nodes join or leave: only k/n keys move instead of nearly all of them.",
+      "points": [
+        {
+          "point": "Naive hash mod N breaks completely when N changes: going from 4 to 5 nodes remaps ~80% of keys.",
+          "say": "With modulo hashing, changing the number of nodes changes the modulus, which changes the result for almost every key. Four to five nodes remaps around eighty percent. For a cache that means a mass miss event; for a database it means moving nearly all your data."
+        },
+        {
+          "point": "Consistent hashing maps both keys and nodes onto a ring; a key belongs to the next node clockwise.",
+          "say": "Consistent hashing maps both nodes and keys into the same circular hash space. A key belongs to the first node found going clockwise from its position. Adding a node only takes keys from its immediate successor, so on average only k over n keys move: a fraction rather than everything."
+        },
+        {
+          "point": "Virtual nodes fix uneven distribution: each physical node occupies many points on the ring.",
+          "say": "With only a few nodes the ring is unevenly divided by chance, so each physical node is given many virtual positions, often a hundred or more. That evens out the distribution, and importantly it means a departing node's keys are spread across all the remaining nodes rather than dumped entirely on one unlucky neighbour."
+        },
+        {
+          "point": "That is how Dynamo, Cassandra, Riak and memcached client-side sharding place data.",
+          "say": "This is the placement algorithm behind Amazon's Dynamo paper, Cassandra, Riak, and client-side sharding for memcached clusters. It comes up in system design interviews any time you discuss a distributed cache or key-value store, so it is worth being able to sketch."
+        },
+        {
+          "point": "It does not solve hot keys: one extremely popular key still lands on exactly one node.",
+          "say": "An important limitation: consistent hashing balances key distribution, not load. One extremely popular key still maps to a single node, so a celebrity user or a viral post still creates a hotspot. That needs a different fix: replicating hot keys, or a request-level cache in front."
+        },
+        {
+          "point": "Alternatives exist: rendezvous hashing is simpler, and jump consistent hash is faster with less memory.",
+          "say": "Worth knowing the alternatives. Rendezvous hashing, also called highest random weight, achieves the same property with simpler code and no ring structure to maintain. And Google's jump consistent hash is extremely fast with almost no memory, though it cannot handle arbitrary node removal: only shrinking from the end."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "class Ring {\n  private ring = new Map<number, string>();\n  private sorted: number[] = [];\n\n  add(node: string, vnodes = 150) {\n    for (let i = 0; i < vnodes; i++) this.ring.set(hash(`${node}#${i}`), node);\n    this.sorted = [...this.ring.keys()].sort((a, b) => a - b);\n  }\n\n  get(key: string): string {\n    const h = hash(key);\n    // first node clockwise; wrap around at the end of the ring\n    const idx = this.sorted.findIndex((p) => p >= h);\n    return this.ring.get(this.sorted[idx === -1 ? 0 : idx])!;\n  }\n}\n// remove a node -> only ITS keys move, spread across all the others",
+        "say": "Two things an interviewer looks for in this implementation. The virtual nodes loop, because without it your distribution is badly uneven with a small number of servers. And the wraparound on the last line of get: if no position is greater than the key's hash, you wrap to the first, because it is a circle. Miss that and every key hashing past your highest node position throws instead of mapping correctly."
+      },
+      "tradeoff": {
+        "point": "Trade-off: you still need a rebalancing plan. Consistent hashing minimizes movement, it does not make it free.",
+        "say": "The trade-off is that consistent hashing minimizes data movement without eliminating it. You still need a mechanism to actually transfer the keys that moved, to serve requests correctly during the transfer, and to handle a node that comes back holding stale data. The algorithm is the easy part; the rebalancing operation around it is the actual engineering."
+      }
+    },
+    {
+      "n": 7,
+      "id": "databases-07",
+      "tag": "Storage engines",
+      "question": "Compare B-tree and LSM-tree storage engines. Why does the choice matter?",
+      "intuition": {
+        "line": "A B-tree edits the book in place. An LSM-tree appends corrections and tidies up later.",
+        "say": "These are the two ways databases organize data on disk, and the difference explains a lot about which database suits which workload. A B-tree keeps data in sorted pages and updates them in place: to change a row, you find its page and rewrite it. That means reads are fast and predictable, and writes involve random access to scattered pages, which is expensive. An L S M tree does the opposite: writes go into memory, and when that fills, it dumps a sorted file to disk and never modifies it again. All writes become sequential appends, which is dramatically faster. The cost arrives on reads, because a key might be in any of several files, and on the background compaction work that merges those files. So the trade is clean: B-trees favour reads and predictable latency, L S M trees favour write throughput and use less disk. That is why Postgres is a B-tree and Cassandra is an L S M."
+      },
+      "headline": "B-trees update in place and favour reads; LSM-trees append and merge, favouring writes at the cost of read amplification.",
+      "points": [
+        {
+          "point": "B-tree: fixed-size pages updated in place, logarithmic reads, one write per update plus WAL.",
+          "say": "A B-tree stores fixed-size pages and updates them in place. Reads are logarithmic and predictable: a point lookup touches a small number of pages, and you can reason about it. That is what Postgres, MySQL's InnoDB and most relational engines use."
+        },
+        {
+          "point": "LSM-tree: writes go to an in-memory memtable, then flush to immutable sorted files merged in the background.",
+          "say": "An L S M tree buffers writes in an in-memory sorted structure, then flushes them as immutable sorted files on disk. Background compaction merges those files over time. Every write is sequential, which on any storage medium is dramatically faster than scattered random updates."
+        },
+        {
+          "point": "Write amplification: B-trees rewrite a whole page for a small change; LSM rewrites data during compaction.",
+          "say": "Both suffer write amplification differently. A B-tree may rewrite an eight kilobyte page to change one row, and page splits make it worse. An L S M writes once cheaply and then rewrites the same data several times as it moves through compaction levels. Neither is free; they pay at different moments."
+        },
+        {
+          "point": "Read amplification: an LSM read may check several SSTables, mitigated with Bloom filters per file.",
+          "say": "L S M trees pay on reads: a key could live in any of several sorted files, so a lookup may check many of them. Bloom filters per file make the negative case cheap: the filter says definitely not here without reading the file. But read latency is still less predictable than a B-tree lookup."
+        },
+        {
+          "point": "LSM compresses better and has no fragmentation, so it typically uses far less disk for the same data.",
+          "say": "L S M trees usually win substantially on storage. Immutable sorted files compress well and there is no page-level fragmentation, whereas B-trees leave partially-filled pages throughout. For very large datasets that difference in disk footprint is a real cost factor, sometimes several times over."
+        },
+        {
+          "point": "Practical mapping: Postgres/InnoDB are B-tree; Cassandra, RocksDB, LevelDB and ScyllaDB are LSM.",
+          "say": "The practical mapping to remember: Postgres and InnoDB are B-tree engines, favouring read-heavy mixed workloads. Cassandra, RocksDB, LevelDB and ScyllaDB are L S M, which is exactly why they excel at write-heavy ingestion. And compaction tuning in an L S M system is a genuine operational responsibility, not a set-and-forget."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "-- B-tree symptom: bloat and page splits from random inserts\nSELECT relname, n_dead_tup, n_live_tup,\n       round(n_dead_tup * 100.0 / nullif(n_live_tup, 0), 1) AS dead_pct\nFROM pg_stat_user_tables ORDER BY n_dead_tup DESC LIMIT 5;\n\n-- Why UUIDv4 primary keys hurt a B-tree:\n--   random inserts scatter across the whole index -> page splits, poor locality\n-- UUIDv7 is time-ordered -> appends to the right edge, like a sequence\n\n-- LSM symptom: compaction backlog\n-- nodetool compactionstats / tablestats (Cassandra)",
+        "say": "The U U I D comment is a great example of this theory mattering in ordinary code. Random version four U U I Ds as primary keys degrade a B-tree badly: each insert lands at a random point in the index, causing page splits and destroying cache locality, so your index working set becomes the entire index. Time-ordered U U I D version seven appends to the right edge like a sequence, and the difference in insert throughput on a large table is substantial. In an L S M engine that distinction barely matters, because all writes are sequential anyway."
+      },
+      "tradeoff": {
+        "point": "Trade-off: LSM for write-heavy ingestion with known access patterns; B-tree for mixed workloads and predictable latency.",
+        "say": "The summary is that L S M engines suit write-heavy ingestion with predictable access patterns and use less disk. B-trees give more predictable read latency and handle mixed, unpredictable workloads better. Since most applications are read-heavy with queries nobody fully anticipated, the B-tree default in relational databases is well matched to the common case, which is why it is the default."
+      }
+    },
+    {
+      "n": 8,
+      "id": "databases-08",
+      "tag": "Schema design",
+      "question": "How do you approach designing a schema for a new domain?",
+      "intuition": {
+        "line": "Data outlives code. A bad schema constrains every feature you build for years; bad code you can rewrite in an afternoon.",
+        "say": "That asymmetry should drive how much care you put into this. You will rewrite your application code several times. You will not rewrite your schema, because there is data in it and every migration is a risk with real consequences. So the schema deserves more thought per line than almost anything else you write. My approach starts from the domain rather than the screens, because screens change every quarter and entities do not. Then I nail down cardinality and optionality explicitly for every relationship: is this one-to-many or actually many-to-many, is this foreign key nullable and what does null mean. And then the principle that matters most: anything that must always be true goes in the database as a constraint. Not in the application, because the application is not the only thing that writes. A migration script writes. A background job writes. Someone fixing an incident at two in the morning writes. Only a constraint survives all of those."
+      },
+      "headline": "Model the domain's real invariants first, choose keys deliberately, and let the database enforce what must always be true.",
+      "points": [
+        {
+          "point": "Start from the domain, not the UI. Screens change every quarter; the underlying entities rarely do.",
+          "say": "Start from the domain, not from the screens. User interfaces change constantly, but the entities and their relationships, an order, a payment, a subscription, are stable for years. Modelling from the current interface bakes today's layout into your data forever, and you will feel it every redesign."
+        },
+        {
+          "point": "Nail cardinality and optionality explicitly: is it one-to-many or many-to-many, and is the FK nullable?",
+          "say": "Then nail down cardinality and optionality for every relationship. Is this genuinely one-to-many or will it become many-to-many next quarter. Is this foreign key nullable, and if so what does null actually mean in the domain. Those two questions decide the table structure and prevent most of the migrations you would otherwise need."
+        },
+        {
+          "point": "Choose keys deliberately: surrogate for stability, natural for uniqueness, and UUIDv7 over UUIDv4 for index locality.",
+          "say": "Keys deserve real thought. A surrogate key stays stable when business values change, which they do. A natural key expresses genuine uniqueness and should exist as a unique index even when you have a surrogate primary key. And if you use U U I Ds, prefer time-ordered version seven for index locality, as we discussed with B-trees."
+        },
+        {
+          "point": "Put invariants in the database: NOT NULL, CHECK, UNIQUE, FK. Application-only validation always leaks.",
+          "say": "Anything that must always be true belongs in the database as a constraint. Application-level validation gets bypassed by a migration, a background job, a second service, or a manual fix during an incident. Constraints are the only enforcement that survives all of those, and they cost nothing to add at design time."
+        },
+        {
+          "point": "Choose timestamp types carefully: timestamptz not timestamp, and store money as integer cents or numeric.",
+          "say": "Two type choices that cause lasting pain. Always use timestamp with time zone rather than plain timestamp, or you will spend a day reconstructing what zone historical data was in. And never store money as a floating point number: integer cents or exact numeric, because binary floats cannot represent decimal fractions and your totals will be off by a cent in ways that are impossible to explain to finance."
+        },
+        {
+          "point": "Model state as an explicit column with a CHECK, not as three booleans that allow impossible combinations.",
+          "say": "And model state explicitly: a status column constrained to a known set of values, rather than three booleans that permit combinations your domain says are impossible. That is the relational version of a discriminated union, and it prevents the same class of illegal-state bugs."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "CREATE TABLE subscriptions (\n  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  account_id    uuid NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,\n  status        text NOT NULL\n                CHECK (status IN ('trialing','active','past_due','canceled')),\n  price_cents   integer NOT NULL CHECK (price_cents >= 0),   -- never float\n  started_at    timestamptz NOT NULL DEFAULT now(),\n  canceled_at   timestamptz,\n  -- the invariant, enforced by the DB and not by hope:\n  CONSTRAINT canceled_consistency CHECK (\n    (status = 'canceled') = (canceled_at IS NOT NULL)\n  )\n);\n\n-- only one active subscription per account\nCREATE UNIQUE INDEX ON subscriptions (account_id) WHERE status = 'active';",
+        "say": "Two things worth highlighting. The check constraint enforces that canceled at is present exactly when the status is canceled: those two can never disagree, no matter what code writes to this table. And the partial unique index enforces one active subscription per account while still allowing many historical ones, which is a genuinely elegant Postgres feature and expresses a business rule that would otherwise live in application code and eventually be violated."
+      },
+      "tradeoff": {
+        "point": "Trade-off: strict constraints slow you down early and save you later. Loosen deliberately, never by omission.",
+        "say": "The trade-off is that strict constraints slow early iteration: every prototype change becomes a migration. My position is that you should loosen deliberately and temporarily, with a comment explaining why, rather than by omission. Because the default of no constraints is not a neutral choice; it is a decision to discover your invariants from production data instead of enforcing them."
+      }
+    },
+    {
+      "n": 9,
+      "id": "databases-09",
+      "tag": "Time series",
+      "question": "How do you design storage for high-volume time series or event data?",
+      "intuition": {
+        "line": "The raw data is the least valuable part: design for aggregating it and throwing it away.",
+        "say": "Time series data has a distinctive shape that lets you optimize far more aggressively than for a general workload. Writes are almost entirely appends. Updates essentially never happen. And reads are range queries over time, almost always aggregated. But the design insight that matters most is about value over time. Data from five minutes ago is extremely valuable at full resolution: you are debugging an incident right now. Data from eight months ago is valuable only as a daily average; nobody queries per-second metrics from last year. So the architecture writes itself: keep raw data briefly, roll it up into progressively coarser summaries, and delete the raw. Which makes retention the central design concern, and makes partitioning by time essential, because dropping a partition is instant while deleting a hundred million rows takes hours and leaves your database bloated."
+      },
+      "headline": "Append-only, partitioned by time, aggregated into rollups, and aggressively expired: raw data is the least valuable part.",
+      "points": [
+        {
+          "point": "The workload is unusual: near-100% inserts, almost no updates, and queries that are ranges over time.",
+          "say": "The workload shape is what enables everything else. Writes are appends, updates essentially never happen, and reads are time ranges with aggregation. That uniformity means you can make assumptions a general-purpose schema cannot, and the optimizations compound."
+        },
+        {
+          "point": "Partition by time so retention is a DROP, not a DELETE, and queries prune to one or two partitions.",
+          "say": "Partition by time: daily or monthly depending on volume. Retention then becomes dropping a partition, which is instant, rather than deleting millions of rows over hours. And any query with a time filter prunes to the relevant partitions automatically, so recent queries never touch old data."
+        },
+        {
+          "point": "Roll up early: raw per-second data compacted into per-minute, then per-hour, then per-day.",
+          "say": "Roll up aggressively and continuously. Keep raw data for a short window, then aggregate into per-minute, per-hour and per-day summaries. Nobody queries per-second data from eight months ago, and everybody queries daily totals for the last year, and that rollup is thousands of times smaller to store and to scan."
+        },
+        {
+          "point": "Downsample and expire: keep raw for 7 days, minute for 30, hourly for 1 year, daily forever.",
+          "say": "That gives you a tiered retention policy: raw for a week, minute resolution for a month, hourly for a year, daily forever. Storage stays roughly constant instead of growing without bound, and query performance stays predictable because the data you query most is the smallest."
+        },
+        {
+          "point": "Use a purpose-built extension or engine: TimescaleDB, ClickHouse, InfluxDB. Columnar compression is 10-20x.",
+          "say": "Consider a purpose-built engine. TimescaleDB gives you Postgres with automatic partitioning, continuous aggregates and columnar compression. ClickHouse is extraordinary for analytical scans. Compression ratios of ten to twenty times are normal, because adjacent values in a time series are highly similar and compress far better than arbitrary rows."
+        },
+        {
+          "point": "Design the write path for batching: one insert per event will not survive real volume.",
+          "say": "And design the write path around batching from day one. One insert per event does not survive real volume: you want buffering and multi-row inserts, or a copy-style bulk path. That single decision often determines whether the system handles ten thousand events a second or a hundred, and retrofitting it is painful."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "-- TimescaleDB: partitioning, rollups and retention as policies\nSELECT create_hypertable('metrics', 'time', chunk_time_interval => interval '1 day');\n\nCREATE MATERIALIZED VIEW metrics_hourly\nWITH (timescaledb.continuous) AS\nSELECT time_bucket('1 hour', time) AS bucket, device_id,\n       avg(value), max(value), min(value), count(*)\nFROM metrics GROUP BY bucket, device_id;\n\n-- keep raw data 7 days, compress after 1 day\nSELECT add_retention_policy('metrics', interval '7 days');\nSELECT add_compression_policy('metrics', interval '1 day');\n\n-- the hourly rollup is kept indefinitely and is ~1000x smaller",
+        "say": "The continuous aggregate is the key idea here: unlike a normal materialized view, it updates incrementally as new data arrives rather than recomputing the whole thing, so the rollup is always fresh and cheap to maintain. Combined with retention and compression policies expressed declaratively, your storage profile becomes flat instead of linear, which is the difference between a system you can run for five years and one you rebuild every eighteen months."
+      },
+      "tradeoff": {
+        "point": "Trade-off: rollups are lossy and irreversible. Decide the retention tiers before you delete anything.",
+        "say": "The trade-off is that downsampling is irreversible. Once you have collapsed per-second data into hourly averages, you cannot answer a question that needs the original resolution: like investigating a two-second latency spike from last quarter. So decide the tiers deliberately, with the people who will actually ask those questions, because the cheapest storage decision is also the one you cannot undo."
+      }
+    },
+    {
+      "n": 10,
+      "id": "databases-10",
+      "tag": "Multi-tenancy",
+      "question": "How do you design a multi-tenant database? Compare the isolation models.",
+      "intuition": {
+        "line": "A spectrum from one shared table to one database per customer: trading cost against isolation.",
+        "say": "Multi-tenancy is a spectrum with three common points, and the trade is always cost against isolation. At one end, everything shares tables with a tenant id column: cheapest to run, one schema, one migration, resources pooled efficiently, and one missing WHERE clause leaks one customer's data to another, which is the incident nobody recovers their reputation from quickly. At the other end, a database per tenant: strongest isolation, you can restore one customer without touching others, satisfy data residency requirements, tune per customer, and the operational cost multiplies by the number of customers. In the middle, schema per tenant. The mistake is treating this as one decision for the whole company. Most successful S a a S products end up hybrid: shared infrastructure for the long tail of small customers, dedicated databases for large enterprise accounts who demand isolation and pay for it. So the real design goal is making it possible to move a tenant between the two."
+      },
+      "headline": "Shared table with a tenant_id, schema per tenant, or database per tenant: a spectrum from cheap and risky to isolated and expensive.",
+      "points": [
+        {
+          "point": "Shared schema with tenant_id: one set of tables, cheapest to operate, hardest to isolate.",
+          "say": "The shared schema model puts a tenant identifier column on every table. It is by far the cheapest to operate: one schema, one migration, one connection pool, and resources pooled across tenants efficiently. The risk is that a single missing WHERE clause leaks data across customers, and that is a catastrophic class of bug."
+        },
+        {
+          "point": "Row-level security makes isolation structural: the database enforces the filter, not every query.",
+          "say": "Which is why row-level security matters so much here. You set a session variable for the current tenant and define a policy, and Postgres appends the filter to every query automatically. Isolation becomes a property of the database rather than of every developer remembering: a far stronger guarantee than code review."
+        },
+        {
+          "point": "Schema per tenant: real separation, easy per-tenant backup, but migrations run N times and N gets painful.",
+          "say": "Schema per tenant gives genuine separation and makes per-tenant backup, export and deletion straightforward, which matters for compliance requests. The cost appears at scale: migrations must run against every schema, so a thousand tenants means a thousand executions, and Postgres itself degrades with tens of thousands of tables."
+        },
+        {
+          "point": "Database per tenant: strongest isolation, per-tenant tuning and residency, highest operational cost by far.",
+          "say": "Database per tenant is the strongest isolation. You can restore one customer without touching others, tune resources individually, and place data in a specific region for residency requirements. It is also the most expensive to operate, and connection management becomes a serious problem: every tenant needs its own pool."
+        },
+        {
+          "point": "Noisy neighbours are the shared-model failure: one huge tenant degrades everyone on shared resources.",
+          "say": "The characteristic failure of the shared model is the noisy neighbour. One enormous tenant's queries evict everyone else's data from the shared buffer cache and consume the C P U, so every other customer gets slower for reasons they cannot see. You mitigate with per-tenant rate limiting and statement timeouts, and eventually by moving the largest tenants to dedicated infrastructure."
+        },
+        {
+          "point": "The common real answer is hybrid: shared for the long tail, dedicated for enterprise customers who pay for it.",
+          "say": "In practice most successful S a a S companies end up hybrid: a shared pool for the long tail of small customers, and dedicated databases for large enterprise accounts who require isolation and are paying for it. Designing so a tenant can be migrated between the two is the forward-looking decision, and the one people wish they had made earlier."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "-- shared schema + RLS: the DB enforces isolation, not every query\nALTER TABLE orders ENABLE ROW LEVEL SECURITY;\nALTER TABLE orders FORCE ROW LEVEL SECURITY;   -- applies to the table owner too\n\nCREATE POLICY tenant_isolation ON orders\n  USING (tenant_id = current_setting('app.tenant_id')::uuid);\n\n-- set once per request/transaction, from a trusted source (never user input)\nSET LOCAL app.tenant_id = '...';\n\n-- every index must lead with tenant_id\nCREATE INDEX ON orders (tenant_id, created_at DESC);",
+        "say": "Two details that matter enormously. FORCE row level security is essential, because policies are bypassed by the table owner by default and your application very often connects as the owner, so without FORCE, you have configured isolation that does nothing. And every index must lead with tenant id, or queries scan across tenants and your isolation becomes a performance problem on top of a correctness one."
+      },
+      "tradeoff": {
+        "point": "Trade-off: isolation and cost are directly opposed. Let the customer tier decide, and keep migration between tiers possible.",
+        "say": "The trade-off is a direct one between isolation and cost per tenant, and there is no universally right point on that spectrum. What I would insist on is that the choice be driven by customer tier and compliance requirements rather than by architectural preference, and that the design allows moving a tenant from shared to dedicated without a rewrite, because the day your biggest prospect demands isolation, that path determines whether you win the deal."
+      }
+    }
+  ]
+}

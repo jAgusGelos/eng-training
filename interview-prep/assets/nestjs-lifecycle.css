@@ -1,0 +1,294 @@
+/* ============================================================================
+   nestjs-lifecycle.css · estilos del recorrido del ciclo de vida de un request
+   y de las barras de medición del tema NestJS.
+
+   Depende de los tokens de course.css (--ink, --paper, --accent, …). No define
+   colores propios: todo sale de las variables, así el tema claro/oscuro
+   funciona sin tocar nada acá.
+   ========================================================================= */
+
+/* --- contenedor ---------------------------------------------------------- */
+
+.nlc {
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--paper-sunk);
+  margin: 1.6rem 0 2rem;
+  overflow: hidden;
+}
+
+.nlc-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  padding: 0.6rem 0.8rem;
+  border-bottom: 1px solid var(--rule);
+  background: var(--paper);
+}
+
+.nlc-tab {
+  font: inherit;
+  font-size: 0.78rem;
+  font-family: var(--sans);
+  padding: 0.28rem 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.nlc-tab:hover { border-color: var(--accent); color: var(--accent); }
+
+.nlc-tab.is-on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.nlc-caption {
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  color: var(--ink-faint);
+  padding: 0.55rem 0.8rem 0;
+  margin: 0;
+}
+
+/* --- cuerpo: etapas a la izquierda, consola a la derecha ------------------ */
+
+.nlc-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 0;
+}
+
+@media (max-width: 720px) {
+  .nlc-body { grid-template-columns: 1fr; }
+  .nlc-console { border-left: 0 !important; border-top: 1px solid var(--rule); }
+}
+
+.nlc-stages {
+  padding: 0.7rem 0.8rem 0.9rem;
+  margin: 0;
+  list-style: none;
+}
+
+.nlc-stage {
+  display: grid;
+  grid-template-columns: 1.6rem 1fr;
+  gap: 0.5rem;
+  align-items: baseline;
+  padding: 0.24rem 0.35rem;
+  border-radius: 3px;
+  font-family: var(--sans);
+  font-size: 0.82rem;
+  line-height: 1.35;
+  color: var(--ink-faint);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.nlc-stage .n {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--rule-hard);
+  text-align: right;
+}
+
+.nlc-stage.is-done { color: var(--ink-soft); }
+.nlc-stage.is-done .n { color: var(--ink-faint); }
+
+.nlc-stage.is-now {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.nlc-stage.is-now .n { color: var(--accent); }
+
+.nlc-stage.is-skipped { text-decoration: line-through; opacity: 0.42; }
+
+.nlc-stage .lvl {
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--rule-hard);
+  margin-left: 0.4rem;
+}
+
+.nlc-stage.is-now .lvl { color: var(--accent); }
+
+/* --- consola ------------------------------------------------------------- */
+
+.nlc-console {
+  border-left: 1px solid var(--rule);
+  background: var(--paper);
+  padding: 0.7rem 0.8rem;
+  display: flex;
+  flex-direction: column;
+  min-height: 14rem;
+}
+
+.nlc-console-title {
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin: 0 0 0.45rem;
+}
+
+.nlc-out {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+  flex: 1;
+  color: var(--ink-soft);
+}
+
+.nlc-out .fresh { color: var(--good); }
+.nlc-out .empty { color: var(--ink-faint); font-style: italic; font-family: var(--sans); }
+
+.nlc-note {
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  border-top: 1px dashed var(--rule);
+  margin: 0.7rem 0 0;
+  padding-top: 0.6rem;
+  min-height: 3.2rem;
+}
+
+.nlc-note b { color: var(--ink); }
+
+/* --- controles ----------------------------------------------------------- */
+
+.nlc-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+  padding: 0.6rem 0.8rem;
+  border-top: 1px solid var(--rule);
+  background: var(--paper);
+}
+
+.nlc-btn {
+  font: inherit;
+  font-family: var(--sans);
+  font-size: 0.8rem;
+  padding: 0.35rem 0.75rem;
+  border: 1px solid var(--rule-hard);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.nlc-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.nlc-btn:disabled { opacity: 0.4; cursor: default; }
+.nlc-btn.primary { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+
+.nlc-count {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--ink-faint);
+  margin-left: auto;
+}
+
+/* --- barras de medición -------------------------------------------------- */
+
+.nbar {
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--paper-sunk);
+  padding: 0.9rem 1rem 1rem;
+  margin: 1.4rem 0 1.8rem;
+}
+
+.nbar-title {
+  font-family: var(--sans);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 0 0 0.15rem;
+}
+
+.nbar-sub {
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  color: var(--ink-faint);
+  margin: 0 0 0.9rem;
+}
+
+.nbar-row {
+  display: grid;
+  grid-template-columns: 10.5rem 1fr;
+  gap: 0.6rem;
+  align-items: center;
+  margin-bottom: 0.45rem;
+}
+
+@media (max-width: 620px) {
+  .nbar-row { grid-template-columns: 1fr; gap: 0.15rem; }
+}
+
+.nbar-label {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  color: var(--ink-soft);
+  text-align: right;
+}
+
+@media (max-width: 620px) { .nbar-label { text-align: left; } }
+
+.nbar-track { position: relative; height: 1.35rem; }
+
+.nbar-fill {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--cool-soft);
+  border-left: 3px solid var(--cool);
+  min-width: 3px;
+}
+
+.nbar-fill.hi { background: var(--good-soft); border-left-color: var(--good); }
+.nbar-fill.lo { background: var(--bad-soft); border-left-color: var(--bad); }
+
+.nbar-val {
+  position: absolute;
+  top: 0;
+  left: 0.5rem;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.nbar-foot {
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  color: var(--ink-faint);
+  margin: 0.8rem 0 0;
+  border-top: 1px dashed var(--rule);
+  padding-top: 0.6rem;
+}
+
+/* --- impresión ----------------------------------------------------------- */
+
+@media print {
+  .nlc-foot, .nlc-head { display: none; }
+  .nlc-body { grid-template-columns: 1fr 1fr; }
+  .nlc-stage { color: #000; }
+  .nlc-stage.is-skipped { opacity: 1; }
+  .nbar, .nlc { break-inside: avoid; }
+}

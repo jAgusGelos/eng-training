@@ -1,0 +1,363 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 01 · Las seis fases del event loop de Node</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/event-loop-sim.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 01 · Event loop</p>
+    <h1>Las seis fases del event loop de Node</h1>
+    <p class="standfirst">Ya sabés que hay macrotasks y microtasks. Node parte las macrotasks
+      en seis colas separadas, y el orden en que las recorre es la respuesta a la pregunta que
+      te hicieron.</p>
+    <div class="meta-row">
+      <span>15 minutos</span>
+      <span>Corpus: <code>javascript-01</code></span>
+      <span>Base: tu respuesta de <a href="../notes/practica.md">practica.md</a> (7,5/10)</span>
+    </div>
+  </header>
+
+  <h2 id="el-hueco">Por qué fallaste esta, teniendo la base</h2>
+
+  <p>Tu modelo del event loop es bueno, pero es el modelo del <strong>browser</strong>. En el
+    browser hay una cola de macrotasks y una de microtasks, y la asimetría entre las dos (una
+    contra todas) es la mitad de la respuesta. Eso lo tenés.</p>
+
+  <p>Node usa el mismo motor de JavaScript pero <strong>no</strong> tiene una sola cola de
+    macrotasks. Tiene seis, cada una atendida en un momento distinto de cada vuelta, y las
+    recorre siempre en el mismo orden. Cuando el entrevistador dijo "fases", estaba pidiendo
+    exactamente esas seis. En tus notas figuraban como un bullet suelto bajo "si repreguntan",
+    y un dato memorizado no se puede recorrer bajo presión.</p>
+
+  <aside class="side">Te va a volver a pasar en otros temas. Cuando algo tiene dos
+    encarnaciones (browser y servidor), dominar una da <strong>falsa sensación de
+    cobertura</strong>. Preguntate "¿y en el otro entorno?" en todo lo que prepares de
+    JavaScript.</aside>
+
+  <div class="callout key">
+    <span class="label">Con qué salís de esta lección</span>
+    <p>Podés recorrer las seis fases en orden, decir qué cae en cada una, y explicar por qué
+      <code>setImmediate</code> a veces le gana a <code>setTimeout</code> y a veces no. Esa
+      última parte es la que engancha: se puede recitar la lista de memoria y seguir sin poder
+      contestarla.</p>
+    <p>Te lo digo de una, igual: saberse las seis de memoria es medio trivia. En el laburo diario
+      no vas a pensar nunca en la fase <em>pending callbacks</em>. Lo que sí usás todos los días
+      es lo que viene después, que es entender qué frena el loop, y eso es la
+      <a href="0002-await-en-for-microtasks.html">lección 02</a>. Esta hay que hacerla igual
+      porque la pregunta se hace tal cual.</p>
+  </div>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer nada: nombrá en voz alta todas las fases que te acuerdes,
+      en orden. Aunque sean dos. Decilas fuerte, no las pienses.</p>
+    <button class="reveal-btn">Ya las dije</button>
+    <div class="hidden-body">
+      <p>Sean las que sean, ese esfuerzo es lo que hace que la lista se fije. Se llama efecto
+        de pretest: intentar recuperar algo <em>antes</em> de estudiarlo mejora la retención,
+        y funciona incluso cuando el intento sale mal. Por eso conviene arrancar cada lección
+        haciendo el ridículo un rato.</p>
+    </div>
+  </div>
+
+  <h2 id="las-fases">Las seis fases</h2>
+
+  <p>Una vuelta del loop se llama <em>tick</em>, y en cada vuelta se recorren estas fases
+    siempre en este orden. Cada fase tiene su propia cola de callbacks y la vacía antes de
+    pasar a la siguiente.</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>#</th><th>Fase</th><th>Qué corre acá</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>1</td><td><strong>timers</strong></td>
+          <td>Callbacks de <code>setTimeout</code> y <code>setInterval</code> cuyo umbral
+            ya venció.</td>
+        </tr>
+        <tr>
+          <td>2</td><td><strong>pending callbacks</strong></td>
+          <td>Callbacks de I/O que quedaron diferidos de la vuelta anterior. Típicamente
+            errores del sistema, como un <code>ECONNREFUSED</code> de TCP.</td>
+        </tr>
+        <tr>
+          <td>3</td><td><strong>idle, prepare</strong></td>
+          <td>Uso interno de libuv. No las mencionás salvo que quieras demostrar que leíste
+            la doc.</td>
+        </tr>
+        <tr>
+          <td>4</td><td><strong>poll</strong></td>
+          <td>La importante. Recoge eventos de I/O nuevos y ejecuta sus callbacks. Es donde
+            el loop <strong>se bloquea esperando</strong> si no tiene nada más que hacer.</td>
+        </tr>
+        <tr>
+          <td>5</td><td><strong>check</strong></td>
+          <td>Callbacks de <code>setImmediate</code>. Existe para poder correr algo apenas
+            termina el I/O.</td>
+        </tr>
+        <tr>
+          <td>6</td><td><strong>close callbacks</strong></td>
+          <td>Cierres, como <code>socket.on('close')</code>.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <aside class="side">Las fases 3 y 6 casi nunca importan en la práctica. Si tenés que
+    quedarte con tres, quedate con <strong>timers, poll y check</strong>: entre esas tres se
+    explica el 95% de las preguntas.</aside>
+
+  <h3>Dónde entran las microtasks</h3>
+
+  <p>Esta parte engancha con lo que ya sabías. <strong>Las microtasks no son una
+    fase.</strong> Son un checkpoint que se drena cada vez que el call stack queda vacío, o sea
+    entre callback y callback y entre fase y fase. Se meten en el medio de todo.</p>
+
+  <p>En Node hay <strong>dos</strong> colas de prioridad, no una, y se drenan en este orden:</p>
+
+  <ol>
+    <li>La cola de <code>process.nextTick</code>, entera.</li>
+    <li>La cola de microtasks (promesas, <code>queueMicrotask</code>), entera.</li>
+  </ol>
+
+  <p>Las dos tienen prioridad sobre <strong>cualquier</strong> fase del loop. Si están llenas,
+    el loop no avanza. Guardá esa frase porque es la mitad de la lección 02.</p>
+
+  <div class="callout note">
+    <span class="label">Esto lo verifiqué corriéndolo</span>
+    <p>Un <code>process.nextTick</code> encolado <em>desde adentro</em> de una promesa
+      <strong>no</strong> interrumpe el drenado de las microtasks. Node vacía toda la cola de
+      microtasks y recién después vuelve a mirar la de <code>nextTick</code>.</p>
+    <pre><code>process.nextTick(() =&gt; console.log('1 nextTick A'));
+Promise.resolve().then(() =&gt; {
+  console.log('2 promise A');
+  process.nextTick(() =&gt; console.log('?? desde promise A'));
+});
+Promise.resolve().then(() =&gt; console.log('3 promise B'));
+
+<span class="c">// 1 nextTick A</span>
+<span class="c">// 2 promise A</span>
+<span class="c">// 3 promise B      &lt;- promise B corre ANTES</span>
+<span class="c">// ?? desde promise A</span></code></pre>
+    <p>Lo aclaro porque es un detalle que se explica mal en todos lados, incluso yo te lo dije
+      al revés en el chat antes de correrlo. La regla correcta: <strong>se drena una cola
+      entera antes de volver a mirar la otra</strong>.</p>
+  </div>
+
+  <h2 id="simulador">Mirá el recorrido, paso a paso</h2>
+
+  <p>Abrí el escenario 1 y andá con "Siguiente paso" leyendo la nota de cada uno. Mirá
+    <strong>cuándo</strong> se toca cada cola y cuándo el loop cambia de fase. Es la parte que
+    más rinde de toda la lección, así que no la pases rápido.</p>
+
+  <div class="els full" data-els data-scenarios="clasico,io,dos-timers"></div>
+
+  <p class="caption">Las trazas no son teóricas: cada escenario se ejecutó en Node v25.1.0 y
+    la consola del simulador muestra exactamente lo que imprimió Node.</p>
+
+  <div class="callout trap">
+    <span class="label">La pregunta trampa</span>
+    <p>Compará el escenario 1 con el 2. Mismo par <code>setTimeout</code> /
+      <code>setImmediate</code>, resultado distinto:</p>
+    <ul class="tight">
+      <li><strong>En el módulo principal</strong>: el orden es <strong>no determinístico</strong>.
+        Corrí ese código 8 veces y me dio 6 veces <code>timeout</code> primero y 2 veces
+        <code>immediate</code> primero. Depende de si el timer de 0 ms (que en realidad es 1 ms)
+        alcanzó a vencer antes de que el loop llegue a la fase timers.</li>
+      <li><strong>Dentro de un callback de I/O</strong>: <code>setImmediate</code> gana
+        <strong>siempre</strong>. Estás parado en la fase <em>poll</em>, y <em>check</em> viene
+        justo después, mientras que para llegar a <em>timers</em> hace falta una vuelta entera.</li>
+    </ul>
+    <p>Contestar esa distinción vale más que recitar las seis fases seguidas.</p>
+  </div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">¿En qué fase se ejecutan los callbacks de <code>setImmediate</code>?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Check viene inmediatamente después de poll, y por eso gana dentro de un callback de I/O.">
+        En la fase check, después de poll</button>
+      <button class="opt"
+        data-explain="Poll es donde llegan los eventos de I/O, no los immediates.">
+        En la fase poll, después de timers</button>
+      <button class="opt"
+        data-explain="Timers es para setTimeout y setInterval, que es otra cola distinta.">
+        En la fase timers, antes de poll</button>
+      <button class="opt"
+        data-explain="Close es para cierres de sockets y handles, al final de la vuelta.">
+        En la fase close, después de check</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Este es el ejemplo que conviene tener listo: demuestra que entendés el recorrido de fases y no solo la lista de nombres.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Adentro de un callback de <code>fs.readFile</code> tirás un
+      <code>setTimeout(fn, 0)</code> y un <code>setImmediate(fn)</code>. ¿Cuál corre primero?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Estás parado en poll y check viene enseguida; timers exige una vuelta entera del loop.">
+        El immediate, siempre, sin excepción</button>
+      <button class="opt"
+        data-explain="Eso pasa en el módulo principal, no adentro de un callback de I/O.">
+        Depende del arranque del proceso</button>
+      <button class="opt"
+        data-explain="Timers ya pasó en esta vuelta cuando estás parado en la fase poll.">
+        El timeout, siempre, sin excepción</button>
+      <button class="opt"
+        data-explain="El orden acá es totalmente determinístico y se puede razonar.">
+        Es imposible saberlo de antemano</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Hay dos <code>setTimeout(fn, 0)</code> vencidos y el primero encola una promesa.
+      ¿Cuándo corre el <code>.then</code> de esa promesa?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Desde Node 11 el checkpoint de microtasks corre después de cada callback individual.">
+        Antes del segundo callback de timer</button>
+      <button class="opt"
+        data-explain="Ese era el comportamiento anterior a Node 11, hoy quedó viejo.">
+        Después del segundo callback de timer</button>
+      <button class="opt"
+        data-explain="Las microtasks nunca esperan a que termine la vuelta entera del loop.">
+        Al terminar la vuelta del loop</button>
+      <button class="opt"
+        data-explain="Las promesas no corren en la fase check, ahí van los setImmediate.">
+        En la fase check, más adelante</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <p>Este es el formato que te sirve: los títulos en negrita son el índice. Teniendo esos seis
+    en orden, el contenido de cada uno ya lo sabés decir.</p>
+
+  <ol class="beat-index">
+    <li>Qué resuelve el loop</li>
+    <li>La diferencia con el browser</li>
+    <li>Las seis fases</li>
+    <li>Dónde entran las microtasks</li>
+    <li>La prueba de que entendí</li>
+    <li>El cierre operativo</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Qué resuelve el loop.</b> El event loop es lo que le permite a un runtime de un solo
+      hilo hacer I/O concurrente. JavaScript ejecuta en un solo hilo, pero el I/O lo delega al
+      sistema operativo o a un thread pool, y el loop es el bucle que va recogiendo los
+      resultados y ejecutando los callbacks. En Node quien lo implementa es libuv.</p>
+
+    <p><b>La diferencia con el browser.</b> Vale aclararlo de entrada porque cambia la
+      respuesta. En el browser hay una cola de macrotasks y una de microtasks. En Node las
+      macrotasks están organizadas en <b>seis fases</b>, cada una con su propia cola, que el
+      loop recorre siempre en el mismo orden.</p>
+
+    <p><b>Las seis fases.</b> Primero <b>timers</b>, donde corren los <code>setTimeout</code> y
+      <code>setInterval</code> vencidos. Segundo <b>pending callbacks</b>, que son callbacks de
+      I/O diferidos de la vuelta anterior, típicamente errores de sistema. Tercero <b>idle y
+      prepare</b>, que son internas de libuv. Cuarto <b>poll</b>, la más importante, donde se
+      recogen los eventos de I/O nuevos y donde el loop se bloquea esperando si no tiene nada
+      más que hacer. Quinto <b>check</b>, que es donde corren los <code>setImmediate</code>. Y
+      sexto <b>close callbacks</b>, para cosas como el cierre de un socket. Cuando termina la
+      última, si queda trabajo pendiente vuelve a empezar por timers.</p>
+
+    <p><b>Dónde entran las microtasks.</b> Y acá está lo que más se confunde: las microtasks no
+      son una fase. Son un checkpoint que se drena cada vez que el call stack queda vacío, o sea
+      entre callback y callback y entre fase y fase. En Node hay dos colas con prioridad
+      distinta: primero se vacía entera la de <code>process.nextTick</code> y después la de
+      promesas. Las dos tienen prioridad sobre cualquier fase, así que mientras estén llenas el
+      loop no avanza.</p>
+
+    <p><b>La prueba de que entendí.</b> El ejemplo que lo demuestra es el par
+      <code>setTimeout</code> contra <code>setImmediate</code>. Si los tirás en el módulo
+      principal, el orden es no determinístico, porque depende de si el timer de un milisegundo
+      alcanzó a vencer antes de que el loop llegue a la fase timers. Pero si los tirás adentro
+      de un callback de I/O, <code>setImmediate</code> gana siempre, porque estás parado en
+      poll y check viene inmediatamente después, mientras que para llegar a timers hay que
+      completar toda la vuelta.</p>
+
+    <p><b>El cierre operativo.</b> Esto importa porque explica los cuelgues raros de
+      producción. Como las dos colas de prioridad se drenan hasta vaciarse y no tienen límite,
+      algo que se re-encola solo bloquea el loop para siempre: el proceso queda vivo, con la CPU
+      al máximo, sin aceptar una sola conexión. Por eso, cuando hay que partir un trabajo largo
+      en pedazos, se usa <code>setImmediate</code> y no una promesa resuelta: el primero cede a
+      las otras fases, el segundo no.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <p>Errores concretos que ya cometiste o que están a un paso, con la corrección al lado.</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"Las microtasks son una fase del loop"</td>
+          <td>No son una fase. Son un <strong>checkpoint entre</strong> callbacks y entre fases.</td>
+        </tr>
+        <tr>
+          <td>"<code>setImmediate</code> corre inmediatamente"</td>
+          <td>Corre en la fase <strong>check</strong>. El nombre engaña. Lo inmediato es
+            <code>process.nextTick</code>, que tampoco es un tick.</td>
+        </tr>
+        <tr>
+          <td>Listar las fases sin decir qué cae en cada una</td>
+          <td>La lista sola suena a memorizado. Cada fase se nombra <strong>con su
+            contenido</strong>: "timers, que son los setTimeout vencidos".</td>
+        </tr>
+        <tr>
+          <td>"<code>setTimeout(fn, 0)</code> corre en 0 ms"</td>
+          <td>El mínimo real es <strong>1 ms</strong>, y además tiene que esperar a que el
+            loop llegue a la fase timers.</td>
+        </tr>
+        <tr>
+          <td>"En Node es igual que en el browser"</td>
+          <td>El modelo de dos colas es el mismo, pero las macrotasks están partidas en seis
+            fases y existe <code>nextTick</code>, que en el browser no tiene equivalente.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://nodejs.org/en/learn/asynchronous-work/event-loop-timers-and-nexttick">
+      Node.js · The Event Loop, Timers, and process.nextTick()</a>. Es la doc oficial y es
+      corta. Leela entera una vez: de ahí salen las seis fases con su definición canónica, el
+      ejemplo de <code>setTimeout</code> contra <code>setImmediate</code> dentro de I/O, y la
+      advertencia sobre starvation.</p>
+    <p>Para el <em>modelo mental</em>, la mejor pieza que existe es la charla
+      <a href="https://www.youtube.com/watch?v=cCOL7MC4Pl0">In The Loop</a> de Jake Archibald
+      (35 min). Es de browser, así que no vas a encontrar las seis fases ahí, pero la
+      visualización del loop te va a ordenar la intuición.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Soy tu profesor en esta sesión.</strong> Si algo de acá no cerró, preguntame y lo
+      desarmamos: por qué poll bloquea, qué pasa con los timers de <code>setInterval</code>, qué
+      es el thread pool, o cualquier cosa que hayas contestado mal en el quiz. También podés
+      pedirme que te tome esta pregunta como si fuera la entrevista, en inglés, y te evalúo con
+      la rúbrica del curso.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a class="primary" href="0002-await-en-for-microtasks.html">Siguiente: await en un for &rarr;</a>
+    <a href="../reference/event-loop.html">Referencia: event loop</a>
+    <a href="../MISSION.md">Misión</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/event-loop-sim.js"></script>

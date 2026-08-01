@@ -1,0 +1,219 @@
+/* ============================================================================
+   plan-explorer.css · visor anotado de planes de EXPLAIN ANALYZE.
+   Componente compartido: lección 0003 y la referencia de EXPLAIN.
+   Pide assets/course.css cargado antes.
+   ========================================================================= */
+
+.pex {
+  border: 1px solid var(--rule-hard);
+  border-radius: var(--radius);
+  background: var(--paper-sunk);
+  margin: 1.75rem 0;
+  font-family: var(--sans);
+  overflow: hidden;
+}
+
+.pex-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  padding: 0.6rem 0.9rem;
+  border-bottom: 1px solid var(--rule);
+  background: var(--paper);
+}
+.pex-title {
+  font-size: 0.78rem;
+  font-weight: 650;
+  color: var(--ink);
+  margin: 0;
+}
+.pex-sub {
+  font-size: 0.7rem;
+  color: var(--ink-faint);
+  margin: 0;
+}
+.pex-verdict {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.15rem 0.5rem;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+.pex-verdict.bad  { background: var(--bad-soft);  color: var(--bad); }
+.pex-verdict.good { background: var(--good-soft); color: var(--good); }
+
+/* --- El plan ------------------------------------------------------------ */
+
+.pex-plan {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  line-height: 1.62;
+  margin: 0;
+  padding: 0.6rem 0;
+  overflow-x: auto;
+  background: var(--paper);
+}
+
+.pex-line {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: var(--ink-soft);
+  background: none;
+  border: 0;
+  border-left: 3px solid transparent;
+  padding: 0 0.9rem 0 1.6rem;
+  white-space: pre;
+  position: relative;
+  cursor: default;
+}
+.pex-line.has-note {
+  cursor: pointer;
+  color: var(--ink);
+}
+.pex-line.has-note::before {
+  content: "";
+  position: absolute;
+  left: 0.6rem;
+  top: 0.55em;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.pex-line.has-note:hover { background: var(--paper-sunk); }
+.pex-line.is-sel {
+  background: var(--accent-soft);
+  border-left-color: var(--accent);
+  color: var(--ink);
+}
+.pex-line.tone-bad::before  { background: var(--bad); }
+.pex-line.tone-good::before { background: var(--good); }
+.pex-line.tone-warn::before { background: var(--warn); }
+
+/* --- Panel de explicación ----------------------------------------------- */
+
+.pex-note {
+  border-top: 1px solid var(--rule);
+  padding: 0.85rem 1rem;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  color: var(--ink);
+  background: var(--paper-sunk);
+  min-height: 4.5rem;
+}
+.pex-note .pex-note-kicker {
+  display: block;
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--ink-faint);
+  margin-bottom: 0.35rem;
+}
+.pex-note p { margin: 0 0 0.6rem; }
+.pex-note p:last-child { margin-bottom: 0; }
+.pex-note code {
+  font-size: 0.85em;
+  background: var(--paper);
+}
+.pex-note strong { color: var(--accent); }
+.pex-note .verdict-bad  { color: var(--bad);  font-weight: 650; }
+.pex-note .verdict-good { color: var(--good); font-weight: 650; }
+
+/* --- Controles del tour -------------------------------------------------- */
+
+.pex-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  padding: 0.5rem 0.9rem;
+  border-top: 1px solid var(--rule);
+  background: var(--paper);
+}
+.pex-btn {
+  font-family: var(--sans);
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.32rem 0.7rem;
+  border: 1px solid var(--rule-hard);
+  border-radius: var(--radius);
+  background: var(--paper-sunk);
+  color: var(--ink);
+  cursor: pointer;
+}
+.pex-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.pex-btn:disabled { opacity: 0.35; cursor: default; }
+.pex-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper);
+}
+.pex-count {
+  margin-left: auto;
+  font-size: 0.68rem;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Anatomía de una línea de plan --------------------------------------- */
+
+.pex-anatomy {
+  border: 1px solid var(--rule-hard);
+  border-radius: var(--radius);
+  background: var(--paper-sunk);
+  padding: 1rem;
+  margin: 1.75rem 0;
+  overflow-x: auto;
+}
+.pex-anatomy-line {
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  line-height: 2.1;
+  white-space: nowrap;
+  margin-bottom: 0.9rem;
+}
+.pex-anatomy-line .pt {
+  padding: 0.2em 0.35em;
+  border-radius: 3px;
+  border-bottom: 2px solid;
+}
+.pt-node { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.pt-cost { background: var(--warn-soft);   border-color: var(--warn);   color: var(--warn); }
+.pt-time { background: var(--cool-soft);   border-color: var(--cool);   color: var(--cool); }
+.pt-rows { background: var(--good-soft);   border-color: var(--good);   color: var(--good); }
+.pt-loop { background: var(--bad-soft);    border-color: var(--bad);    color: var(--bad); }
+
+.pex-legend { display: grid; gap: 0.55rem; font-family: var(--sans); font-size: 0.82rem; }
+.pex-legend .row {
+  display: grid;
+  grid-template-columns: 8.5rem minmax(0, 1fr);
+  gap: 0.7rem;
+  align-items: baseline;
+}
+.pex-legend .tag {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 650;
+  padding: 0.15em 0.4em;
+  border-radius: 3px;
+  text-align: center;
+  white-space: nowrap;
+}
+.pex-legend .row p { margin: 0; line-height: 1.45; }
+@media (max-width: 34rem) {
+  .pex-legend .row { grid-template-columns: minmax(0, 1fr); gap: 0.2rem; }
+  .pex-legend .tag { justify-self: start; }
+}
+
+@media print {
+  .pex-controls { display: none; }
+  .pex { break-inside: avoid; }
+  .pex-line { white-space: pre-wrap; }
+  .pex-anatomy-line { white-space: pre-wrap; }
+}

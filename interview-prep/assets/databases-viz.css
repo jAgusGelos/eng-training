@@ -1,0 +1,151 @@
+/* ============================================================================
+   databases-viz.css · barras comparativas para números medidos.
+
+   Componente propio del tema databases. No pisa nada de course.css: usa sus
+   tokens (--ink, --accent, --rule…) y solo agrega clases con prefijo .dbb*.
+
+   Uso:
+     <div class="dbbars full">
+       <p class="dbbars-title">tps por cantidad de clientes</p>
+       <div class="dbbar" style="--w:76%">
+         <span class="k">32 clientes</span>
+         <span class="bar"></span>
+         <span class="v">3318 tps</span>
+       </div>
+     </div>
+
+   Modificadores de tono en .dbbar: .good, .warn, .bad.
+   ========================================================================= */
+
+.dbbars {
+  margin: 1.8rem 0;
+  padding: 1.1rem 1.2rem 1.2rem;
+  background: var(--paper-sunk);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.dbbars-title {
+  font-family: var(--sans);
+  font-size: 0.72rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin: 0 0 0.9rem;
+}
+
+.dbbars-note {
+  font-family: var(--sans);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  margin: 0.9rem 0 0;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--rule);
+}
+
+.dbbar {
+  display: grid;
+  grid-template-columns: 8.5rem 1fr auto;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.3rem 0;
+}
+
+.dbbar .k {
+  font-family: var(--sans);
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dbbar .bar {
+  display: block;
+  height: 0.85rem;
+  min-width: 2px;
+  width: var(--w, 0%);
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0.85;
+}
+
+.dbbar.good .bar { background: var(--good); }
+.dbbar.warn .bar { background: var(--warn); }
+.dbbar.bad  .bar { background: var(--bad); }
+.dbbar.cool .bar { background: var(--cool); }
+
+.dbbar .v {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+/* fila resaltada: el punto donde algo cambia */
+.dbbar.mark .k { color: var(--ink); font-weight: 600; }
+.dbbar.mark .v { color: var(--accent); }
+
+/* --- comparación cara a cara -------------------------------------------- */
+
+.dbvs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  margin: 1.8rem 0;
+}
+
+.dbvs > div {
+  padding: 1rem 1.1rem;
+  background: var(--paper-sunk);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.dbvs h4 {
+  font-family: var(--sans);
+  font-size: 0.72rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin: 0 0 0.6rem;
+  font-weight: 600;
+}
+
+.dbvs .big {
+  font-family: var(--mono);
+  font-size: 1.55rem;
+  line-height: 1.1;
+  color: var(--ink);
+  display: block;
+  margin-bottom: 0.35rem;
+}
+
+.dbvs .win .big { color: var(--good); }
+.dbvs .lose .big { color: var(--bad); }
+
+.dbvs p {
+  font-family: var(--sans);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  margin: 0;
+}
+
+@media (max-width: 40rem) {
+  .dbvs { grid-template-columns: 1fr; }
+  .dbbar { grid-template-columns: 6.5rem 1fr auto; gap: 0.5rem; }
+  .dbbar .k { font-size: 0.72rem; }
+}
+
+/* --- impresión ---------------------------------------------------------- */
+
+@media print {
+  .dbbars, .dbvs > div {
+    background: transparent;
+    border: 1px solid #bbb;
+    break-inside: avoid;
+  }
+  .dbbar .bar { background: #666 !important; opacity: 1; }
+  .dbvs { break-inside: avoid; }
+}

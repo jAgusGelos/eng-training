@@ -1,0 +1,523 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0102 · Prototypes y this</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/javascript-lab.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0102 · JavaScript</p>
+    <h1>Prototypes y <code>this</code></h1>
+    <p class="standfirst">Las dos preguntas que parecen de trivia y son de modelo mental: cómo
+      busca una propiedad el motor, y quién decide el receptor de una llamada. Con el bug del
+      callback, que vas a reconocer apenas lo veas.</p>
+    <div class="meta-row">
+      <span>16 minutos</span>
+      <span>Corpus: <code>javascript-03</code>, <code>javascript-04</code></span>
+      <span>Todo medido en Node v25.1.0</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">Por qué estas dos van juntas</h2>
+
+  <p>Se preguntan por separado y se responden juntas, porque las dos contestan la misma cosa desde
+    dos ángulos: <strong>qué pasa cuando escribís <code>obj.metodo()</code></strong>. El punto
+    hace dos trabajos en una sola línea. Primero busca <code>metodo</code>, y ahí entra la cadena
+    de prototipos. Después llama, y ahí se decide <code>this</code>. Son dos mecanismos
+    independientes que la sintaxis junta, y de esa confusión salen casi todos los bugs del tema.</p>
+
+  <p>La señal de que entendiste la separación es poder explicar por qué esto rompe:</p>
+
+  <pre><code>const f = obj.metodo;
+f();   <span class="c">// la función es la misma, this ya no</span></code></pre>
+
+  <aside class="side">Si un entrevistador te pregunta "¿cómo se determina <code>this</code>?" y
+    contestás "depende de dónde se define la función", ya perdiste el punto. Depende de
+    <strong>dónde se llama</strong>, con una sola excepción, que son las flechas.</aside>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer. Uno: si una <code>class</code> es azúcar sintáctico sobre
+      funciones y prototipos, nombrá tres cosas que la <code>class</code> haga y la función
+      constructora no. Dos: enumerá las reglas de <code>this</code> en orden de precedencia.</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>Si te salieron menos de tres para la primera, es normal: "es solo azúcar" es la respuesta
+        que circula y esconde media docena de diferencias reales, dos de las cuales te muerden en
+        producción.</p>
+    </div>
+  </div>
+
+  <h2 id="cadena">La cadena: delegación en vivo, no copia</h2>
+
+  <p>Todo objeto tiene un link interno, <code>[[Prototype]]</code>, a otro objeto o a
+    <code>null</code>. Cuando pedís una propiedad y el objeto no la tiene, el motor sigue el link
+    y pregunta ahí, y así hasta llegar a <code>null</code>. Si nunca la encuentra, devuelve
+    <code>undefined</code>.</p>
+
+  <p>Lo que hay que decir con todas las letras es <strong>delegación</strong>. No se copia nada
+    al crear la instancia: se guarda un link, y ese link se recorre en cada acceso. Por eso esto
+    funciona, y es la demostración de un renglón:</p>
+
+  <pre><code>function Perro(nombre) { this.nombre = nombre; }
+Perro.prototype.ladrar = function () { return 'guau'; };
+const fido = new Perro('Fido');
+
+Perro.prototype.correr = function () { return 'corre'; };
+fido.correr();   <span class="c">// "corre", y el método se agregó DESPUÉS de crear fido</span>
+
+Object.getPrototypeOf(fido) === Perro.prototype;  <span class="c">// true</span>
+Object.hasOwn(fido, 'ladrar');                    <span class="c">// false</span></code></pre>
+
+  <div class="callout trap">
+    <span class="label">La confusión de nombres que arruina la respuesta</span>
+    <p><code>.prototype</code> y <code>[[Prototype]]</code> son cosas distintas y la gente las usa
+      como sinónimos.</p>
+    <ul class="tight">
+      <li><code>[[Prototype]]</code> lo tiene <strong>todo objeto</strong>. Es el link que se
+        recorre al buscar. Se lee con <code>Object.getPrototypeOf</code>.</li>
+      <li><code>.prototype</code> lo tienen <strong>solo las funciones</strong>. Es una propiedad
+        común y silvestre que apunta al objeto que <code>new</code> va a usar como
+        <code>[[Prototype]]</code> de la instancia.</li>
+    </ul>
+    <p>O sea: <code>fido.[[Prototype]] === Perro.prototype</code>. <code>fido</code> no tiene
+      <code>.prototype</code>, y <code>Perro</code> tiene los dos.</p>
+  </div>
+
+  <h3>Qué hace <code>new</code>, en cuatro pasos</h3>
+
+  <ol>
+    <li>Crea un objeto vacío.</li>
+    <li>Le pone como <code>[[Prototype]]</code> el <code>.prototype</code> de la función.</li>
+    <li>Llama a la función con <code>this</code> apuntando a ese objeto.</li>
+    <li>Devuelve ese objeto, salvo que la función devuelva otro objeto explícitamente.</li>
+  </ol>
+
+  <h2 id="class">Qué agrega <code>class</code> de verdad</h2>
+
+  <p>La cadena es la misma, sí. Pero "es solo azúcar" deja afuera cosas que se notan:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th></th><th>Función constructora</th><th><code>class</code></th></tr></thead>
+      <tbody>
+        <tr><td>Llamarla sin <code>new</code></td>
+          <td>Se permite. En strict tira al tocar <code>this</code>; en sloppy te ensucia el
+            global en silencio</td>
+          <td><code>TypeError</code> siempre, antes de ejecutar nada</td></tr>
+        <tr><td><code>Object.keys(X.prototype)</code></td>
+          <td><code>["ladrar", "correr"]</code></td>
+          <td><code>[]</code>, los métodos son no enumerables</td></tr>
+        <tr><td>Modo</td><td>El del archivo</td><td>El cuerpo es <strong>siempre strict</strong></td></tr>
+        <tr><td>Hoisting</td><td>La declaración se hoistea entera</td>
+          <td>Queda en <strong>TDZ</strong>, como <code>let</code></td></tr>
+        <tr><td><code>super</code></td><td>A mano, con <code>call</code> y
+          <code>Object.create</code></td><td>Nativo, vía <code>[[HomeObject]]</code></td></tr>
+        <tr><td>Campos privados</td><td>Por convención, con guion bajo</td>
+          <td><code>#campo</code>, privado de verdad</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>La segunda fila es la que tiene consecuencias prácticas: como los métodos de una
+    <code>class</code> son no enumerables, un <code>for…in</code> sobre la instancia no los ve, y
+    un <code>{ ...instancia }</code> tampoco los copia. Eso es lo que querés casi siempre, y es lo
+    que hace que las instancias de clase se rompan cuando las serializás y las volvés a armar.</p>
+
+  <div class="callout note">
+    <span class="label">Un dato del corpus que corregí después de correrlo</span>
+    <p>La tarjeta <code>javascript-03</code> dice: <em>"super works via [[HomeObject]], which is
+      why extracted methods lose super but keep this via bind"</em>. Lo probé y es al revés.</p>
+    <pre><code>class Base { saludar() { return 'base de ' + this.nombre; } }
+class Hija extends Base {
+  saludar() { return 'hija sobre [' + super.saludar() + ']'; }
+}
+
+const m = new Hija().saludar;
+m();                              <span class="c">// TypeError: this es undefined</span>
+m.call({ nombre: 'otro' });       <span class="c">// "hija sobre [base de otro]"  ← super anduvo</span>
+
+<span class="c">// y hasta copiado a otra jerarquía:</span>
+impostor.saludar = Hija.prototype.saludar;
+impostor.saludar();               <span class="c">// "hija sobre [base de impostor]"</span></code></pre>
+    <p><code>[[HomeObject]]</code> es un slot interno de la <strong>función</strong>, no del
+      objeto que la contiene, y viaja con ella. Lo que se pierde al extraer un método es
+      <code>this</code>. Y el efecto colateral está en la última línea: si copiás un método a otra
+      jerarquía, su <code>super</code> sigue apuntando a la jerarquía original, que es un bug
+      difícil de encontrar porque el código se ve bien.</p>
+  </div>
+
+  <h2 id="this">Las cuatro reglas de <code>this</code>, en orden</h2>
+
+  <p>La pregunta que importa siempre es la misma: <strong>qué hay a la izquierda del punto en el
+    momento de la llamada</strong>. Estas cuatro reglas se aplican de arriba hacia abajo y gana la
+    primera que matchea.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>#</th><th>Regla</th><th>Forma</th><th><code>this</code> vale</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><strong>new</strong></td><td><code>new Foo()</code></td>
+          <td>El objeto recién creado</td></tr>
+        <tr><td>2</td><td><strong>explícita</strong></td>
+          <td><code>f.call(o)</code>, <code>f.apply(o)</code>, <code>f.bind(o)</code></td>
+          <td>Lo que le pasaste</td></tr>
+        <tr><td>3</td><td><strong>implícita</strong></td><td><code>obj.f()</code></td>
+          <td><code>obj</code>, el de la izquierda del punto</td></tr>
+        <tr><td>4</td><td><strong>default</strong></td><td><code>f()</code></td>
+          <td><code>undefined</code> en strict y en módulos; <code>globalThis</code> en sloppy</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Las flechas no juegan este partido. No tienen <code>this</code> propio: lo resuelven como
+    cualquier otra variable, subiendo por el scope léxico hasta encontrar uno. Por eso
+    <code>call</code> y <code>bind</code> no les hacen nada, y por eso no sirven como métodos de
+    un objeto literal, donde el <code>this</code> que capturan es el de afuera del objeto.</p>
+
+  <h2 id="bug">El bug del callback, y por qué el arreglo tiene precio</h2>
+
+  <p>Extraer un método lo desconecta de su receptor. Es tan simple como eso y aparece disfrazado
+    de mil maneras:</p>
+
+  <pre><code>class Contador {
+  n = 0;
+  incMetodo() { this.n++; }
+}
+const c = new Contador();
+const f = c.incMetodo;
+f();   <span class="c">// TypeError: Cannot read properties of undefined (reading 'n')</span></code></pre>
+
+  <p>El cuerpo de una <code>class</code> es siempre strict, así que <code>this</code> queda en
+    <code>undefined</code> y explota al primer acceso. Fuera de una clase, en sloppy mode, sería
+    peor: <code>this</code> sería <code>globalThis</code>, no tirarías ningún error, y estarías
+    escribiendo propiedades en el objeto global sin enterarte.</p>
+
+  <div class="callout trap">
+    <span class="label">El caso que sorprende hasta a gente con años de Node</span>
+    <p>"Pierde el receptor" no significa "queda en undefined". Significa que el receptor lo elige
+      quien llama, y quien llama puede elegir cualquier cosa. En Node, medido:</p>
+    <pre><code>setTimeout(function () {
+  console.log(this.constructor.name);
+}, 0);
+<span class="c">// "Timeout"   ← el objeto que devuelve el propio setTimeout</span></code></pre>
+    <p>Node invoca el callback con el handle del timer como receptor, incluso en strict mode. En
+      el browser el mismo código te da <code>window</code>. Así que a la pregunta "¿qué vale
+      <code>this</code> ahí?" la respuesta honesta es "lo que haya decidido el host", y eso es
+      más correcto que cualquiera de las dos opciones concretas.</p>
+  </div>
+
+  <h3>Los tres arreglos y qué cuesta cada uno</h3>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Arreglo</th><th>Cómo</th><th>Costo</th></tr></thead>
+      <tbody>
+        <tr><td><code>bind</code> en el constructor</td>
+          <td><code>this.inc = this.inc.bind(this)</code></td>
+          <td>Una función extra por instancia. Explícito y fácil de leer</td></tr>
+        <tr><td>Arrow class field</td>
+          <td><code>inc = () =&gt; { this.n++ }</code></td>
+          <td>Una función extra por instancia, y <strong>no está en el prototipo</strong></td></tr>
+        <tr><td>Envolver en el call site</td>
+          <td><code>setTimeout(() =&gt; c.inc(), 0)</code></td>
+          <td>Nada por instancia. Se paga en repetición si lo pasás en muchos lados</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Los dos primeros cuestan memoria y no es teórico. Medí 500.000 instancias de la misma clase,
+    con <code>--expose-gc</code>, forzando GC antes y después:</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Dónde vive el método</th><th>Total</th><th>Por instancia</th></tr></thead>
+      <tbody>
+        <tr><td>Método en el prototipo</td><td>19,1 MB</td><td><strong>40 bytes</strong></td></tr>
+        <tr><td>Arrow class field</td><td>68,5 MB</td><td><strong>144 bytes</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Tres veces y media más por instancia. Con doscientos componentes en pantalla no lo vas a
+    notar nunca; con medio millón de entidades en memoria, sí. Y hay un costo que no se mide en
+    bytes: el arrow field vive en la instancia, así que
+    <code>jest.spyOn(Clase.prototype, 'metodo')</code> no lo ve, y hay helpers de mock que
+    directamente no lo pueden interceptar.</p>
+
+  <div class="callout note">
+    <span class="label">Lo que quise medir y no me dio</span>
+    <p>El corpus dice que mutar el prototipo después de crear el objeto "deoptimiza: V8 descarta
+      la hidden class y cae a dictionary mode". Quise mostrarlo con un número y me salió mal:</p>
+    <pre><code><span class="c">// leyendo una propiedad PROPIA, 20M de accesos</span>
+objeto sin tocar             10,2 ms
+tras Object.setPrototypeOf   10,2 ms   <span class="c">// ni se inmutó</span>
+
+<span class="c">// leyendo una propiedad HEREDADA, 20M de accesos</span>
+prototipo estable            10,4 ms
+tras Object.setPrototypeOf   14,2 ms   <span class="c">// 37% más lento, y no se recupera</span></code></pre>
+    <p>Prefiero dejarlo así que inflarlo. La versión honesta: mutar el prototipo penaliza el
+      acceso a propiedades <strong>heredadas</strong>, alrededor de un 37% en este micro-benchmark,
+      y no toca el acceso a las propias. La catástrofe de la que habla el folklore no la pude
+      reproducir con una mutación única antes de un loop caliente. Igual el consejo se sostiene,
+      pero el argumento bueno no es el rendimiento: es que
+      <code>Object.setPrototypeOf</code> sobre un objeto que ya está en uso hace que su forma
+      dependa del orden de ejecución, y eso es difícil de razonar.</p>
+  </div>
+
+  <h3>Y sobre heredar mucho</h3>
+
+  <p>Medí también el costo de la profundidad de la cadena, leyendo 20 millones de veces una
+    propiedad que está en la raíz: <strong>9,7 ms</strong> con la propiedad en el objeto mismo,
+    <strong>22,3 ms</strong> a cinco niveles, <strong>24,8 ms</strong> a quince. Duplica al bajar
+    los primeros niveles y después se aplana bastante.</p>
+
+  <p>Así que el argumento contra las jerarquías profundas no es de performance, y decirlo así
+    suma: el problema es de acoplamiento. Un cambio tres niveles arriba llega a todo lo que está
+    abajo, y para saber qué hace un método tenés que leer cinco archivos. Por eso el consenso se
+    movió a composición: mixins, funciones sueltas, inyección de dependencias. La herencia queda
+    bien para jerarquías genuinas y chatas, tipo <code>Error</code> personalizados.</p>
+
+  <h2 id="drill">Comprometete con una respuesta</h2>
+
+  <div class="jslab full" data-jslab="this">
+    <div class="jslab-fallback">Este bloque necesita JavaScript activado. Las respuestas están
+      en el cuerpo de la lección.</div>
+  </div>
+
+  <h2 id="quiz">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Si <code>Gato</code> es una <code>class</code> con un método
+      <code>maullar</code>, ¿qué devuelve <code>Object.keys(Gato.prototype)</code>?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Medido: los métodos de class son no enumerables, así que Object.keys no los ve. Con Perro.prototype.ladrar = ... el mismo llamado devuelve ['ladrar'].">
+        Un array vacío, porque son no enumerables</button>
+      <button class="opt"
+        data-explain="Eso devolvería getOwnPropertyNames, que sí incluye las no enumerables.">
+        El array con maullar y constructor adentro</button>
+      <button class="opt"
+        data-explain="Ese sería el resultado con una función constructora, no con una class.">
+        El array con maullar solo, sin constructor</button>
+      <button class="opt"
+        data-explain="El .prototype de una función es una propiedad común y perfectamente accesible.">
+        Tira un error porque prototype es interno</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="La respuesta que más suma no es el nombre del objeto: es decir que el receptor lo elige quien llama, y que acá quien llama es el host.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">En Node, pasás <code>obj.metodo</code> directo a <code>setTimeout</code>.
+      ¿Qué vale <code>this</code> adentro del método?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Medido en Node v25.1.0: this.constructor.name es Timeout. Node llama al callback con el handle del timer como receptor, incluso en strict mode.">
+        El objeto Timeout que devuelve el setTimeout</button>
+      <button class="opt"
+        data-explain="Extraer el método corta el binding implícito: no queda nada ligado.">
+        Sigue siendo obj porque quedó ligado antes</button>
+      <button class="opt"
+        data-explain="Sería así si nadie eligiera receptor, pero el host elige uno.">
+        Es undefined porque el módulo es strict</button>
+      <button class="opt"
+        data-explain="En el browser el host pasa window; en Node pasa el Timeout, no el global.">
+        Es globalThis porque perdió su receptor original</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Extraés a una variable un método que usa <code>super</code> y lo llamás con
+      <code>call</code> pasándole otro objeto. ¿Qué pasa?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Medido: devuelve 'hija sobre [base de otro]'. [[HomeObject]] es un slot de la función y viaja con ella; lo que se rompe al extraer es this.">
+        Anda bien: super viaja con la función</button>
+      <button class="opt"
+        data-explain="Eso es lo que dice el corpus y lo que probé no lo confirma.">
+        Rompe, porque super quedó atrás sin referencia</button>
+      <button class="opt"
+        data-explain="El error de sintaxis aparece si escribís super fuera de un método.">
+        Tira SyntaxError, ya que super quedó suelto</button>
+      <button class="opt"
+        data-explain="Con call el receptor queda definido, así que no hay undefined que romper.">
+        Rompe, porque this pasa a ser undefined</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">Las respuestas, de corrido</h2>
+
+  <p>Son dos preguntas distintas y te las van a hacer por separado, así que van dos secuencias de
+    beats. Teniendo los títulos en orden, el contenido lo sabés decir.</p>
+
+  <h3>"Explicame la herencia prototipal"</h3>
+
+  <ol class="beat-index">
+    <li>Qué es, sin la palabra herencia</li>
+    <li>Cómo se ve en el código</li>
+    <li>Qué agrega <code>class</code></li>
+    <li>La consecuencia que se nota</li>
+    <li>La opinión de diseño</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Qué es, sin la palabra herencia.</b> En JavaScript los objetos no copian
+      comportamiento, lo delegan. Cada objeto tiene un link interno,
+      <code>[[Prototype]]</code>, a otro objeto. Cuando pedís una propiedad y no está, el motor
+      sigue ese link y pregunta allá, y así hasta llegar a <code>null</code>. Prefiero decir
+      delegación antes que herencia porque describe mejor lo que pasa: la búsqueda se resuelve en
+      cada acceso, no en el momento de crear el objeto.</p>
+
+    <p><b>Cómo se ve en el código.</b> Las funciones tienen una propiedad <code>.prototype</code>,
+      que es el objeto que <code>new</code> le va a poner como <code>[[Prototype]]</code> a la
+      instancia. Vale distinguirlas porque se confunden: <code>[[Prototype]]</code> lo tiene todo
+      objeto y es el link de búsqueda; <code>.prototype</code> lo tienen solo las funciones y es
+      el molde. La demostración de que es delegación viva y no copia es que si le agregás un
+      método al prototipo después de haber creado la instancia, la instancia lo ve.</p>
+
+    <p><b>Qué agrega <code>class</code>.</b> La cadena es la misma, y en ese sentido es azúcar.
+      Pero agrega cosas que se notan: el cuerpo es siempre strict, llamarla sin <code>new</code>
+      tira <code>TypeError</code> en vez de ensuciar el global, los métodos quedan no enumerables,
+      la declaración queda en TDZ en vez de hoistearse, y tenés <code>super</code> y campos
+      privados con numeral.</p>
+
+    <p><b>La consecuencia que se nota.</b> Que los métodos sean no enumerables es lo que hace
+      que <code>for…in</code> no los recorra y que un spread de la instancia no los copie. Por eso
+      una instancia de clase que pasa por <code>JSON</code> o por <code>structuredClone</code>
+      vuelve como objeto plano, sin métodos y sin <code>instanceof</code>. Es un caso que aparece
+      seguido y que sorprende.</p>
+
+    <p><b>La opinión de diseño.</b> Evito las jerarquías profundas, y el motivo no es el
+      rendimiento. Medí el costo de la profundidad y es real pero chico: unos diez milisegundos
+      contra veinticinco para veinte millones de accesos, y se aplana después de los primeros
+      niveles. El problema es de acoplamiento: un cambio tres niveles arriba llega a todo lo de
+      abajo y para entender un método tenés que leer cinco archivos. Prefiero composición, mixins
+      o funciones sueltas, y dejo la herencia para jerarquías genuinas y chatas, tipo errores
+      personalizados.</p>
+  </div>
+
+  <h3>"¿Cómo se determina <code>this</code>?"</h3>
+
+  <ol class="beat-index">
+    <li>La regla de una línea</li>
+    <li>Las cuatro reglas en orden</li>
+    <li>La excepción, que son las flechas</li>
+    <li>El bug clásico</li>
+    <li>El tradeoff del arreglo</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>La regla de una línea.</b> <code>this</code> lo decide el <em>call site</em>, no el
+      lugar donde la función fue definida. La pregunta operativa es siempre qué hay a la izquierda
+      del punto en el momento de la llamada.</p>
+
+    <p><b>Las cuatro reglas en orden.</b> Se aplican de arriba hacia abajo y gana la primera que
+      matchea. Primera, <code>new</code>: <code>this</code> es el objeto recién creado. Segunda,
+      binding explícito con <code>call</code>, <code>apply</code> o <code>bind</code>:
+      <code>this</code> es lo que le pasaste. Tercera, binding implícito, o sea
+      <code>obj.metodo()</code>: <code>this</code> es <code>obj</code>. Y cuarta, el default:
+      <code>undefined</code> en strict mode y en módulos, <code>globalThis</code> en sloppy.</p>
+
+    <p><b>La excepción, que son las flechas.</b> Las funciones flecha no tienen <code>this</code>
+      propio. Lo resuelven léxicamente, subiendo por el scope como cualquier otra variable, y por
+      eso <code>call</code> y <code>bind</code> no las afectan. La contracara es que no sirven
+      como métodos de un objeto literal: ahí capturan el <code>this</code> de afuera del objeto,
+      que casi nunca es lo que querías.</p>
+
+    <p><b>El bug clásico.</b> Pasar un método como callback lo desconecta de su receptor:
+      <code>setTimeout(obj.metodo)</code> o <code>arr.map(obj.metodo)</code>. La función es la
+      misma, el receptor no. Y algo que verifiqué corriéndolo: perder el receptor no quiere decir
+      quedar en <code>undefined</code>, quiere decir que lo elige quien llama. En
+      Node, el <code>this</code> adentro de un callback de <code>setTimeout</code> es el objeto
+      <code>Timeout</code>, incluso en strict mode. En el browser es <code>window</code>.</p>
+
+    <p><b>El tradeoff del arreglo.</b> Tres opciones. <code>bind</code> en el constructor y arrow
+      class field cuestan una función por instancia: lo medí y son ciento cuarenta y cuatro bytes
+      por instancia contra cuarenta con el método en el prototipo, tres veces y media. Además el
+      arrow field no está en el prototipo, así que algunos spies de test no lo pueden interceptar.
+      La tercera opción es envolver en el call site con una flecha, que no cuesta nada por
+      instancia pero se repite en cada lugar donde pasás el callback. Para un componente con
+      pocas instancias uso el arrow field porque es el más legible; para entidades que existen de
+      a miles, el método en el prototipo.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"<code>this</code> depende de dónde se define la función"</td>
+          <td>Depende del <strong>call site</strong>. La única que se define léxicamente es la
+            flecha.</td>
+        </tr>
+        <tr>
+          <td>"<code>class</code> es solo azúcar sintáctico"</td>
+          <td>La cadena es la misma <strong>y</strong> agrega strict obligatorio,
+            <code>new</code> obligatorio, métodos no enumerables, TDZ y campos privados.</td>
+        </tr>
+        <tr>
+          <td>Usar <code>.prototype</code> y <code>[[Prototype]]</code> como sinónimos</td>
+          <td><code>[[Prototype]]</code> es el link que tiene todo objeto.
+            <code>.prototype</code> es el molde que tienen las funciones.</td>
+        </tr>
+        <tr>
+          <td>"Al extraer un método se pierde <code>super</code>"</td>
+          <td>Se pierde <code>this</code>. <code>super</code> viaja en
+            <code>[[HomeObject]]</code>, que es un slot de la función.</td>
+        </tr>
+        <tr>
+          <td>"Si perdés el receptor, <code>this</code> queda <code>undefined</code>"</td>
+          <td>Queda lo que decida quien llama. En Node, adentro de <code>setTimeout</code>, es el
+            objeto <code>Timeout</code>.</td>
+        </tr>
+        <tr>
+          <td>"Las cadenas profundas son lentas"</td>
+          <td>Cuestan poco y medible. El problema real es el <strong>acoplamiento</strong>.</td>
+        </tr>
+        <tr>
+          <td>"Uso arrow fields porque es lo correcto"</td>
+          <td>Es una decisión con costo: una función por instancia, fuera del prototipo, más
+            difícil de espiar en tests.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Inheritance_and_the_prototype_chain">MDN
+      · Inheritance and the prototype chain</a>. La elijo porque es la única fuente corta que
+      insiste en la distinción entre <code>.prototype</code> y <code>[[Prototype]]</code>, que es
+      donde se cae la mayoría de las respuestas, y porque desarma <code>class</code> mostrando el
+      equivalente con funciones.</p>
+    <p>Para <code>this</code>, la referencia exacta es
+      <a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/this">MDN
+      · this</a>, que tiene la tabla de casos incluidos los callbacks y los getters. Si preferís
+      un libro, el capítulo de <em>this</em> de <em>You Don't Know JS</em> es la exposición
+      canónica de las cuatro reglas con ese orden de precedencia.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Soy tu profesor en esta sesión.</strong> Pedime que te tome esta pregunta en
+      inglés, como en la entrevista, y te evalúo con la rúbrica. O vamos por lo que quedó
+      abierto: cómo se implementaba <code>extends</code> antes de <code>class</code>, por qué
+      <code>Object.create(null)</code> es el mejor diccionario que existe, o qué pasa con
+      <code>this</code> adentro de un getter heredado.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0101-closures-scope-fugas.html">&larr; Lección 0101: closures</a>
+    <a class="primary" href="0103-igualdad-copias.html">Siguiente: igualdad y copias &rarr;</a>
+    <a href="../reference/javascript.html">Referencia: JavaScript</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/javascript-lab.js"></script>

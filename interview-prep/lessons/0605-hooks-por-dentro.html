@@ -1,0 +1,443 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0605 · Hooks por dentro</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/react-lab.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0605 · React</p>
+    <h1>Hooks por dentro</h1>
+    <p class="standfirst">La regla de no llamarlos condicionalmente parece arbitraria hasta que
+      ves la implementación, y entonces se vuelve obvia. Son doce líneas de mecanismo que además
+      te dan la respuesta a qué hace bueno a un custom hook.</p>
+    <div class="meta-row">
+      <span>16 minutos</span>
+      <span>Corpus: <code>react-06</code>, <code>react-07</code></span>
+      <span>Fiber inspeccionado en React 19.2.8</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">Una regla que nadie sabe justificar</h2>
+
+  <p>"No llames hooks dentro de un <code>if</code>." Todo el mundo la sabe. Muy poca gente puede
+    explicar qué se rompe, y esa repregunta es la que deja ver si la respuesta está memorizada o
+    entendida.</p>
+
+  <p>El punto de partida es incómodo: <strong>los hooks no tienen nombre</strong>. React no sabe
+    que ese <code>useState</code> es el del usuario. No hay identificador, no hay key, no hay
+    nada. Lo único que sabe es que ese fue el primero, y aquel el segundo.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Contestá antes de leer. Uno: ¿cómo hace React para saber qué estado le
+      corresponde a cada <code>useState</code> de un componente? Dos: si dos componentes usan el
+      mismo custom hook, ¿comparten el estado?</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>Sobre la primera: por <strong>posición</strong>. React recorre una lista y le da el
+        primer registro a la primera llamada, el segundo a la segunda. Nada más.</p>
+      <p>Sobre la segunda, que sorprende bastante: <strong>no</strong>. Cada llamada tiene su
+        estado propio y aislado. Lo medí, y mientras un componente iba en 2, el otro seguía en 0.
+        Un hook no es un store.</p>
+    </div>
+  </div>
+
+  <h2 id="lista">La lista existe y se puede mirar</h2>
+
+  <p>Cada componente tiene un fiber, y el fiber guarda una lista enlazada de registros de hooks en
+    <code>fiber.memoizedState</code>, encadenados por <code>.next</code>. Escribí este componente y
+    después bajé al fiber a leer la cadena de verdad:</p>
+
+  <pre><code>function Componente() {
+  const [nombre] = useState('Agus');
+  const [tema]   = useState('oscuro');
+  const contador = useRef(7);
+  const doble    = useMemo(() =&gt; 21, []);
+  useEffect(() =&gt; {}, []);
+}</code></pre>
+
+  <p>Y esto es lo que había adentro, sin retocar:</p>
+
+  <pre><code>slot 0: state -&gt; "Agus"
+slot 1: state -&gt; "oscuro"
+slot 2: ref   -&gt; current = 7
+slot 3: memo  -&gt; [valor=21, deps=[]]
+slot 4: effect</code></pre>
+
+  <p>Cinco slots en el orden exacto en que están escritas las llamadas. En ningún lado dice
+    "nombre" ni "tema" ni "contador": son posiciones. En cada render React recorre esa lista de
+    arriba abajo y le entrega el registro número <em>n</em> a la llamada número <em>n</em>.
+    Determinista, siempre que la secuencia de llamadas sea idéntica.</p>
+
+  <h2 id="romper">Qué se rompe cuando salteás uno</h2>
+
+  <p>Si un hook se saltea, todos los de abajo se corren un lugar. Probalo:</p>
+
+  <div class="rlab full" data-hookslist></div>
+
+  <p>Lo importante de esto es <strong>cuándo</strong> React tira el error, no que lo tire. Lo
+    medí capturando qué leyó el cuerpo del componente antes de que React se diera cuenta:</p>
+
+  <div class="callout trap">
+    <span class="label">La secuencia real, medida</span>
+    <pre><code>valor con el que se inicializó `tema`:   "el-tema"
+valor que `tema` leyó en el 2do render:  <span class="c">"el-nombre"</span>
+
+error que tiró React después:
+  Rendered fewer hooks than expected. This may be caused by
+  an accidental early return statement.</code></pre>
+    <p>El orden importa: tu código <strong>ya leyó el estado de otro hook</strong> y siguió
+      ejecutándose con ese valor. El error llega al final del render, cuando React nota que
+      quedaron slots sin reclamar. Si esas dos líneas de tu componente hicieran algo con
+      <code>tema</code> antes de terminar, lo harían con el dato equivocado.</p>
+  </div>
+
+  <p>Los mensajes cambian según cómo lo rompas, y conviene reconocerlos porque ninguno te dice
+    qué condición fue la culpable:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Cómo rompiste el orden</th><th>Lo que dice React</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>De 2 hooks a 1</td>
+          <td><code>Rendered fewer hooks than expected</code></td>
+        </tr>
+        <tr>
+          <td>De 1 hook a 2</td>
+          <td><code>Rendered more hooks than during the previous render</code></td>
+        </tr>
+        <tr>
+          <td>La misma cantidad, distinto orden</td>
+          <td><code>Should have a queue. You are likely calling Hooks conditionally</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>El tercero es el que más cuesta diagnosticar: la cantidad coincide, así que el chequeo simple no lo
+    agarra, y el error explota adentro de las tripas de React con un mensaje que no nombra tu
+    componente.</p>
+
+  <h3>El arreglo tiene siempre la misma forma</h3>
+
+  <p>La condición va <strong>adentro</strong> del hook, no alrededor de la llamada:</p>
+
+  <pre><code><span class="c">// roto: el orden cambia entre renders</span>
+if (logueado) {
+  const [nombre, setNombre] = useState('');
+}
+const [tema, setTema] = useState('oscuro');
+
+<span class="c">// bien: la condición adentro del effect</span>
+const [nombre, setNombre] = useState('');
+const [tema, setTema] = useState('oscuro');
+
+useEffect(() =&gt; {
+  if (!logueado) return;            <span class="c">// adentro</span>
+  const sub = suscribir(userId);
+  return () =&gt; sub.unsubscribe();
+}, [logueado, userId]);</code></pre>
+
+  <p>Y cuando la lógica es genuinamente condicional, la salida más limpia es partir en dos
+    componentes: renderizás <code>&lt;Interno /&gt;</code> condicionalmente, y adentro de
+    <code>Interno</code> todos los hooks son incondicionales. Suele dar un mejor límite de
+    componente igual, así que no es solo una maniobra para cumplir la regla.</p>
+
+  <h2 id="reglas">Las reglas, completas</h2>
+
+  <p>La versión corta ("solo en el nivel superior, y solo desde componentes o custom hooks") se
+    queda corta. La lista actual de la doc incluye cosas que la versión resumida no menciona:</p>
+
+  <ul>
+    <li>No dentro de condiciones ni loops.</li>
+    <li><strong>No después de un <code>return</code> condicional</strong>, que es el early return
+      que menciona el propio mensaje de error.</li>
+    <li>No dentro de <code>try</code> / <code>catch</code> / <code>finally</code>.</li>
+    <li>No en event handlers.</li>
+    <li>No dentro de funciones que le pasás a <code>useMemo</code>, <code>useReducer</code> o
+      <code>useEffect</code>.</li>
+    <li>No en componentes de clase.</li>
+  </ul>
+
+  <p>Todas salen de lo mismo: cualquier cosa que haga que la secuencia de llamadas cambie entre
+    dos renders del mismo componente rompe el emparejamiento posicional.</p>
+
+  <h2 id="por-que">Por qué lo diseñaron así</h2>
+
+  <p>La pregunta que casi no se hace y que en una entrevista muestra que entendiste el diseño y no
+    solo la regla: ¿por qué posiciones y no nombres?</p>
+
+  <p>Con nombres o keys harías falta un registro, y ese registro colisionaría en cuanto los custom
+    hooks se compongan: no podrías llamar dos veces al mismo custom hook en un componente sin
+    inventar un mecanismo de namespacing. El emparejamiento por orden hace que la composición sea
+    trivialmente correcta. Cambiaron una regla por composabilidad ilimitada.</p>
+
+  <p>Mi opinión, que es discutible: me parece que fue el trade correcto, y aun así es el lugar
+    donde React empujó una restricción del lenguaje hacia una herramienta externa. Funciona
+    mientras nadie desactive el linter, y la penitencia por desactivarlo es desproporcionada,
+    porque los mensajes de error no te apuntan a la línea culpable. Es un diseño que descansa en
+    tooling, y eso es una decisión legítima, no una gratis.</p>
+
+  <h2 id="custom">Qué hace bueno a un custom hook</h2>
+
+  <p>No hay maquinaria especial: un custom hook es una función común que llama a otros hooks. El
+    prefijo <code>use</code> es una convención de la que se agarra el linter para saber que ahí
+    adentro también rigen las reglas.</p>
+
+  <p>Con eso, la pregunta interesante deja de ser cómo se escribe y pasa a ser cuándo.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Criterio</th><th>Cómo se ve bien</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Qué extraés</strong></td>
+          <td>Lógica con estado, sin markup. Si lo que querés reusar
+            <em>renderiza</em> algo, eso es un componente</td>
+        </tr>
+        <tr>
+          <td><strong>El nombre</strong></td>
+          <td>Un concepto del dominio: <code>useDebounce</code>,
+            <code>useIntersection</code>, <code>useCarrito</code>. Si lo mejor que se te ocurre es
+            <code>useHelpers</code>, hace varias cosas y va partido</td>
+        </tr>
+        <tr>
+          <td><strong>Qué devuelve</strong></td>
+          <td>Tupla para uno o dos valores, para que quien llama los nombre como quiera. Objeto de
+            tres para arriba, así agregar uno más no rompe el destructuring de nadie</td>
+        </tr>
+        <tr>
+          <td><strong>Cuándo extraerlo</strong></td>
+          <td>En el segundo o tercer uso real, cuando la forma ya se estabilizó</td>
+        </tr>
+        <tr>
+          <td><strong>Cómo sabés que salió</strong></td>
+          <td>El componente que lo usa se lee mejor: pasa a describir qué muestra, y los timers y
+            suscripciones viven detrás de un nombre que dice qué logran</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout key">
+    <span class="label">El estado no se comparte, y sorprende</span>
+    <p>Cada componente que llama a tu hook recibe su propio estado, independiente. Lo medí con dos
+      componentes usando el mismo <code>useContador</code>: hice dos clicks en el primero y quedó
+      así:</p>
+    <pre><code>componente A: 2        componente B: 0</code></pre>
+    <p>El que espera que un hook se comporte como un store se lleva dos copias que divergen sin
+      que nada avise. Si necesitás estado compartido, necesitás un context o un store externo. El
+      hook solo comparte <em>lógica</em>.</p>
+  </div>
+
+  <p>Sobre cuándo extraer tengo una posición y sé que hay gente sensata del otro lado. Extraer en
+    el primer uso agrega indirección: ahora saltás entre dos archivos para entender un
+    comportamiento, y la abstracción se diseñó con un solo ejemplo a la vista, así que suele
+    quedar con la forma equivocada. Por eso espero al segundo o tercer uso. El contraargumento
+    razonable es que un hook con un solo uso puede valer igual, cuando lo que hace es sacarle
+    veinte líneas de ruido a un componente y ponerles un nombre. Ahí no lo estás extrayendo para
+    reusar sino para nombrar, y eso también es válido. La línea que trazo es esa: si lo extraigo
+    para <strong>nombrar</strong>, un uso alcanza; si lo extraigo para <strong>reusar</strong>,
+    espero al segundo.</p>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">¿Cómo hace React para saber qué registro de estado le toca a cada
+      <code>useState</code>?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Recorre una lista enlazada y le da el registro número n a la llamada número n. No hay identificadores.">
+        El orden en que se llaman, nada más</button>
+      <button class="opt"
+        data-explain="El nombre de la variable no llega a React: es una destructuración de tu código.">
+        El nombre de la variable que los recibe</button>
+      <button class="opt"
+        data-explain="No hay ninguna key: si la hubiera, la regla del orden no haría falta.">
+        Una key interna que React les asigna sola</button>
+      <button class="opt"
+        data-explain="El tipo se guarda, pero el emparejamiento es puramente por posición.">
+        El tipo de hook y su valor inicial</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Medido: la variable leyó «el-nombre» cuando se había inicializado con «el-tema». El error de React llega después, cuando nota que quedaron slots sin reclamar.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Salteás un hook con un <code>if</code>. ¿Qué pasa <em>antes</em> de que React
+      tire el error?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Todo lo de abajo se corre un lugar, así que tu variable recibe el registro de otro hook y tu código sigue con ese valor.">
+        Tu variable lee el estado de otro hook</button>
+      <button class="opt"
+        data-explain="React no puede saberlo antes: se entera al terminar de recorrer la lista.">
+        React frena el render antes de leer nada</button>
+      <button class="opt"
+        data-explain="El hook salteado no se ejecuta, así que no devuelve nada: su registro queda huérfano.">
+        El hook salteado devuelve siempre su valor inicial</button>
+      <button class="opt"
+        data-explain="El linter avisa al escribir, y si está desactivado esto pasa igual en runtime.">
+        No pasa nada porque el linter ya avisó</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Dos componentes usan el mismo <code>useContador</code>. ¿Qué pasa con el
+      estado?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Cada llamada tiene sus propios registros en su propio fiber: medido, uno quedó en 2 y el otro en 0.">
+        Cada componente tiene su copia, no comparten</button>
+      <button class="opt"
+        data-explain="Un hook comparte lógica, nunca estado. Para compartir estado necesitás context o un store.">
+        Comparten el estado, como si fuera store</button>
+      <button class="opt"
+        data-explain="Los refs también viven en el fiber de cada componente: tampoco se comparten.">
+        Comparten solo si el hook usa refs</button>
+      <button class="opt"
+        data-explain="Dónde está declarado el archivo no cambia nada: el estado vive en el fiber que lo llama.">
+        Depende de dónde se declare el hook</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Los hooks no tienen nombre</li>
+    <li>La lista enlazada</li>
+    <li>Qué se rompe al saltear uno</li>
+    <li>Las reglas y el arreglo</li>
+    <li>Por qué lo diseñaron así</li>
+    <li>Qué hace bueno a un custom hook</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Los hooks no tienen nombre.</b> El hecho del que sale todo lo demás es que un hook no
+      tiene identidad. React no sabe que ese <code>useState</code> es el del usuario: no hay
+      nombre, no hay key, no hay nada que lo identifique. Lo único que sabe es que ese fue el
+      primero que se llamó, y aquel el segundo. El emparejamiento es puramente posicional.</p>
+
+    <p><b>La lista enlazada.</b> Cada componente tiene un fiber, y ese fiber guarda una lista
+      enlazada de registros de hooks, con su estado y su cola de updates, encadenados por
+      <code>next</code>. En cada render React recorre esa lista en orden y le entrega el primer
+      registro a la primera llamada, el segundo a la segunda. Yo lo fui a mirar de verdad, bajando
+      al fiber en React 19: un componente con dos <code>useState</code>, un <code>useRef</code>, un
+      <code>useMemo</code> y un <code>useEffect</code> tenía cinco slots en ese orden exacto, con
+      los valores adentro y sin ningún nombre en ningún lado.</p>
+
+    <p><b>Qué se rompe al saltear uno.</b> Si un hook queda salteado por una condición, todos los
+      de abajo se corren un lugar, así que tu variable de estado pasa a leer el registro que era de
+      otro hook. Lo medí capturando qué leyó el cuerpo del componente: una variable inicializada
+      con el valor <code>"el-tema"</code> terminó leyendo <code>"el-nombre"</code>, o sea el estado
+      de otro. Y recién después React corta el render con <em>"Rendered fewer hooks than
+      expected"</em>. Ese orden es lo importante: para cuando aparece el error, tu código ya
+      trabajó con el dato equivocado. Y hay un caso peor, que es cuando la cantidad de hooks
+      coincide pero cambia el orden: ahí el chequeo simple no lo agarra y el error explota adentro
+      de React con un mensaje que no nombra tu componente.</p>
+
+    <p><b>Las reglas y el arreglo.</b> Las reglas son consecuencia directa de eso: los hooks se
+      llaman en el nivel superior, nunca en condiciones, loops, funciones anidadas ni bloques
+      <code>try</code>, nunca después de un <code>return</code> condicional, y solo desde
+      componentes o custom hooks. El arreglo tiene siempre la misma forma: la condición va adentro
+      del hook, no alrededor de la llamada. Un <code>return</code> temprano dentro del cuerpo del
+      effect, o una dependencia que apaga el comportamiento. Y cuando la lógica es genuinamente
+      condicional, lo mejor suele ser partir en dos componentes y renderizar uno condicionalmente,
+      con sus hooks incondicionales adentro, que además suele dar un mejor límite de componente.</p>
+
+    <p><b>Por qué lo diseñaron así.</b> Vale nombrar que el trade fue deliberado. Con nombres o
+      keys haría falta un registro, y ese registro colisionaría en cuanto los custom hooks se
+      compongan: no podrías llamar dos veces al mismo custom hook. El orden hace que la composición
+      sea trivialmente correcta, así que cambiaron una regla por composabilidad ilimitada. Me
+      parece el trade correcto, con la salvedad de que empujaron una restricción del lenguaje hacia
+      un linter, y eso funciona mientras nadie lo apague.</p>
+
+    <p><b>Qué hace bueno a un custom hook.</b> Un custom hook es una función común que llama a
+      otros hooks; el prefijo <code>use</code> es la convención de la que se agarra el linter. La
+      distinción que ordena todo es que los hooks comparten lógica con estado y los componentes
+      comparten markup: si lo que querés reusar renderiza algo, eso es un componente. Un buen hook
+      tiene nombre de concepto, no de implementación, y devuelve una tupla para uno o dos valores y
+      un objeto de tres para arriba, para que agregar uno no rompa el destructuring de nadie. Y hay
+      algo que sorprende y conviene decir: el estado no se comparte entre llamadas. Lo medí con dos
+      componentes usando el mismo hook contador, y mientras uno estaba en dos el otro seguía en
+      cero. Si necesitás estado compartido, necesitás context o un store: el hook comparte lógica,
+      no datos. Sobre cuándo extraer, si lo hago para reusar espero al segundo o tercer caso real,
+      porque una abstracción diseñada con un solo ejemplo suele quedar con la forma equivocada; si
+      lo hago solo para ponerle un nombre a veinte líneas de ruido, con un uso me alcanza.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>No digas</th><th>Decí</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>"No se pueden llamar en un <code>if</code> porque React se confunde"</td>
+          <td>"Se emparejan por posición en una lista enlazada. Saltear uno corre
+            todos los de abajo un lugar"</td>
+        </tr>
+        <tr>
+          <td>"React tira un error, así que está contenido"</td>
+          <td>"El error llega al final del render. Tu código ya leyó el estado de
+            otro hook y siguió con ese valor"</td>
+        </tr>
+        <tr>
+          <td>"Un custom hook es un hook especial de React"</td>
+          <td>"Es una función común que llama a otros hooks. El prefijo
+            <code>use</code> es lo que mira el linter"</td>
+        </tr>
+        <tr>
+          <td>"Pongo el estado en un custom hook y lo comparto"</td>
+          <td>"Cada llamada tiene su estado aislado. Para compartir hace falta
+            context o un store externo"</td>
+        </tr>
+        <tr>
+          <td>"Extraigo un hook apenas veo lógica repetida"</td>
+          <td>"Al segundo o tercer uso, cuando la forma se estabilizó. Salvo que lo
+            extraiga solo para ponerle nombre"</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://react.dev/reference/rules/rules-of-hooks">react.dev · Rules of Hooks</a>
+      para la lista completa y actual, que incluye el <code>try</code>/<code>catch</code> y el
+      early return que la versión resumida se saltea. Con una advertencia: esa página dice
+      <em>qué</em> y no dice <em>por qué</em>.</p>
+    <p>Para el porqué, lo que hay es
+      <a href="https://react.dev/learn/reusing-logic-with-custom-hooks">Reusing Logic with Custom
+      Hooks</a>, más mirar el fiber vos mismo, que es lo que hice acá. En React DevTools,
+      seleccionás un componente y el panel de hooks te muestra la misma lista, en orden y sin
+      nombres.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Pedime que rompa el orden de hooks de cinco formas</strong> y para cada una me
+      decís qué mensaje de error esperás y qué valor va a leer cada variable. Predecir el error
+      concreto es lo que demuestra que tenés el modelo, y no la regla memorizada.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0604-memoizacion-listas.html">&larr; Lección 0604</a>
+    <a class="primary" href="0606-react-moderno.html">Siguiente: React moderno &rarr;</a>
+    <a href="../reference/react.html">Referencia: React</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/react-lab.js"></script>

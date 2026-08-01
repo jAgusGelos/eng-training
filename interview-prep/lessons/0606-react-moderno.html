@@ -1,0 +1,573 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0606 · React moderno</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/react-lab.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0606 · React</p>
+    <h1>React moderno</h1>
+    <p class="standfirst">Concurrencia, Suspense, Server Components y React 19. Cuatro temas que
+      se preguntan para ver si estás al día, y donde la respuesta buena tiene tanto de saber qué
+      hacen como de saber qué <em>no</em> hacen.</p>
+    <div class="meta-row">
+      <span>20 minutos</span>
+      <span>Corpus: <code>react-11</code>, <code>12</code>, <code>13</code>, <code>19</code></span>
+      <span>Medido con React 19.2.8</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">La pregunta que mide otra cosa</h2>
+
+  <p>"¿Qué es el rendering concurrente?" no se pregunta para ver si lo usaste. Se pregunta porque
+    la respuesta revela si entendés el modelo de ejecución de React o si repetiste un artículo.
+    Y tiene una trampa incorporada: la palabra <em>concurrente</em> hace pensar en hilos.</p>
+
+  <p>Los cuatro temas de esta lección comparten esa forma. Cada uno tiene una versión de folleto
+    que suena bien y una versión con la letra chica, que es la que te van a repreguntar.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer, tres respuestas en voz alta. ¿Concurrente quiere decir
+      multihilo? ¿Suspense sirve para cualquier fetch? ¿El React Compiler viene con React 19?</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>No, no y no. Concurrente quiere decir que el render se puede interrumpir, con un solo
+        hilo. Suspense solo se activa para fuentes concretas, y un <code>fetch</code> adentro de
+        un <code>useEffect</code> <strong>no es una de ellas</strong>. Y el compilador es un
+        plugin de build aparte, que además soporta React 17 y 18.</p>
+      <p>Las tres se dicen mal muy seguido. Contestarlas bien vale más que enumerar hooks
+        nuevos.</p>
+    </div>
+  </div>
+
+  <h2 id="concurrente">Concurrente quiere decir interrumpible</h2>
+
+  <p>JavaScript sigue teniendo un solo hilo. Lo que cambió es que React puede frenar un render a
+    la mitad, devolverle el thread al browser para que atienda una tecla o pinte, y después seguir
+    o tirar ese trabajo a la basura si llegaron datos más nuevos.</p>
+
+  <p>El anuncio de React 18 lo pone así: <em>"Concurrency is not a feature, per se. It's a new
+    behind-the-scenes mechanism that enables React to prepare multiple versions of your UI at the
+    same time"</em>. Y sobre lo que habilita: <em>"A key property of Concurrent React is that
+    rendering is interruptible"</em>.</p>
+
+  <p>Con eso aparece algo que React no tenía: <strong>prioridad</strong>. Una tecla en un input es
+    urgente. Re-renderizar una lista filtrada de 10.000 filas por esa misma tecla, no. Antes todo
+    era igual de urgente, que es lo mismo que decir que nada lo era.</p>
+
+  <h3>Las dos APIs, y cuál va en cada caso</h3>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th></th><th><code>useTransition</code></th><th><code>useDeferredValue</code></th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Qué marcás</strong></td>
+          <td>Una actualización de estado</td>
+          <td>Un valor</td>
+        </tr>
+        <tr>
+          <td><strong>Cuándo lo usás</strong></td>
+          <td>Tenés el setter en la mano</td>
+          <td>El valor te llega como prop</td>
+        </tr>
+        <tr>
+          <td><strong>Qué te devuelve</strong></td>
+          <td><code>isPending</code> para mostrar feedback</td>
+          <td>Una copia que va atrasada a propósito</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>El patrón de <code>useTransition</code> es dos actualizaciones con prioridades distintas
+    saliendo del mismo handler:</p>
+
+  <pre><code>function onChange(e) {
+  setQuery(e.target.value);                     <span class="c">// urgente: el input</span>
+  startTransition(() =&gt; {
+    setResultados(filtrar(items, e.target.value));   <span class="c">// no urgente</span>
+  });
+}</code></pre>
+
+  <p>Lo medí con la traza de renders de un solo click, y salieron dos:</p>
+
+  <pre><code>1. texto="a"  lista=""   pending=true
+2. texto="a"  lista="A"  pending=false</code></pre>
+
+  <p>El primero pinta lo urgente y prende <code>isPending</code>. El segundo trae el resultado
+    caro. Entre los dos, el input ya respondió.</p>
+
+  <p><code>useDeferredValue</code> hace lo mismo desde el otro lado, y también da dos renders:</p>
+
+  <div class="rlab full" data-rendertrace="deferred"></div>
+
+  <div class="callout trap">
+    <span class="label">Las tres advertencias que están en la doc y no en los tutoriales</span>
+    <p><strong>No sirve para controlar un input de texto.</strong> La doc lo dice literal:
+      <em>"Transition updates can't be used to control text inputs"</em>. Por eso en el ejemplo de
+      arriba el <code>setQuery</code> queda <em>afuera</em> de la transición.</p>
+    <p><strong>La función se ejecuta ya.</strong> <code>startTransition</code> corre su callback
+      de inmediato. Si adentro hacés un <code>await</code> y después actualizás estado, esa
+      segunda actualización ya no está marcada como transición: hay que envolverla otra vez.</p>
+    <p><strong><code>useDeferredValue</code> no evita requests.</strong> Difiere lo que se
+      muestra, no lo que se pide. Si cada tecla dispara un fetch, va a seguir disparando uno por
+      tecla.</p>
+  </div>
+
+  <h3>Lo que las transiciones no hacen</h3>
+
+  <p>Acá está la parte que más suma decir sin que te la pregunten: <strong>una transición no
+    acelera nada</strong>. El trabajo total es el mismo, solo que reordenado. Si la lista tarda
+    dos segundos en renderizar, va a seguir tardando dos segundos; lo que cambia es que el input
+    deja de trabarse.</p>
+
+  <div class="callout note">
+    <span class="label">Lo que quise medir y no pude</span>
+    <p>Quería demostrar la interrupción: arrancar un render caro, mandar una actualización urgente
+      en el medio, y mostrar que React tira el trabajo parcial. No pude, y vale la pena decir por
+      qué. Para medir renders con precisión uso <code>act()</code>, que fuerza a React a hacer
+      flush sincrónico de todo el trabajo pendiente. O sea que la herramienta que necesito para
+      medir es la que desactiva el comportamiento que quiero medir.</p>
+    <p>Lo que sí pude medir es la otra mitad de la afirmación: montar 3.000 filas directo contra
+      montarlas dentro de <code>startTransition</code>, cinco corridas, dio entre
+      <strong>0,93x y 1,03x</strong>. El mismo trabajo total, como esperaba.</p>
+    <p>Para ver la interrupción de verdad hace falta el Profiler de React DevTools en un browser
+      real, tecleando a mano. Lo dejo anotado como lo que es: una afirmación que tomé de la doc y
+      que no verifiqué acá.</p>
+  </div>
+
+  <p>La consecuencia práctica: las transiciones van <strong>después</strong> de los arreglos
+    estructurales, no en lugar de ellos. Si la lista es lenta porque tiene 10.000 nodos, la
+    respuesta es virtualizar (<a href="0604-memoizacion-listas.html">lección 0604</a>), y la
+    transición es lo que ponés encima cuando ya hiciste eso y sigue habiendo trabajo caro.</p>
+
+  <h2 id="suspense">Suspense, y lo que no cubre</h2>
+
+  <p>Suspense mueve el estado de carga: deja de ser una propiedad de cada componente y pasa a ser
+    una propiedad de una <strong>región del árbol</strong>. En vez de que cada componente lleve su
+    <code>isLoading</code> y pinte su spinner, ponés un límite y decís qué se muestra mientras lo
+    de adentro no esté listo.</p>
+
+  <pre><code>&lt;Suspense fallback={&lt;EsqueletoPagina /&gt;}&gt;
+  &lt;Header /&gt;
+  &lt;Suspense fallback={&lt;EsqueletoChart /&gt;}&gt;
+    &lt;ChartLento /&gt;      <span class="c">// llega después, sin frenar al resto</span>
+  &lt;/Suspense&gt;
+  &lt;Suspense fallback={&lt;EsqueletoFeed /&gt;}&gt;
+    &lt;Feed /&gt;
+  &lt;/Suspense&gt;
+&lt;/Suspense&gt;</code></pre>
+
+  <p>El anidamiento es la decisión de diseño. Con un límite propio cada uno, el chart lento no
+    frena al feed. Con uno solo compartido, toda la región espera al más lento. Elegir dónde van
+    los límites es una decisión de producto disfrazada de decisión técnica: qué partes de la
+    página tienen que aparecer juntas.</p>
+
+  <div class="callout trap">
+    <span class="label">Qué activa Suspense, y qué no</span>
+    <p>Esta es la letra chica que más se saltea. Suspense se activa con
+      <code>lazy</code>, con <code>use</code> leyendo una promesa, con datos que vienen de Server
+      Components o de un framework preparado, con streaming del servidor, y con hojas de estilo y
+      fuentes. Y después la doc aclara, textual:</p>
+    <blockquote>
+      <p><em>"Suspense does not detect when data is fetched inside an Effect or event handler."</em></p>
+    </blockquote>
+    <p>O sea que el <code>fetch</code> que escribiste en un <code>useEffect</code>
+      <strong>no</strong> hace que aparezca el fallback. Es la respuesta que más veces escuché
+      mal: "pongo un Suspense y ya no necesito el <code>isLoading</code>". No, si el fetch lo
+      seguís haciendo a mano.</p>
+  </div>
+
+  <p>Lo verifiqué con <code>use</code>, que sí lo activa: antes de resolver la promesa el DOM
+    decía <code>cargando</code>, y después de resolverla decía <code>Ada</code>. Y de paso comprobé
+    algo que suena a violación de las reglas de hooks: <code>use</code> se puede llamar dentro de
+    un <code>if</code>. Corrí las dos ramas y no hubo error. La doc lo confirma: no es un hook en
+    el sentido habitual y se puede llamar condicionalmente.</p>
+
+  <p>La otra advertencia importante: <strong>Suspense no elimina los waterfalls por sí solo</strong>.
+    Si un hijo recién empieza a pedir sus datos cuando se renderiza, y se renderiza recién cuando
+    el padre resolvió, las requests siguen saliendo una atrás de la otra. Para eso hace falta
+    empezar a pedir antes de renderizar, que es lo que dan los loaders de ruta y el prefetching.</p>
+
+  <h2 id="rsc">Server Components</h2>
+
+  <p>El problema que atacan: buena parte de tu interfaz no es interactiva. Una descripción de
+    producto, una tabla de pedidos, un artículo. Se pinta una vez y no responde a nada. Y aun así
+    mandás todo el JavaScript al browser, lo ejecutás ahí y después lo hidratás.</p>
+
+  <p>Un Server Component corre solo en el servidor y su código <strong>nunca llega al
+    browser</strong>. La doc los define como componentes que <em>"render ahead of time, before
+    bundling, in an environment separate from your client app or SSR server"</em>, y pueden correr
+    una vez en el build o por request.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th></th><th>SSR</th><th>Server Components</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Qué manda al cliente</strong></td>
+          <td>HTML <em>más</em> el JS del componente</td>
+          <td>Solo el resultado renderizado</td>
+        </tr>
+        <tr>
+          <td><strong>Se hidratan</strong></td>
+          <td>Sí, para volverse interactivos</td>
+          <td>No: no tienen existencia en el cliente</td>
+        </tr>
+        <tr>
+          <td><strong>Pueden usar estado</strong></td>
+          <td>Sí</td>
+          <td>No, ni effects ni handlers</td>
+        </tr>
+        <tr>
+          <td><strong>Acceso a datos</strong></td>
+          <td>Por una API</td>
+          <td><code>await db.query(...)</code> adentro del componente</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>El patrón de composición que hay que saber, porque es donde la gente se traba: un Server
+    Component puede renderizar un Client Component y pasarle contenido ya renderizado como
+    <code>children</code>. Eso mantiene el contenido en cero kilobytes de JS aunque viva adentro
+    de un componente cliente:</p>
+
+  <pre><code><span class="c">// server component</span>
+async function Pagina({ id }) {
+  const producto = await db.producto.findUnique({ where: { id } });
+  return (
+    &lt;article&gt;
+      &lt;h1&gt;{producto.nombre}&lt;/h1&gt;
+      &lt;AgregarAlCarrito id={id} /&gt;   <span class="c">// isla interactiva: SOLO esto manda JS</span>
+      &lt;Tabs&gt;
+        &lt;Resenas id={id} /&gt;          <span class="c">// sigue siendo server: 0 KB</span>
+      &lt;/Tabs&gt;
+    &lt;/article&gt;
+  );
+}</code></pre>
+
+  <p>Sin conocer ese patrón, la gente marca un componente de layout como <code>'use client'</code>
+    y se arrastra la página entera adentro del bundle.</p>
+
+  <p>Y mi posición, que es discutible: para una aplicación con mucho contenido, los Server
+    Components son un cambio grande y vale la pena. Para un dashboard interactivo detrás de un
+    login, donde casi todo es estado del cliente, una SPA común sigue siendo más simple y suele
+    ser mejor decisión. El costo es real: necesitás un framework que implemente el protocolo y un
+    servidor corriendo, se cae el hosting estático, y el límite servidor/cliente es un concepto
+    más que todo el equipo tiene que tener en la cabeza, con mensajes de error que todavía son
+    ásperos cuando lo cruzás mal.</p>
+
+  <h2 id="r19">Qué trajo React 19</h2>
+
+  <p>El hilo conductor es borrar código que antes escribías a mano.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Qué</th><th>Para qué</th><th>Verificado acá</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Actions</strong></td>
+          <td>Le pasás una función async al <code>action</code> de un form y React
+            maneja pending, errores y reset</td>
+          <td>Funciona antes de que cargue el JS</td>
+        </tr>
+        <tr>
+          <td><code>useActionState</code></td>
+          <td>Envuelve una action y devuelve estado, action y flag de pending</td>
+          <td>Está en <code>react</code></td>
+        </tr>
+        <tr>
+          <td><code>useFormStatus</code></td>
+          <td>Un botón anidado lee el pending del form que lo contiene</td>
+          <td><strong>Se importa de <code>react-dom</code></strong>, no de <code>react</code></td>
+        </tr>
+        <tr>
+          <td><code>useOptimistic</code></td>
+          <td>Pinta el resultado esperado ya y revierte solo si falla</td>
+          <td>Medido, ver abajo</td>
+        </tr>
+        <tr>
+          <td><code>use</code></td>
+          <td>Lee una promesa (suspende) o un context</td>
+          <td>Se puede llamar dentro de un <code>if</code></td>
+        </tr>
+        <tr>
+          <td><code>ref</code> como prop</td>
+          <td><code>forwardRef</code> deja de hacer falta</td>
+          <td>Anda, y <code>forwardRef</code> todavía existe</td>
+        </tr>
+        <tr>
+          <td><code>&lt;Context&gt;</code> como provider</td>
+          <td>Sin <code>.Provider</code></td>
+          <td>Anda, y <code>.Provider</code> todavía existe</td>
+        </tr>
+        <tr>
+          <td>Metadata del documento</td>
+          <td><code>title</code>, <code>meta</code> y <code>link</code> se elevan al
+            <code>head</code> solos</td>
+          <td>Reemplaza a las librerías de head</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>El <code>useOptimistic</code> lo corrí a propósito con una action que falla, que es el caso
+    donde se ve el valor de la API:</p>
+
+  <pre><code>lo que ve el usuario al instante:  "uno | dos (pendiente)"
+lo que ve tras fallar la acción:   "uno"</code></pre>
+
+  <p>Ese rollback es lo que todo el mundo escribía a mano y le salía sutilmente mal, sobre todo
+    con varias actualizaciones en vuelo al mismo tiempo.</p>
+
+  <div class="callout key">
+    <span class="label">El error que más escucho sobre React 19</span>
+    <p>"React 19 memoiza solo, ya no hace falta <code>useMemo</code>." Eso lo hace el
+      <strong>React Compiler</strong>, que <strong>no viene con React 19</strong>: es un plugin de
+      build que instalás aparte, ya está estable, y soporta React 17, 18 y 19. El anuncio de React
+      19 ni lo menciona.</p>
+    <p>Decirlo bien te distingue en una entrevista, porque es un error que se repite en casi todos
+      los artículos de "novedades de React 19". Está desarrollado en la
+      <a href="0604-memoizacion-listas.html">lección 0604</a>.</p>
+  </div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz
+    data-note="El anuncio de React 18 lo dice así: «Concurrency is not a feature, per se. It's a new behind-the-scenes mechanism».">
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">¿Qué quiere decir que React tenga rendering concurrente?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="React puede frenar un render, devolver el thread al browser y después seguir o tirar ese trabajo.">
+        Que el render se puede pausar y descartar</button>
+      <button class="opt"
+        data-explain="JavaScript sigue teniendo un solo hilo: lo que cambió es el scheduling, no el paralelismo.">
+        Que React usa varios hilos de ejecución paralela</button>
+      <button class="opt"
+        data-explain="Los effects corren después del commit, igual que siempre: eso no cambió.">
+        Que los effects corren todos en segundo plano</button>
+      <button class="opt"
+        data-explain="El commit sigue siendo sincrónico y atómico: lo interrumpible es el render.">
+        Que el commit se divide en varias partes</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Una lista tarda dos segundos en renderizar. La envolvés en
+      <code>startTransition</code>. ¿Qué pasa?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El trabajo total es el mismo: medido, montar 3.000 filas dio entre 0,93x y 1,03x. Lo que gana es la responsividad.">
+        Tarda lo mismo, pero el input no se traba</button>
+      <button class="opt"
+        data-explain="No hay paralelismo: React reordena el trabajo, no lo reparte entre hilos.">
+        Tarda la mitad, porque React reparte mejor el trabajo</button>
+      <button class="opt"
+        data-explain="Sí cambia algo importante: las actualizaciones urgentes dejan de esperar a esta.">
+        No cambia nada, porque la lista sigue siendo igual</button>
+      <button class="opt"
+        data-explain="El overhead de scheduling existe pero es marginal: medido, quedó dentro del ruido.">
+        Tarda más, porque agrega una capa extra de scheduling</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Textual de la doc: «Suspense does not detect when data is fetched inside an Effect or event handler». Se activa con lazy, con use sobre una promesa, con Server Components y con frameworks preparados.">
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Ponés un <code>&lt;Suspense&gt;</code> alrededor de un componente que hace
+      <code>fetch</code> en un <code>useEffect</code>. ¿Se activa?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Suspense no ve ese fetch, así que el fallback nunca aparece y la lista queda vacía hasta que llegan los datos.">
+        No se activa: no detecta fetch en effects</button>
+      <button class="opt"
+        data-explain="El fallback no aparece nunca en ese caso: seguís necesitando tu propio isLoading.">
+        Se activa igual y muestra el fallback correspondiente</button>
+      <button class="opt"
+        data-explain="El cleanup no tiene nada que ver: lo que cuenta es cómo se declara la fuente de datos.">
+        Se activa solo si el effect tiene cleanup</button>
+      <button class="opt"
+        data-explain="No se activa en absoluto, y los errores son tema de los error boundaries.">
+        Se activa pero no puede mostrar los errores</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Qué significa concurrente</li>
+    <li>Las dos APIs</li>
+    <li>Lo que las transiciones no hacen</li>
+    <li>Suspense y su letra chica</li>
+    <li>Server Components</li>
+    <li>Lo que trajo React 19</li>
+    <li>Qué adoptaría hoy</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Qué significa concurrente.</b> Empiezo por la precisión, porque la palabra confunde:
+      concurrente no quiere decir multihilo. JavaScript sigue teniendo un solo hilo. Lo que puede
+      hacer React ahora es pausar un render a la mitad, devolverle el thread al browser para que
+      atienda una tecla o pinte, y después reanudar o descartar ese trabajo si llegaron datos más
+      nuevos. El propio anuncio de React 18 lo describe como un mecanismo de fondo, no como una
+      feature. Y lo que eso habilita es prioridad: una tecla en un input es urgente, re-renderizar
+      una lista filtrada de diez mil filas por esa tecla no lo es. Antes React no tenía vocabulario
+      para esa distinción, así que todo era igual de urgente.</p>
+
+    <p><b>Las dos APIs.</b> <code>useTransition</code> marca una actualización de estado como no
+      urgente y te devuelve un <code>isPending</code> para mostrar feedback en vez de que la
+      interfaz parezca congelada. El patrón es dos actualizaciones con prioridades distintas
+      saliendo del mismo handler: el valor del input va urgente y fuera de la transición, y el
+      resultado caro va adentro. Lo medí y un click produce dos renders: primero el urgente con
+      <code>isPending</code> en true, después el caro. <code>useDeferredValue</code> es la
+      contraparte para cuando el valor te llega como prop y no tenés el setter: te da una copia
+      que va atrasada a propósito, así renderizás lo caro con el valor viejo mientras el input
+      queda fresco. También dos renders, y en el primero los dos valores están desincronizados a
+      propósito.</p>
+
+    <p><b>Lo que las transiciones no hacen.</b> Este punto lo digo sin que me lo pregunten porque
+      es donde se separa el que lo usó del que lo leyó: una transición no acelera nada. El trabajo
+      total es idéntico, solo que reordenado. Si la lista tarda dos segundos, sigue tardando dos
+      segundos; lo que se arregla es que el input deje de trabarse. Lo verifiqué montando tres mil
+      filas directo contra montarlas dentro de una transición y dio el mismo tiempo. Así que las
+      transiciones van después de los arreglos estructurales: primero virtualizar y hacer menos
+      trabajo, y la transición encima. Y hay tres advertencias concretas en la doc: no sirven para
+      controlar un input de texto, la función que le pasás corre de inmediato así que lo que
+      actualices después de un <code>await</code> hay que volver a envolverlo, y
+      <code>useDeferredValue</code> difiere lo que se muestra pero no evita las requests.</p>
+
+    <p><b>Suspense y su letra chica.</b> Suspense convierte el estado de carga en una propiedad de
+      una región del árbol en vez de una propiedad de cada componente: ponés un límite con su
+      fallback y todo lo de adentro muestra eso hasta estar listo. Anidar límites es una decisión
+      de producto, porque define qué partes de la página aparecen juntas y cuáles pueden llegar
+      tarde sin frenar al resto. Con server rendering habilita streaming, mandando el shell
+      primero y cada región cuando resuelve. La letra chica que más se saltea es qué lo activa: se
+      activa con <code>lazy</code>, con <code>use</code> leyendo una promesa, con Server Components
+      y con frameworks preparados, y la doc dice textualmente que no detecta datos pedidos adentro
+      de un effect o de un handler. O sea que poner un Suspense alrededor de un componente que
+      hace <code>fetch</code> en un <code>useEffect</code> no hace nada. Y tampoco elimina los
+      waterfalls por sí solo: para eso hay que empezar a pedir antes de renderizar.</p>
+
+    <p><b>Server Components.</b> Corren solo en el servidor y su código nunca llega al browser, así
+      que un componente que usa un parser de markdown pesado no suma nada al bundle del cliente:
+      solo cruza su resultado. Y como corren en el servidor pueden ser async y hacer
+      <code>await</code> contra la base directamente, lo que elimina toda una capa de endpoints que
+      existían solo para alimentar la interfaz. Conviene distinguirlos de SSR: SSR renderiza tus
+      componentes cliente a HTML y después manda el JavaScript para hidratarlos; los Server
+      Components nunca se hidratan porque no tienen existencia en el cliente. La contra es que no
+      pueden usar estado, effects ni event handlers: todo lo interactivo tiene que ser un
+      componente cliente. Y el patrón que hay que saber es que un Server Component puede pasarle
+      contenido ya renderizado a un Client Component como children, y ese contenido sigue costando
+      cero kilobytes. Sin ese patrón la gente marca un layout como cliente y se lleva la página
+      entera al bundle.</p>
+
+    <p><b>Lo que trajo React 19.</b> Lo resumiría como borrar código que antes escribías a mano.
+      Las Actions dejan que le pases una función async al <code>action</code> de un formulario y
+      React se ocupa del pending, los errores y el reset, y funciona antes de que cargue el
+      JavaScript, lo que devuelve progressive enhancement de verdad.
+      <code>useActionState</code> y <code>useFormStatus</code> exponen el estado de envío sin
+      levantarlo al padre, y ahí conviene tener cuidado con algo que se equivoca seguido:
+      <code>useFormStatus</code> se importa de <code>react-dom</code>, no de <code>react</code>.
+      <code>useOptimistic</code> te da updates optimistas con rollback automático, que lo probé
+      con una action que falla y revierte solo. <code>use</code> lee una promesa o un context y se
+      puede llamar condicionalmente, cosa que confirmé. Y después las de calidad de vida:
+      <code>ref</code> pasó a ser una prop normal, se puede renderizar <code>&lt;Context&gt;</code>
+      sin <code>.Provider</code>, y los tags de metadata se elevan solos al head.</p>
+
+    <p><b>Qué adoptaría hoy.</b> Si me lo preguntan, separo por costo de adopción. Lo de React 19
+      lo tomaría ya, porque son APIs aditivas que borran código propio sin obligarte a cambiar de
+      arquitectura. Las transiciones, después de medir y solo si el problema es responsividad y no
+      trabajo de más. Server Components los tomaría para una aplicación con mucho contenido, y para
+      un dashboard interactivo detrás de un login me quedaría con una SPA común, porque el costo
+      es real: hace falta un framework que implemente el protocolo, un servidor corriendo, se
+      pierde el hosting estático, y el límite servidor/cliente es un concepto más que todo el
+      equipo tiene que tener encima. Y una aclaración que suelo hacer porque circula mal: el React
+      Compiler no viene con React 19, es un plugin de build aparte y soporta también React 17 y
+      18.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>No digas</th><th>Decí</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>"Concurrente quiere decir que React usa varios hilos"</td>
+          <td>"Un solo hilo. Concurrente quiere decir que el render se puede
+            pausar, reanudar o descartar"</td>
+        </tr>
+        <tr>
+          <td>"<code>useTransition</code> hace que renderice más rápido"</td>
+          <td>"El trabajo total es el mismo. Mejora la responsividad
+            reordenando, no haciendo menos"</td>
+        </tr>
+        <tr>
+          <td>"Con Suspense ya no necesito <code>isLoading</code>"</td>
+          <td>"Suspense no detecta un fetch hecho en un effect. Se activa con
+            <code>lazy</code>, <code>use</code> o un framework preparado"</td>
+        </tr>
+        <tr>
+          <td>"Server Components son SSR mejorado"</td>
+          <td>"SSR manda HTML y después el JS para hidratar. Un Server Component
+            nunca se hidrata: no existe en el cliente"</td>
+        </tr>
+        <tr>
+          <td>"React 19 trajo el compilador"</td>
+          <td>"El compilador es un plugin de build aparte, ya estable, y anda con
+            React 17, 18 y 19"</td>
+        </tr>
+        <tr>
+          <td>"<code>useFormStatus</code> se importa de <code>react</code>"</td>
+          <td>"De <code>react-dom</code>. <code>useActionState</code> y
+            <code>useOptimistic</code> sí están en <code>react</code>"</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://react.dev/blog/2024/12/05/react-19">react.dev · React v19</a>. Para este
+      tema el anuncio oficial le gana a cualquier resumen, por una razón concreta: casi todos los
+      artículos de "novedades de React 19" meten el compilador adentro, y el anuncio no lo
+      menciona. Cuando la pregunta es "qué hay de nuevo", la fuente que define el alcance es la
+      que lo publicó.</p>
+    <p>Para concurrencia, el <a href="https://react.dev/blog/2022/03/29/react-v18">anuncio de
+      React 18</a>, que es donde está la frase de que no es una feature sino un mecanismo. Y para
+      la letra chica de Suspense, la <a href="https://react.dev/reference/react/Suspense">página de
+      referencia de <code>Suspense</code></a>, que lista qué lo activa y qué no.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Hacé de cuenta que soy el entrevistador escéptico.</strong> Proponeme adoptar
+      Server Components para un producto concreto tuyo y yo te empujo con el costo: el framework,
+      el servidor, el equipo. Defender una decisión de arquitectura con los costos sobre la mesa
+      es lo que se está midiendo en una entrevista de staff, más que la lista de features.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0605-hooks-por-dentro.html">&larr; Lección 0605</a>
+    <a class="primary" href="../reference/react.html">Referencia de React &rarr;</a>
+    <a href="../index.html#siguiente">¿Qué sigue?</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/react-lab.js"></script>

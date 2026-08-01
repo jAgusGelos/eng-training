@@ -1,0 +1,178 @@
+/* ============================================================================
+   sql-btree.css · visor del B-tree de un índice de PostgreSQL.
+
+   Componente propio del tema SQL (lecciones 03xx). No lo usa nadie más todavía;
+   si le sirve a otro tema, se promueve a assets/ compartido.
+
+   Los números que dibuja (3 niveles, 367 entradas por hoja, 5487 páginas) son
+   medidos con pageinspect sobre un índice real de 2.000.000 de filas.
+   ========================================================================= */
+
+.sqlbt {
+  border: 1px solid var(--rule-hard);
+  border-radius: var(--radius);
+  background: var(--paper-sunk);
+  margin: 1.75rem 0;
+  font-family: var(--sans);
+  overflow: hidden;
+}
+
+.sqlbt-head {
+  padding: 0.55rem 0.9rem;
+  border-bottom: 1px solid var(--rule);
+  background: var(--paper);
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--ink-faint);
+}
+
+.sqlbt-scenarios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.8rem 0.9rem 0.2rem;
+}
+
+.sqlbt-scn {
+  font-family: var(--sans);
+  font-size: 0.76rem;
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink-soft);
+  cursor: pointer;
+  line-height: 1.3;
+}
+.sqlbt-scn:hover { border-color: var(--accent); color: var(--accent); }
+.sqlbt-scn.is-on {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 650;
+  background: var(--accent-soft);
+}
+
+.sqlbt-query {
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  padding: 0.7rem 0.9rem 0.2rem;
+  word-break: break-word;
+}
+.sqlbt-query b { color: var(--ink); font-weight: 600; }
+
+/* --- El árbol -------------------------------------------------------- */
+
+.sqlbt-tree {
+  padding: 0.6rem 0.9rem 0.9rem;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.sqlbt-level {
+  display: grid;
+  grid-template-columns: 4.6rem 1fr;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.sqlbt-lvl-label {
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--ink-faint);
+  text-align: right;
+  line-height: 1.25;
+}
+
+.sqlbt-nodes {
+  display: flex;
+  gap: 0.3rem;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-bottom: 0.2rem;
+}
+
+.sqlbt-node {
+  flex: 0 0 auto;
+  min-width: 3.2rem;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  line-height: 1.3;
+  padding: 0.3rem 0.4rem;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--paper);
+  color: var(--ink-faint);
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.sqlbt-node.is-path {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 650;
+}
+.sqlbt-node.is-read {
+  border-color: var(--warn);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.sqlbt-node.is-hit {
+  border-color: var(--good);
+  background: var(--good-soft);
+  color: var(--good);
+  font-weight: 650;
+}
+.sqlbt-node.is-skip { opacity: 0.35; }
+
+.sqlbt-node small {
+  display: block;
+  font-family: var(--sans);
+  font-size: 0.58rem;
+  letter-spacing: 0.03em;
+  opacity: 0.75;
+}
+
+.sqlbt-heap {
+  display: flex;
+  gap: 0.3rem;
+  flex-wrap: wrap;
+}
+
+/* --- Veredicto -------------------------------------------------------- */
+
+.sqlbt-verdict {
+  margin: 0 0.9rem 0.9rem;
+  border-left: 3px solid var(--cool);
+  background: var(--paper);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  padding: 0.7rem 0.9rem;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+.sqlbt-verdict.good { border-left-color: var(--good); }
+.sqlbt-verdict.warn { border-left-color: var(--warn); }
+.sqlbt-verdict.bad  { border-left-color: var(--bad); }
+.sqlbt-verdict p { margin: 0 0 0.5rem; }
+.sqlbt-verdict p:last-child { margin-bottom: 0; }
+.sqlbt-verdict .sqlbt-count {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 0.9em;
+  font-weight: 650;
+  padding: 0.05em 0.35em;
+  border-radius: 3px;
+  background: var(--paper-sunk);
+  color: var(--ink);
+}
+
+@media print {
+  .sqlbt-scenarios { display: none; }
+  .sqlbt-nodes { overflow-x: visible; flex-wrap: wrap; }
+}

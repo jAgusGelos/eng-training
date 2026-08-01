@@ -1,0 +1,396 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0302 · Los tres algoritmos de join</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/plan-explorer.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0302 · SQL</p>
+    <h1>Los tres algoritmos de join</h1>
+    <p class="standfirst">Los tipos de join (inner, left, full) describen qué filas querés. Los
+      algoritmos (nested loop, hash, merge) son cómo el motor las consigue. La segunda mitad es
+      la que menos gente sabe contestar y la que decide si tu query tarda 100 ms o 100 segundos.</p>
+    <div class="meta-row">
+      <span>16 minutos</span>
+      <span>Corpus: <code>sql-03</code></span>
+      <span>Planes reales de PostgreSQL 16.13</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">Por qué esta lección</h2>
+
+  <p>"Explicame los tipos de join" es una pregunta de screening: inner, left, right, full, cross,
+    y listo. Si contestás solo eso, el entrevistador aprende que sabés SQL básico y sigue de
+    largo.</p>
+
+  <p>La versión que importa a nivel senior es la repregunta: <em>¿y cómo los ejecuta el motor?</em>
+    Ahí hay tres algoritmos, cada uno con una condición que lo hace bueno y una que lo hace un
+    desastre, y en un plan se distinguen a simple vista. Saber esto es lo que te deja mirar un
+    <code>EXPLAIN</code> y decir "este nested loop está mal elegido" en vez de "hay un nested
+    loop".</p>
+
+  <p>El bug clásico del <code>LEFT JOIN</code> con la condición en el <code>WHERE</code> ya está
+    trabajado en la <a href="0004-orden-logico-sql.html#consecuencias">lección 04</a>, con datos
+    reales, así que acá no lo repito. Esta lección es entera sobre el cómo.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer nada. Tres joins, tres formas. Decí en voz alta cuál elegirías
+      para cada uno y por qué.</p>
+    <ol class="tight">
+      <li>Cinco clientes, y querés sus pedidos. <code>orders</code> tiene índice por
+        <code>customer_id</code>.</li>
+      <li>Cien mil pedidos con el nombre de su cliente, sobre una tabla de doscientos mil
+        clientes.</li>
+      <li>Dos tablas de un millón de filas cada una, joineadas por sus primary keys.</li>
+    </ol>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p><strong>1.</strong> Nested loop. <strong>2.</strong> Hash join. <strong>3.</strong>
+        Merge join es candidato natural, aunque abajo vas a ver que en la práctica empató con el
+        hash join y el planner eligió el otro.</p>
+      <p>Si dijiste "depende del planner", tenés razón y no alcanza: la pregunta de entrevista es
+        <em>de qué</em> depende.</p>
+    </div>
+  </div>
+
+  <h2 id="tres">Los tres, en una tabla</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Algoritmo</th><th>Cómo funciona</th><th>Bueno cuando</th><th>Se muere cuando</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>Nested Loop</code></td>
+          <td>Por cada fila de un lado, busca los matches del otro. Un <code>for</code> anidado.</td>
+          <td>El lado externo tiene pocas filas y el interno tiene índice.</td>
+          <td>El lado externo crece. El costo es lineal en las filas de afuera, y cada iteración
+            es un descenso por el índice.</td>
+        </tr>
+        <tr>
+          <td><code>Hash Join</code></td>
+          <td>Construye una tabla hash con el lado chico y hace pasar el grande, sondeando.</td>
+          <td>Joins grandes por <strong>igualdad</strong>, sin orden previo útil.</td>
+          <td>La tabla hash no entra en <code>work_mem</code> y se parte en <em>batches</em> que
+            van a disco. Y no sirve para condiciones de rango.</td>
+        </tr>
+        <tr>
+          <td><code>Merge Join</code></td>
+          <td>Con los dos lados ordenados por la clave, los camina en paralelo.</td>
+          <td>Los índices ya dan el orden, o el resultado es tan grande que ninguna tabla hash
+            entraría.</td>
+          <td>Hay que ordenar los dos lados primero. Ahí pagás dos sorts completos.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Dos detalles que suman y que se escuchan poco. El hash join es <strong>blocking</strong>: no
+    devuelve ni una fila hasta terminar de construir la tabla hash, así que un
+    <code>LIMIT 10</code> arriba no te ahorra nada. Y el merge join es el único de los tres que
+    soporta condiciones de <strong>rango</strong> en el join, no solo igualdad, porque caminar
+    dos listas ordenadas te deja hacer <code>a.fecha &lt; b.fecha</code>.</p>
+
+  <h2 id="planes">Los mismos datos, los tres algoritmos</h2>
+
+  <p>Todo lo que sigue es salida real sobre <code>orders</code> (2.000.000 de filas) y
+    <code>customers</code> (200.000). Empezamos por el caso más común de todos: un join grande
+    por igualdad.</p>
+
+  <div class="pex full" data-pex="join-hash"></div>
+
+  <p>Ahora el mismo resultado, con el algoritmo que todos los libros marcan como el peligroso.
+    Lo forcé apagando los otros dos.</p>
+
+  <div class="pex full" data-pex="join-nested-forzado"></div>
+
+  <div class="callout note">
+    <span class="label">Lo que esperaba que pasara y no pasó</span>
+    <p>Armé este experimento para mostrar el desastre clásico: nested loop con un lado externo de
+      cien mil filas, minutos de query. Lo que salió fue <strong>106 ms contra los 198 ms del
+      hash join</strong>. El plan "malo" ganó por casi el doble.</p>
+    <p>La razón está en una sola línea del plan: <code>Buffers: shared hit=399402</code>. Hizo
+      veintiún veces más accesos a bloque, y todos fueron aciertos de cache, porque
+      <code>customers</code> pesa 18 MB y el <code>shared_buffers</code> de esta máquina es 128
+      MB. Entra entera. Cada uno de esos 400.000 accesos es aritmética de punteros en RAM.</p>
+    <p>Prefiero dejarlo así que inventar el desastre, porque enseña la pregunta correcta.
+      <strong>El nested loop no es peligroso por hacer muchas iteraciones: es peligroso cuando el
+      lado interno no entra en memoria.</strong> Con una tabla de 50 GB del otro lado, esos mismos
+      400.000 accesos son 400.000 lecturas aleatorias a disco, y ahí sí son minutos. Por eso, en
+      un plan, el número que hay que mirar es <code>Buffers</code>, no los milisegundos: los
+      milisegundos son de tu máquina hoy, los bloques son del plan siempre.</p>
+  </div>
+
+  <p>El tercero necesita otra query, porque el merge join solo aparece cuando los dos lados
+    llegan ordenados. Acá joineo <code>orders</code> con <code>order_items</code> por sus
+    primary keys.</p>
+
+  <div class="pex full" data-pex="join-merge"></div>
+
+  <p>Y para cerrar, el nested loop donde sí corresponde. Es el mismo algoritmo del segundo plan,
+    con un solo número distinto.</p>
+
+  <div class="pex full" data-pex="join-nested-chico"></div>
+
+  <h2 id="influir">No elegís el algoritmo, lo condicionás</h2>
+
+  <p>Esto es importante decirlo con esas palabras en una entrevista, porque la pregunta
+    "¿cómo forzarías un hash join?" a veces es una trampa. En Postgres no hay hints de plan (a
+    propósito, es una decisión de diseño del proyecto), y los <code>enable_*</code> son
+    herramientas de diagnóstico, no de producción. Lo que sí controlás es el contexto en el que
+    el planner decide:</p>
+
+  <dl>
+    <dt>Índices</dt>
+    <dd>Un índice sobre la columna del join en el lado interno es lo que hace barato al nested
+      loop. Sin él, el planner ni lo considera.</dd>
+
+    <dt>Estadísticas frescas</dt>
+    <dd>El nested loop se elige cuando el planner cree que el lado externo es chico. Si estima
+      diez filas y son un millón, elige un plan que era razonable para diez. Casi todos los
+      desastres de nested loop en producción son en realidad desastres de estimación.</dd>
+
+    <dt><code>work_mem</code></dt>
+    <dd>Decide si el hash join entra en memoria o va a disco. En el primer plan de esta lección
+      apareció <code>Batches: 2</code> con el default de 4 MB, y subirlo a 64 MB bajó la query de
+      198 a 131 ms. Es por sesión y por operación, así que subirlo global en un servidor con
+      muchas conexiones es una forma conocida de quedarse sin RAM.</dd>
+
+    <dt><code>random_page_cost</code></dt>
+    <dd>Le dice al planner cuánto más caro es un acceso aleatorio que uno secuencial. El default
+      es 4, que viene de los discos que giraban. En SSD la recomendación habitual es 1,1. Ese
+      número es el que hizo que el planner estimara el nested loop de arriba en casi
+      el doble de costo cuando midiendo era casi el doble de rápido.</dd>
+  </dl>
+
+  <h2 id="cantidad">Cuántos joins son demasiados</h2>
+
+  <p>Planificar un join es combinatorio: el planner tiene que evaluar los órdenes posibles. Lo
+    medí con self-joins de <code>customers</code>, midiendo solo el <code>Planning Time</code>,
+    tres corridas por cada cantidad:</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Tablas en el join</th><th>Planning Time</th></tr></thead>
+      <tbody>
+        <tr><td>2</td><td>0,9 ms</td></tr>
+        <tr><td>5</td><td>2,3 ms</td></tr>
+        <tr><td>8</td><td>19,7 ms</td></tr>
+        <tr><td>12</td><td>23,0 ms</td></tr>
+        <tr><td>16</td><td>47,2 ms</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>De 2 a 8 tablas el planning se multiplicó por veintidós. Y ahí se aplana, lo cual tiene una
+    explicación concreta: <code>join_collapse_limit</code> vale 8 por defecto, y a partir de esa
+    cantidad Postgres deja de reordenar libremente y respeta el orden en que escribiste el
+    <code>FROM</code>. O sea, la explosión combinatoria se corta sola, y el precio es que arriba
+    de ocho tablas <strong>el orden en que las escribís empieza a importar de verdad</strong>.</p>
+
+  <div class="callout trap">
+    <span class="label">Un dato que hay que decir con precisión</span>
+    <p>Se repite mucho que "arriba de doce tablas Postgres pasa a un algoritmo genético". Es
+      cierto que <code>geqo_threshold</code> vale 12, y también es cierto que en la práctica casi
+      nunca llegás ahí, porque <code>join_collapse_limit = 8</code> ya recortó el problema antes.
+      El límite con el que te vas a chocar es el 8, no el 12.</p>
+    <p>Y ojo con el otro lado: veinte milisegundos de planning sobre una query que ejecuta en
+      dos segundos son ruido. Sobre una query de cinco milisegundos que corre diez mil veces por
+      minuto, es el problema entero. Ahí lo que corresponde es un prepared statement, no menos
+      tablas.</p>
+  </div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">En un plan ves <code>Nested Loop</code> y adentro
+      <code>loops=248000</code>. ¿Cuál es la causa más probable?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El planner eligió nested loop porque creyó que el lado externo era chico; el problema nace en la estimación, arriba.">
+        El planner subestimó el lado externo</button>
+      <button class="opt"
+        data-explain="Un índice faltante empeora cada iteración, pero no explica por qué se eligió este algoritmo.">
+        Falta un índice en la tabla</button>
+      <button class="opt"
+        data-explain="El work_mem afecta hashes y sorts; el nested loop no usa memoria proporcional.">
+        El valor de work_mem quedó bajo</button>
+      <button class="opt"
+        data-explain="El nested loop es correcto muy seguido; lo que falla acá es la cardinalidad estimada.">
+        El nested loop siempre está mal</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Medido acá: con work_mem en 4 MB apareció Batches: 2 y temp read=757 written=757; subiéndolo a 64 MB quedó en Batches: 1 y la query bajó de 198 a 131 ms.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Un <code>Hash</code> muestra <code>Batches: 8</code>. ¿Qué significa y qué
+      hacés?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="La tabla hash no entró en work_mem y se partió en ocho tandas que van a archivos temporales.">
+        No entró en memoria: subir work_mem</button>
+      <button class="opt"
+        data-explain="Los batches no tienen relación con el paralelismo; eso se ve en Workers Launched.">
+        Corrió con ocho workers en paralelo</button>
+      <button class="opt"
+        data-explain="La cantidad de buckets es otra línea del mismo nodo y mide otra cosa distinta.">
+        Usó ocho buckets de hash distintos</button>
+      <button class="opt"
+        data-explain="Los batches no cuentan reintentos; el hash join no reintenta nada.">
+        Reintentó el join unas ocho veces</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">¿Cuál de estas condiciones de join <strong>no</strong> puede resolver un hash
+      join?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El hash sirve solo para igualdad: no hay forma de hashear un rango, y ahí entra el merge join.">
+        Un rango entre las dos fechas</button>
+      <button class="opt"
+        data-explain="Es igualdad simple sobre una columna: el caso ideal para un hash join.">
+        Una igualdad entre dos claves foráneas</button>
+      <button class="opt"
+        data-explain="Sigue siendo igualdad, solo que sobre varias columnas concatenadas en la clave.">
+        Una igualdad sobre dos columnas juntas</button>
+      <button class="opt"
+        data-explain="Una igualdad sobre una expresión se hashea igual, calculándola antes de construir.">
+        Una igualdad entre dos expresiones calculadas</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Separo dos preguntas</li>
+    <li>Nested loop</li>
+    <li>Hash join</li>
+    <li>Merge join</li>
+    <li>Cómo los reconozco en un plan</li>
+    <li>Yo no elijo, condiciono</li>
+    <li>Y cuántos joins aguanta</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Separo dos preguntas.</b> Por un lado están los tipos de join, que describen qué filas
+      quiero: inner se queda solo con los pares que matchean, left conserva todas las de la
+      izquierda rellenando con <code>NULL</code>, full conserva las dos puntas, y cross es el
+      producto cartesiano, que casi siempre es una condición de join que alguien se olvidó. Por
+      otro lado están los algoritmos, que son cómo el motor consigue esas filas. Son tres y esa
+      es la parte interesante.</p>
+
+    <p><b>Nested loop.</b> Es un <code>for</code> anidado: por cada fila del lado externo busca
+      los matches del interno. Es óptimo cuando el lado externo tiene pocas filas y el interno
+      tiene un índice, porque son unas pocas bajadas por el árbol. Lo medí con cinco clientes:
+      setenta y cuatro bloques, tres décimas de milisegundo. Y se degrada linealmente con el lado
+      externo, así que es el sospechoso número uno de la query que andaba bien el mes pasado y
+      hoy tarda minutos, porque los datos crecieron y el algoritmo elegido ya no corresponde.</p>
+
+    <p><b>Hash join.</b> Construye una tabla hash con el lado más chico y hace pasar el grande
+      sondeando. Es el caballo de batalla de los joins grandes por igualdad. Tiene dos
+      características que conviene nombrar: necesita memoria, y si la tabla hash no entra en
+      <code>work_mem</code> se parte en batches que van a disco, lo cual se ve en el plan como
+      <code>Batches</code> mayor que uno. Y es blocking, o sea que no devuelve la primera fila
+      hasta terminar de construir, así que un <code>LIMIT</code> arriba no te salva.</p>
+
+    <p><b>Merge join.</b> Pide los dos lados ordenados por la clave del join y los camina en
+      paralelo, como cuando mergeás dos listas ordenadas. Es excelente cuando los índices ya dan
+      ese orden, porque entonces no hay que ordenar nada, y es el único de los tres que soporta
+      condiciones de rango en el join, no solo igualdad. Lo que lo arruina es cuando arriba de
+      cada lado aparece un <code>Sort</code>: ahí estás pagando dos ordenamientos completos.</p>
+
+    <p><b>Cómo los reconozco en un plan.</b> El nombre del nodo ya te lo dice, y después miro un
+      número por algoritmo. En el nested loop, los <code>loops</code> del lado interno, y me
+      acuerdo de que el tiempo que muestra es por iteración. En el hash join, la línea de
+      <code>Batches</code> y si aparece la palabra <code>temp</code>. En el merge join, si hay
+      nodos <code>Sort</code> abajo o los lados vienen de índices.</p>
+
+    <p><b>Yo no elijo, condiciono.</b> Postgres no tiene hints de plan y es una decisión de
+      diseño del proyecto. Lo que controlo es el contexto: creo el índice que hace barato el
+      nested loop, mantengo las estadísticas frescas para que las cardinalidades estimadas sean
+      razonables, y dimensiono <code>work_mem</code> para que el hash no se vaya a disco. Los
+      <code>enable_hashjoin = off</code> y compañía son para diagnosticar, para comparar el plan
+      que eligió contra el que descartó, nunca para dejar en el código.</p>
+
+    <p><b>Y cuántos joins aguanta.</b> El planning es combinatorio. Lo medí: de dos a ocho tablas
+      el tiempo de planificación se multiplicó por veintidós. Arriba de ocho tablas se activa el
+      <code>join_collapse_limit</code>, Postgres deja de reordenar libremente y respeta el orden
+      del <code>FROM</code>, así que la explosión se corta pero la calidad del plan pasa a
+      depender de cómo escribiste la query. Cuando una query caliente joinea ocho o más tablas,
+      lo que suele corresponder es una vista materializada o un modelo de lectura desnormalizado,
+      no más tuning de índices.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"Hay inner, left, right y full join."</td>
+          <td>Eso más "y por debajo hay tres algoritmos: nested loop, hash y merge, que es lo que
+            determina la performance."</td>
+        </tr>
+        <tr>
+          <td>"Un <code>Nested Loop</code> en el plan es una mala señal."</td>
+          <td>"Depende de los <code>loops</code>. Con un lado externo chico y un índice del otro
+            lado es el mejor plan posible."</td>
+        </tr>
+        <tr>
+          <td>"El hash join es el más rápido."</td>
+          <td>"El hash join es el default para igualdad a escala. No sirve para rangos, y si no
+            entra en <code>work_mem</code> se va a disco."</td>
+        </tr>
+        <tr>
+          <td>"Forzaría el plan con un hint."</td>
+          <td>"Postgres no tiene hints. Condiciono la decisión con índices, estadísticas y
+            <code>work_mem</code>."</td>
+        </tr>
+        <tr>
+          <td>"Este plan tarda menos, así que es mejor."</td>
+          <td>"Comparo <code>Buffers</code>, no milisegundos. Los milisegundos dependen de qué
+            había en cache en ese momento."</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://www.postgresql.org/docs/16/planner-optimizer.html">PostgreSQL · Planner /
+      Optimizer</a>, y sobre todo la sección corta que le sigue sobre estrategias de join. La
+      elijo por encima de cualquier blog porque el criterio de elección es específico del motor:
+      lo que MySQL o SQL Server hacen con los mismos tres algoritmos difiere lo suficiente como
+      para que un artículo genérico te confunda.</p>
+    <p>Para el diccionario de nodos, cuando aparezca uno que no conocés:
+      <a href="https://www.pgmustard.com/docs/explain">pgMustard · EXPLAIN glossary</a>. Es una
+      entrada por tipo de nodo, con qué significa y qué mirarle.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Pedime el ejercicio inverso.</strong> Te tiro tres planes tapando el nombre del
+      nodo y vos decís qué algoritmo es y si está bien elegido. Se resuelve con dos pistas: los
+      <code>loops</code> del hijo interno y si hay <code>Sort</code> abajo. Es la forma más
+      rápida de que deje de ser vocabulario y pase a ser reflejo.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0301-indices-estructura-y-costo.html">&larr; Lección 0301: índices</a>
+    <a class="primary" href="0303-transacciones-aislamiento-locks.html">Siguiente: transacciones, aislamiento y locks &rarr;</a>
+    <a href="../reference/sql.html">Referencia: SQL</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/plan-explorer.js"></script>
+<script src="../assets/sql-plans.js"></script>

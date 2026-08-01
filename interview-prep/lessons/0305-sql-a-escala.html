@@ -1,0 +1,658 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0305 · SQL a escala</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0305 · SQL</p>
+    <h1>SQL a escala</h1>
+    <p class="standfirst">Las seis cosas que se rompen cuando la tabla crece y el equipo también:
+      N+1, paginación profunda, upserts concurrentes, precomputación, particionado y migraciones
+      sin downtime. Todas tienen la misma forma de respuesta: cuál es el costo real y qué le pedís
+      a producto a cambio.</p>
+    <div class="meta-row">
+      <span>20 minutos</span>
+      <span>Corpus: <code>sql-09</code>, <code>sql-14</code>, <code>sql-15</code>,
+        <code>sql-16</code>, <code>sql-18</code>, <code>sql-19</code>, <code>sql-20</code></span>
+      <span>Todo medido en PostgreSQL 16.13</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">Por qué esta lección</h2>
+
+  <p>Las cuatro lecciones anteriores fueron sobre entender lo que el motor hace. Esta es sobre
+    decisiones, y las decisiones a nivel senior se evalúan distinto: no alcanza con saber qué
+    hace una vista materializada, hay que poder decir <strong>qué le cuesta al equipo mantenerla y
+    qué hay que negociar con producto</strong> antes de ponerla.</p>
+
+  <p>Fijate que casi todas las respuestas de acá terminan en una conversación fuera de la base de
+    datos. La paginación keyset te obliga a sacar el "ir a la página 47". La vista materializada
+    te obliga a preguntar cuánto atraso se tolera. Esa es la parte que distingue una respuesta
+    senior de una respuesta técnicamente correcta.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Cuatro números. Tirá tu estimación antes de abrir, aunque sea a ojo.</p>
+    <ol class="tight">
+      <li><code>LIMIT 20 OFFSET 1000000</code> contra la misma página por keyset. ¿Cuánto peor?</li>
+      <li>Borrar un mes de datos: <code>DROP</code> de una partición contra <code>DELETE</code> de
+        las mismas filas. ¿Cuánto peor en tiempo y en WAL?</li>
+      <li>Un <code>ALTER TABLE ADD COLUMN … NOT NULL DEFAULT 'web'</code> sobre 2.000.000 de
+        filas. ¿Reescribe la tabla?</li>
+      <li>Durante un <code>REFRESH MATERIALIZED VIEW</code>, ¿cuánto espera un lector?</li>
+    </ol>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <ol class="tight">
+        <li>55,6 ms contra 0,24 ms. Y en bloques leídos, 3.835 contra 8.</li>
+        <li>5,8 ms contra 75,1 ms, y 42 kB de WAL contra 11,6 MB. Más 218 ms de vacuum después,
+          más 101.927 tuplas muertas, más la tabla que no se achicó ni un byte.</li>
+        <li><strong>No</strong>, desde PostgreSQL 11. Tardó 11,7 ms. Antes de la 11 reescribía
+          la tabla entera y era una causa clásica de caída.</li>
+        <li>277 ms si es un refresh normal. 1 ms si es <code>CONCURRENTLY</code>.</li>
+      </ol>
+    </div>
+  </div>
+
+  <h2 id="n1">N+1: un problema de latencia, no de base de datos</h2>
+
+  <p>El ORM te da un objeto donde la relación es un placeholder, y en el momento en que la tocás
+    va y la busca. Adentro de un loop, eso es una query por iteración, y el código que la dispara
+    parece un acceso a propiedad cualquiera.</p>
+
+  <p>Lo medí con round trips reales, en la misma sesión, restando el costo de conectar:</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Forma</th><th>Round trips</th><th>Tiempo (localhost)</th></tr></thead>
+      <tbody>
+        <tr><td>Una query por fila</td><td>1.000</td><td><strong>67 ms</strong></td></tr>
+        <tr><td>Una sola con <code>IN (…)</code></td><td>1</td><td><strong>4 ms</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Diecisiete veces, y esta medición <strong>subestima</strong> el problema a propósito. En
+    localhost un round trip me dio unos 0,067 ms. Contra una base gestionada en otra zona de
+    disponibilidad son 0,5 a 2 ms, así que esos mismos mil round trips pasan a ser entre medio
+    segundo y dos segundos. Y el detalle que lo hace difícil de detectar: <strong>las métricas de
+    la base se ven perfectas</strong>. Cada query es rapidísima, no hay locks, no hay CPU. Lo que
+    estás pagando es esperar mil veces.</p>
+
+  <p>Se ataca por tres lados: eager loading (<code>relations</code> en TypeORM,
+    <code>include</code> en Prisma), un <code>DataLoader</code> para GraphQL, donde cada resolver
+    corre aislado y no puede saber qué necesitan sus hermanos, y sobre todo
+    <strong>detección automática</strong>: contar queries por request y hacer fallar el test de
+    integración si pasa un umbral. Esa última es la que evita que vuelva.</p>
+
+  <div class="callout trap">
+    <span class="label">La sobrecorrección</span>
+    <p>Hacer eager loading de todo trae datos que nadie usa, y joinear varias relaciones uno a
+      muchos en una sola query te da un producto cartesiano: cien posts por diez tags por cinco
+      comentarios son cinco mil filas para deduplicar en memoria.</p>
+    <p>Por eso la respuesta correcta casi siempre es <strong>varias queries batcheadas, una por
+      relación</strong>, y no un join gigante. Es lo que hace Prisma por defecto, y
+      por eso su cantidad de queries se ve más alta y rinde mejor.</p>
+  </div>
+
+  <h2 id="paginacion">Paginación: <code>OFFSET</code> contra keyset</h2>
+
+  <p><code>OFFSET</code> no saltea trabajo: hace el trabajo y descarta el resultado. Medido sobre
+    2.000.000 de pedidos, la misma query cambiando solo la profundidad:</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Query</th><th>Filas leídas</th><th>Bloques</th><th>Tiempo</th></tr></thead>
+      <tbody>
+        <tr><td><code>LIMIT 20 OFFSET 0</code></td><td>20</td><td>no medido</td><td>0,64 ms</td></tr>
+        <tr><td><code>LIMIT 20 OFFSET 100000</code></td><td>100.020</td><td>no medido</td>
+          <td>6,04 ms</td></tr>
+        <tr><td><code>LIMIT 20 OFFSET 1000000</code></td><td>1.000.020</td><td>3.835</td>
+          <td>55,6 ms</td></tr>
+        <tr><td>keyset, misma profundidad</td><td>20</td><td><strong>8</strong></td>
+          <td><strong>0,24 ms</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>El costo del <code>OFFSET</code> crece lineal con el número de página. El del keyset es
+    constante: con el índice adecuado, el motor se posiciona directo en el árbol y lee veinte
+    entradas. Página cinco mil cuesta lo mismo que página uno.</p>
+
+  <pre><code><span class="c">-- lento y además inestable</span>
+SELECT * FROM orders ORDER BY created_at DESC, id DESC LIMIT 20 OFFSET 1000000;
+
+<span class="c">-- keyset: la comparación de tuplas es la parte que importa</span>
+SELECT * FROM orders
+WHERE (created_at, id) &lt; ($ultimo_created_at, $ultimo_id)
+ORDER BY created_at DESC, id DESC
+LIMIT 20;
+
+CREATE INDEX ON orders (created_at DESC, id DESC);</code></pre>
+
+  <p>Dos detalles que se preguntan. El primero es que la comparación tiene que ser <strong>de
+    tuplas</strong>, <code>(a, b) &lt; (x, y)</code>, y no expandida a mano con
+    <code>a &lt; x OR (a = x AND b &lt; y)</code>: escrita así, el planner no la reconoce como una
+    sola búsqueda sobre el índice compuesto y el plan empeora. El segundo es que el desempate
+    único <strong>no es opcional</strong>: sin él, dos filas con el mismo <code>created_at</code>
+    pueden repetirse o saltearse justo en el borde de página, y ese bug solo aparece cuando hay
+    valores duplicados, o sea en producción.</p>
+
+  <p>Y <code>OFFSET</code> también tiene un problema de corrección que se menciona menos: si
+    alguien inserta o borra mientras el usuario pagina, todo se corre y el usuario ve una fila
+    repetida o se saltea una. En un feed es molesto; en un export contable es un defecto.</p>
+
+  <div class="callout note">
+    <span class="label">El costo que hay que poner sobre la mesa</span>
+    <p>Con keyset perdés el "ir a la página 47" y perdés el total de páginas, porque no hay forma
+      de saber qué fila abre la página 47 sin contar. Eso <strong>es una conversación con
+      producto</strong>, no un detalle de implementación, y conviene tenerla antes de escribir el
+      endpoint.</p>
+    <p>Si igual necesitás un total: el <code>count(*)</code> exacto sobre estos 2.000.000 de
+      registros tardó 28,4 ms, y el estimado del planner
+      (<code>SELECT reltuples FROM pg_class</code>) tardó <strong>0,55 ms</strong> y dio el número
+      correcto. Para un "unos 2 millones de resultados" arriba de una lista, nadie nota la
+      diferencia.</p>
+    <p>Y para ser justos: <code>OFFSET</code> está perfecto para una tabla de administración con
+      unos miles de filas. Es más simple, permite saltar de página, y a esa escala no cuesta nada.
+      Keyset es para datasets grandes, feeds vivos y scroll infinito, que es justo donde nadie
+      quería números de página.</p>
+  </div>
+
+  <h2 id="upsert">Upserts concurrentes</h2>
+
+  <p>Consultar y después insertar tiene una ventana entre las dos sentencias. No es un caso raro:
+    en un endpoint con tráfico pasa todo el tiempo. Lo provoqué con dos sesiones:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Patrón</th><th>Qué pasó de verdad</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><code>SELECT</code> y después <code>INSERT</code>, sin constraint</td>
+          <td>Las dos sesiones vieron cero filas y las dos insertaron. Resultado:
+            <strong>dos filas duplicadas</strong>, sin ningún error.</td>
+        </tr>
+        <tr>
+          <td>Lo mismo, con un <code>UNIQUE</code> encima</td>
+          <td>Una entró y la otra murió con
+            <code>ERROR: duplicate key value violates unique constraint</code>. Queda una fila
+            sola, y alguien tiene que manejar ese error.</td>
+        </tr>
+        <tr>
+          <td><code>INSERT … ON CONFLICT DO UPDATE</code></td>
+          <td>Las dos commitearon sin error y el contador quedó en <strong>2</strong>, que es lo
+            correcto.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code>INSERT INTO daily_stats (day, tenant_id, views)
+VALUES ($1, $2, $3)
+ON CONFLICT (day, tenant_id)
+DO UPDATE SET views = daily_stats.views + EXCLUDED.views,
+              updated_at = now()
+RETURNING *;
+
+<span class="c">-- sin esto, el ON CONFLICT no compila: el índice ES el mecanismo</span>
+CREATE UNIQUE INDEX ON daily_stats (day, tenant_id);</code></pre>
+
+  <p><code>EXCLUDED</code> es la fila que intentaste insertar, y por eso podés
+    <strong>combinar</strong> en vez de pisar: sumar, quedarte con el máximo, appendear a un
+    array. Eso convierte el upsert en un "incrementá o creá" atómico. Y agregándole un
+    <code>WHERE daily_stats.updated_at &lt; EXCLUDED.updated_at</code> al
+    <code>DO UPDATE</code>, se vuelve seguro contra mensajes que llegan fuera de orden, que es el
+    caso normal cuando consumís de una cola con reintentos.</p>
+
+  <p>Dos cosas que sorprenden y que medí:</p>
+
+  <ul class="tight">
+    <li><code>ON CONFLICT DO NOTHING</code> con conflicto <strong>no devuelve filas</strong>, así
+      que un <code>RETURNING</code> te da vacío y el código de la aplicación lo lee como un
+      fallo. Si necesitás la fila igual, usá <code>DO UPDATE</code> con una asignación que no
+      cambie nada.</li>
+    <li>El intento de insert <strong>consume un valor de la secuencia aunque conflictúe</strong>.
+      Después de tres intentos con dos conflictos, la secuencia quedó en 3 y en la tabla hay una
+      sola fila con <code>id = 1</code>. Los ids con <code>serial</code> tienen huecos, y por eso
+      nunca hay que usarlos como contador ni suponer que son contiguos.</li>
+  </ul>
+
+  <p>El tradeoff a escala: todos los upserts sobre la misma clave se serializan en el lock de esa
+    fila. Un contador caliente es un cuello de botella sin importar lo rápido que sea tu base. El
+    arreglo estándar son <strong>contadores shardeados</strong>: escribís en una de N filas
+    elegida al azar y sumás las N al leer. Encarecés la lectura para abaratar muchísimo la
+    escritura, que es el trade correcto cuando las escrituras son la mayoría.</p>
+
+  <h2 id="precomputar">Cuándo precomputar</h2>
+
+  <div class="dtree full" data-sql-dtree="dashboard-lento"></div>
+
+  <p>Los números de ese árbol, medidos sobre la agregación de ingresos por día de 2.000.000 de
+    pedidos:</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Operación</th><th>Tiempo</th></tr></thead>
+      <tbody>
+        <tr><td>La agregación cruda, cada vez</td><td>391 ms</td></tr>
+        <tr><td>Leer la vista materializada</td><td><strong>0,36 ms</strong></td></tr>
+        <tr><td><code>CREATE MATERIALIZED VIEW … WITH NO DATA</code></td><td>14 ms</td></tr>
+        <tr><td><code>REFRESH MATERIALIZED VIEW</code></td><td>397 ms</td></tr>
+        <tr><td><code>REFRESH … CONCURRENTLY</code></td><td>383 ms</td></tr>
+        <tr><td>Un lector <em>durante</em> un refresh normal</td><td><strong>277 ms</strong></td></tr>
+        <tr><td>Un lector <em>durante</em> un refresh concurrente</td><td><strong>1,06 ms</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Las dos últimas filas son la razón entera de <code>CONCURRENTLY</code>. Un refresh normal
+    toma <code>ACCESS EXCLUSIVE</code>, así que todo lector se queda esperando el rebuild completo.
+    En una vista chica como esta son 277 ms; sobre una vista de verdad son minutos de panel caído.
+    <code>CONCURRENTLY</code> lo evita y pide, a cambio, un índice único sobre la vista.</p>
+
+  <div class="callout note">
+    <span class="label">Lo que esperaba y no vi</span>
+    <p>Está escrito en todos lados que <code>REFRESH CONCURRENTLY</code> es más lento porque
+      calcula la vista nueva y después la diffea contra la vieja. Acá salió al revés por poco: 383
+      ms contra 397. La vista tiene 719 filas y 112 kB, así que el diff no cuesta nada y la
+      diferencia queda dentro del ruido.</p>
+    <p>Lo dejo escrito porque me parece la lectura correcta del tradeoff: <strong>lo que
+      elegís con <code>CONCURRENTLY</code> no es velocidad, es no bloquear</strong>. El tiempo
+      total puede ir para cualquier lado según el tamaño; el lock es siempre la diferencia
+      relevante.</p>
+  </div>
+
+  <p>Y una cosa que hay que decir explícita porque desarma la mitad de las propuestas de vista
+    materializada: <strong>Postgres no tiene refresh incremental</strong>. Cada refresh recalcula
+    todo desde cero. Oracle sí lo tiene, y hay extensiones como <code>pg_ivm</code>, pero no
+    asumas que está.</p>
+
+  <h3>Normalizar y desnormalizar</h3>
+
+  <p>La versión corta de las formas normales que conviene poder decir es "la clave, toda la clave,
+    y nada más que la clave", con un ejemplo de cada violación. El propósito no es prolijidad: es
+    que <strong>cada hecho tenga un solo lugar donde vive</strong>, para que un update no pueda
+    cambiar una copia y dejar la otra vieja.</p>
+
+  <p>Y hay una distinción que se confunde seguido y vale oro en una entrevista: <strong>guardar un
+    dato histórico no es desnormalizar, es modelar bien</strong>. El precio unitario en una línea
+    de factura tiene que estar copiado ahí, porque la factura refleja lo que el cliente pagó ese
+    día. Joinear al precio actual del producto reescribe la historia cada vez que alguien cambia
+    una lista de precios, y ese bug se disfraza de buena normalización.</p>
+
+  <p>Toda desnormalización real (un contador, un total cacheado, un nombre duplicado para
+    ahorrarse un join) ship con dos cosas: una estrategia de mantenimiento, y un job de
+    reconciliación que compare contra la fuente de verdad. Un dato desnormalizado sin
+    reconciliación deriva, y te enterás por un cliente.</p>
+
+  <h2 id="particionado">Particionado: el win está en el mantenimiento</h2>
+
+  <p>Armé dos tablas de 1.200.000 eventos sobre doce meses: una particionada por rango de fecha,
+    otra plana con un índice sobre la misma columna.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Operación</th><th>Particionada</th><th>Plana con índice</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>Contar un mes (filtrando por la clave de partición)</td>
+          <td>7,8 ms, 726 bloques, una sola partición</td>
+          <td>7,6 ms, 273 bloques</td>
+        </tr>
+        <tr>
+          <td>Planning time de esa query</td>
+          <td>0,92 ms</td><td>0,17 ms</td>
+        </tr>
+        <tr>
+          <td>Contar sin filtrar por la clave de partición</td>
+          <td>32 ms, escanea las 12 particiones</td><td>no medido</td>
+        </tr>
+        <tr>
+          <td><strong>Borrar un mes entero</strong></td>
+          <td><code>DROP TABLE</code>: <strong>5,8 ms</strong>, 42 kB de WAL</td>
+          <td><code>DELETE</code>: <strong>75,1 ms</strong>, 11,6 MB de WAL</td>
+        </tr>
+        <tr>
+          <td>Lo que queda pendiente después de borrar</td>
+          <td>nada</td>
+          <td>101.927 tuplas muertas, 218 ms de vacuum, y la tabla sigue pesando 120 MB</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout key">
+    <span class="label">Leé bien las dos primeras filas</span>
+    <p>En lectura, la tabla particionada <strong>no ganó</strong>. Empató en tiempo, tocó más del
+      doble de bloques, y planificó cinco veces más lento. El pruning eliminó once particiones y
+      aun así un índice común hacía el mismo trabajo con menos.</p>
+    <p>El particionado se justifica por las <strong>dos últimas filas</strong>: trece veces más
+      rápido para borrar, doscientas setenta y seis veces menos WAL, y cero trabajo pendiente. En
+      una tabla de terabytes con retención de noventa días, esa diferencia es entre una operación
+      de metadatos instantánea y horas de <code>DELETE</code> inundando de WAL a las réplicas.
+      Presentar el particionado como una mejora de lectura es la forma más rápida de que un
+      entrevistador te repregunte y te encuentre.</p>
+  </div>
+
+  <p>Las dos restricciones que hay que nombrar. La clave de partición tiene que estar en la
+    primary key y en toda constraint <code>UNIQUE</code>, así que si tu aplicación depende de un
+    índice único global sobre otra cosa, hay que repensar identificadores antes de particionar, y
+    eso se descubre tarde y duele. Y más particiones no es mejor: el planning crece con la
+    cantidad, así que cientos está cómodo y decenas de miles no. Si particiones diarias por diez
+    años te dan miles, van mensuales.</p>
+
+  <p>Por último, la aclaración que conviene hacer sin que te la pidan:
+    <strong>particionar no es shardear</strong>. Sigue siendo una base en un servidor, así que no
+    agrega capacidad de escritura ni reparte carga entre máquinas. Lo que mejora es la
+    manejabilidad y el pruning. Escala horizontal de escritura es otra cosa, con consecuencias
+    reales sobre joins y transacciones.</p>
+
+  <h2 id="migraciones">Migraciones sin downtime</h2>
+
+  <p>La restricción de fondo es una sola y todo lo demás sale de ahí: durante un deploy rolling,
+    <strong>el código viejo y el nuevo corren al mismo tiempo</strong>. Así que el esquema tiene
+    que ser compatible con los dos.</p>
+
+  <p>De ahí sale expand y contract. Agregás la columna nueva, nullable y sin constraint. Backfill
+    en lotes. La aplicación escribe en las dos. Movés las lecturas a la nueva. Y en un deploy
+    aparte, días después, borrás la vieja. Un rename es cinco deploys, cada uno aburrido y
+    reversible, y ese es el punto.</p>
+
+  <p>Los costos de las operaciones, medidos sobre la tabla de 2.000.000 de filas:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Operación</th><th>Tiempo</th><th>Qué lock toma</th></tr></thead>
+      <tbody>
+        <tr><td><code>ADD COLUMN canal text NOT NULL DEFAULT 'web'</code></td>
+          <td><strong>11,7 ms</strong></td>
+          <td><code>ACCESS EXCLUSIVE</code>, pero brevísimo: desde PG11 no reescribe la tabla</td></tr>
+        <tr><td><code>ADD CONSTRAINT … CHECK (…)</code></td><td>139 ms</td>
+          <td><code>ACCESS EXCLUSIVE</code> durante todo el scan de la tabla</td></tr>
+        <tr><td><code>ADD CONSTRAINT … CHECK (…) NOT VALID</code></td><td><strong>3,9 ms</strong></td>
+          <td><code>ACCESS EXCLUSIVE</code> instantáneo: no escanea nada</td></tr>
+        <tr><td><code>VALIDATE CONSTRAINT</code></td><td>150,6 ms</td>
+          <td><code>SHARE UPDATE EXCLUSIVE</code>: <strong>las escrituras siguen</strong></td></tr>
+        <tr><td><code>CREATE INDEX</code></td><td>424 ms</td>
+          <td>bloquea escrituras todo ese tiempo</td></tr>
+        <tr><td><code>CREATE INDEX CONCURRENTLY</code></td><td>501 ms</td>
+          <td>no bloquea escrituras</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Las filas tres y cuatro son el truco que menos gente conoce y el que más sirve. Sumadas dan
+    más tiempo total que la constraint directa (154 ms contra 139), y lo que cambia es
+    <strong>bajo qué lock</strong> se paga. La validación en dos pasos corre casi todo su trabajo
+    con un lock que deja pasar las escrituras. En una tabla de 2.000.000 la diferencia es
+    académica; en una de 500.000.000 es la diferencia entre una migración y una caída.</p>
+
+  <p>Lo mismo con los índices: <code>CONCURRENTLY</code> tardó un 18% más y no bloqueó escrituras
+    en ningún momento. El asterisco es que si falla queda un índice marcado
+    <code>INVALID</code> que hay que dropear a mano, y que no se puede correr adentro de una
+    transacción, así que muchas herramientas de migración necesitan configuración especial para
+    permitirlo.</p>
+
+  <p>Tres reglas más, y la primera ya la medimos en la
+    <a href="0303-transacciones-aislamiento-locks.html#ddl">lección 0303</a>: siempre
+    <code>SET lock_timeout</code>, porque una migración esperando un lock hace cola y frena la
+    tabla entera para todos. Nunca un backfill de un solo <code>UPDATE</code> sobre cincuenta
+    millones de filas: en lotes, con pausa, o generás una tormenta de WAL que atrasa las réplicas.
+    Y todo paso destructivo va en su propio deploy, días después del código que dejó de usar esa
+    columna, para que hacer rollback de la aplicación nunca signifique perder datos que la versión
+    vieja todavía necesita.</p>
+
+  <div class="callout note">
+    <span class="label">El tradeoff honesto</span>
+    <p>Todo esto es más trabajo: cinco deploys en vez de uno, una ventana donde dos columnas
+      guardan lo mismo, y código que escribe en las dos. Esa complejidad es el precio de no tomar
+      downtime.</p>
+    <p>Para una herramienta interna con veinte usuarios, una ventana de mantenimiento de dos
+      minutos un domingo es honestamente la mejor decisión de ingeniería. <strong>Saber cuándo
+      elegir cuál es la parte senior de esta respuesta</strong>, no saber la mecánica del
+      expand-contract.</p>
+  </div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz
+    data-note="Medido sobre 1.200.000 eventos en 12 particiones mensuales: DROP TABLE de una partición, 5,8 ms y 42 kB de WAL. DELETE de las mismas filas, 75,1 ms, 11,6 MB de WAL, 101.927 tuplas muertas y 218 ms de vacuum después.">
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">¿Cuál es el argumento más fuerte para particionar una tabla de eventos?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Dropear una partición es una operación de metadatos; el DELETE equivalente genera WAL, bloat y vacuum pendiente.">
+        Borrar datos viejos se vuelve instantáneo</button>
+      <button class="opt"
+        data-explain="Medido acá, la particionada empató en tiempo y tocó más bloques que la tabla plana indexada.">
+        Las lecturas se vuelven más rápidas</button>
+      <button class="opt"
+        data-explain="Particionar no reparte carga entre máquinas: sigue siendo una sola base en un servidor.">
+        Reparte la escritura entre varias máquinas</button>
+      <button class="opt"
+        data-explain="El planning time creció cinco veces con las particiones, no bajó.">
+        El planner tarda menos en decidir</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Proponés cambiar <code>OFFSET</code> por keyset. ¿Qué tenés que negociar antes
+      de escribir una línea?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Keyset da siguiente y anterior, no salto a página arbitraria ni total de páginas: eso es una decisión de producto.">
+        Perder el salto a página arbitraria</button>
+      <button class="opt"
+        data-explain="El orden de los resultados no cambia: lo que cambia es cómo se navega entre páginas.">
+        Cambiar el orden de los resultados</button>
+      <button class="opt"
+        data-explain="Keyset necesita un índice, y crearlo no requiere ninguna negociación con producto.">
+        Crear un índice sobre esas columnas</button>
+      <button class="opt"
+        data-explain="El tamaño de página sigue siendo tuyo: no lo condiciona la técnica de paginación.">
+        Reducir el tamaño de cada página</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Medido: un lector durante un REFRESH normal esperó 277 ms; durante un REFRESH CONCURRENTLY, 1,06 ms. El tiempo total del refresh fue casi el mismo en los dos casos.">
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">¿Qué te compra <code>REFRESH MATERIALIZED VIEW CONCURRENTLY</code>?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Evita el ACCESS EXCLUSIVE, así que los lectores siguen consultando la versión vieja mientras se reconstruye.">
+        Que los lectores no se queden bloqueados</button>
+      <button class="opt"
+        data-explain="Suele ser más lento, y acá quedó dentro del ruido: no es una mejora de velocidad.">
+        Que el refresh termine bastante más rápido</button>
+      <button class="opt"
+        data-explain="Postgres no tiene refresh incremental de ninguna forma: siempre recalcula todo.">
+        Que solo se recalculen las filas nuevas</button>
+      <button class="opt"
+        data-explain="El índice único es un requisito para usarlo, no algo que la opción te evite.">
+        Que no haga falta un índice único</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>N+1, que es latencia y no carga</li>
+    <li>Paginación, y lo que hay que negociar</li>
+    <li>Upserts atómicos</li>
+    <li>Normalizar, y la excepción que confunde</li>
+    <li>Precomputar, con la pregunta de producto adelante</li>
+    <li>Particionar, y por qué no es lo que parece</li>
+    <li>Migrar sin downtime</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>N+1, que es latencia y no carga.</b> El ORM devuelve un objeto con la relación como
+      placeholder, y cuando la tocás adentro de un loop dispara una query por iteración. Lo
+      importante del encuadre es que es un problema de <strong>latencia</strong>: cada query es
+      rapidísima, la base no sufre, tus métricas se ven bien, y lo que pagás son mil round trips
+      en serie. Lo medí: mil queries individuales contra una sola con <code>IN</code> dieron
+      sesenta y siete milisegundos contra cuatro, y eso en localhost, donde un round trip cuesta
+      casi nada; contra una base gestionada en otra zona son uno o dos segundos. Se arregla con
+      eager loading, o con un DataLoader en GraphQL, donde cada resolver corre aislado. Y la
+      versión fuerte de la solución es detectarlo: contar queries por request y hacer fallar el
+      test de integración si pasa un umbral, para que no vuelva.</p>
+
+    <p><b>Paginación, y lo que hay que negociar.</b> <code>OFFSET</code> no saltea trabajo, lo hace
+      y descarta el resultado, así que el costo crece lineal con el número de página. Medido:
+      página uno, seis décimas de milisegundo; con offset de un millón, cincuenta y cinco
+      milisegundos y un millón de filas leídas. La misma página por keyset dio dos décimas y ocho
+      bloques, porque el índice se posiciona directo. Dos detalles: la comparación va como tupla,
+      <code>(created_at, id) &lt; (…)</code>, porque expandida a mano el planner no la reconoce
+      como una sola búsqueda; y el desempate único no es opcional, si no las filas con el mismo
+      timestamp se repiten o se saltean en el borde de página. Ahora, el keyset te saca el salto a
+      página arbitraria y el total, y eso es una conversación con producto antes de escribir el
+      endpoint. Si necesitan un total, el estimado del planner me dio el número correcto en medio
+      milisegundo contra veintiocho del count exacto.</p>
+
+    <p><b>Upserts atómicos.</b> Consultar y después insertar tiene una ventana entre las dos
+      sentencias, y bajo concurrencia las dos ven que no hay nada y las dos insertan. Lo probé:
+      sin constraint quedaron dos filas duplicadas sin ningún error, y con <code>UNIQUE</code> una
+      murió con violación de clave. Lo que corresponde es
+      <code>INSERT … ON CONFLICT DO UPDATE</code>, que hace la detección y la escritura como una
+      sola operación atómica; corrido concurrente, las dos sesiones commitearon y el contador
+      quedó correcto. Requiere un índice único sobre el conflict target, y no es un capricho: ese
+      índice es el mecanismo. Adentro del <code>DO UPDATE</code>, <code>EXCLUDED</code> es la fila
+      que intentaste insertar, así que podés combinar en vez de pisar. Dos gotchas medidas:
+      <code>DO NOTHING</code> con conflicto no devuelve filas, así que un <code>RETURNING</code>
+      vuelve vacío; y el intento consume valor de secuencia igual, así que los ids tienen huecos.
+      Y a escala, todos los upserts sobre la misma clave se serializan en esa fila, que se
+      resuelve con contadores shardeados.</p>
+
+    <p><b>Normalizar, y la excepción que confunde.</b> Normalizo por defecto, porque en tiempo de
+      diseño no sé qué preguntas me van a hacer y un esquema normalizado se adapta a las que no
+      pensé. El objetivo no es prolijidad, es que cada hecho tenga un solo lugar donde vive.
+      Desnormalizo cuando tengo una medición que lo justifica, y con una estrategia de
+      mantenimiento y un job de reconciliación desde el primer día, porque un dato desnormalizado
+      sin reconciliación deriva. Y hago una distinción que se confunde seguido: copiar el precio
+      en una línea de factura no es desnormalizar, es modelar bien, porque la factura tiene que
+      reflejar lo que se pagó ese día. Joinear al precio actual reescribe la historia y parece
+      buena normalización.</p>
+
+    <p><b>Precomputar, con la pregunta de producto adelante.</b> Antes de elegir la herramienta
+      pregunto cuánto atraso se tolera, porque eso decide todo. Si tolera minutos, una vista
+      materializada: medí una agregación de trescientos noventa y un milisegundos que pasó a leerse
+      en tres décimas. Se crea con <code>WITH NO DATA</code> para que la migración no se quede
+      corriendo la agregación adentro de una transacción, y con un índice único encima, que es lo
+      que habilita <code>REFRESH CONCURRENTLY</code>. Y eso último importa mucho más de lo que
+      parece: durante un refresh normal un lector esperó doscientos setenta y siete milisegundos, y
+      durante uno concurrente, uno. Lo que comprás con <code>CONCURRENTLY</code> no es velocidad,
+      es no bloquear. Y hay que decir que Postgres no tiene refresh incremental: recalcula todo.
+      Si el número tiene que ser exacto en tiempo real, esto no sirve y va una tabla de rollup
+      actualizada en la misma transacción que el cambio.</p>
+
+    <p><b>Particionar, y por qué no es lo que parece.</b> Acá tengo una posición y la medí. En
+      lectura, mi tabla particionada no le ganó a la tabla plana con un índice: empató en tiempo,
+      tocó más del doble de bloques y planificó cinco veces más lento. Donde gana es en
+      mantenimiento: borrar un mes fue <code>DROP TABLE</code> de una partición en cinco
+      milisegundos con cuarenta kilobytes de WAL, contra un <code>DELETE</code> de setenta y cinco
+      milisegundos, once megas de WAL, cien mil tuplas muertas y doscientos milisegundos de vacuum
+      después, con la tabla sin achicarse. En terabytes con retención, esa es la diferencia entre
+      una operación de metadatos y horas de trabajo inundando las réplicas. Las restricciones: la
+      clave de partición tiene que estar en la primary key y en toda constraint única, y el
+      planning crece con la cantidad de particiones, así que cientos sí y decenas de miles no. Y
+      aclaro sin que me lo pidan que particionar no es shardear: sigue siendo una base en un
+      servidor, no agrega capacidad de escritura.</p>
+
+    <p><b>Migrar sin downtime.</b> La restricción es que en un deploy rolling el código viejo y el
+      nuevo corren juntos, así que el esquema tiene que servirle a los dos. De ahí sale expand y
+      contract: agrego la columna nullable, backfill en lotes, escribo en las dos, muevo las
+      lecturas, y borro la vieja en un deploy aparte días después. Un rename son cinco deploys,
+      cada uno aburrido y reversible, y ese es el punto. Sobre qué operaciones son caras: desde
+      Postgres once, agregar una columna con default ya no reescribe la tabla, y lo medí en once
+      milisegundos sobre dos millones de filas. Agregar un check sí escanea todo bajo lock
+      exclusivo, pero se puede agregar <code>NOT VALID</code>, que tardó cuatro milisegundos, y
+      validar después bajo un lock que deja pasar las escrituras. Los índices siempre
+      <code>CONCURRENTLY</code>, que me costó un dieciocho por ciento más de tiempo y cero bloqueo
+      de escrituras. Y tres reglas de operación: <code>lock_timeout</code> en toda migración,
+      backfill en lotes y nunca en un solo update, y los pasos destructivos en su propio deploy
+      días después.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"El N+1 sobrecarga la base de datos."</td>
+          <td>"El N+1 es latencia. La base ni se entera: pagás mil round trips en serie y las
+            métricas del servidor se ven perfectas."</td>
+        </tr>
+        <tr>
+          <td>"Uso keyset porque es más rápido."</td>
+          <td>"Uso keyset porque es constante a cualquier profundidad, y lo negocio con producto,
+            porque pierdo el salto a página y el total."</td>
+        </tr>
+        <tr>
+          <td>"Particionar hace las queries más rápidas."</td>
+          <td>"Particionar mejora el mantenimiento. Lo medí y en lectura empató con la tabla plana
+            indexada, y planificó cinco veces más lento."</td>
+        </tr>
+        <tr>
+          <td>"Pongo una vista materializada."</td>
+          <td>"Primero pregunto cuánto atraso se tolera. Si son minutos, vista materializada con
+            índice único y <code>REFRESH CONCURRENTLY</code>."</td>
+        </tr>
+        <tr>
+          <td>"<code>CONCURRENTLY</code> es más rápido."</td>
+          <td>"<code>CONCURRENTLY</code> no bloquea. Suele ser más lento, y eso es lo que comprás
+            con la diferencia."</td>
+        </tr>
+        <tr>
+          <td>"Reviso si existe y si no, inserto."</td>
+          <td>"<code>INSERT … ON CONFLICT DO UPDATE</code>. Check-then-insert tiene una ventana de
+            carrera y bajo tráfico se manifiesta siempre."</td>
+        </tr>
+        <tr>
+          <td>"Renombro la columna en la migración."</td>
+          <td>"Un rename son cinco deploys: agregar, escribir en las dos, backfill, mover
+            lecturas, borrar. Cada uno aburrido y reversible."</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://www.postgresql.org/docs/16/ddl-partitioning.html">PostgreSQL ·
+      Partitioning</a> y <a href="https://www.postgresql.org/docs/16/sql-altertable.html">ALTER
+      TABLE</a>, esta última leyendo específicamente la sección de <em>Notes</em>, que es donde
+      dice qué lock toma cada variante. Elijo esas dos porque son los temas de esta lección donde
+      equivocarse cuesta caro en producción, y donde los blogs suelen estar desactualizados: lo
+      que era cierto sobre <code>ADD COLUMN</code> antes de la versión 11 dejó de serlo, y sigue
+      circulando.</p>
+    <p>Para migraciones, <a href="https://github.com/ankane/strong_migrations">strong_migrations</a>
+      tiene la mejor lista que conozco de operaciones peligrosas con su alternativa segura, una
+      por una. Es una gema de Rails y el README se lee igual de bien desde cualquier stack.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Pedime que te haga la pregunta abierta.</strong> "Tenemos una tabla de eventos de
+      500 millones de filas, el panel tarda ocho segundos y hay que borrar todo lo anterior a
+      noventa días." Esa pregunta toca cuatro secciones de esta lección a la vez y se contesta
+      hablando cinco minutos. Es el formato en que aparece de verdad a nivel staff, y lo que se
+      evalúa no es si sabés las técnicas sino en qué orden las proponés y qué preguntás antes de
+      proponer nada.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0304-agregacion-ventanas-null.html">&larr; Lección 0304: agregación y NULL</a>
+    <a class="primary" href="../reference/sql.html">Siguiente: la hoja de referencia de SQL &rarr;</a>
+    <a href="../reference/explain-analyze.html">Referencia: EXPLAIN</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/sql-dtree.js"></script>

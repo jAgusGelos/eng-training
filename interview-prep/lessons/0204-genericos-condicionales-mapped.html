@@ -1,0 +1,478 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0204 · Genéricos, condicionales, mapped y template literals</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/typescript-lab.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0204 · TypeScript</p>
+    <h1>El sistema de tipos es un lenguaje</h1>
+    <p class="standfirst">Genéricos son las funciones, los condicionales son el <code>if</code>,
+      los mapped types son el <code>for</code> y los template literals son la manipulación de
+      strings. Con esas cuatro piezas podés leer cualquier utility type y escribir los que te
+      falten.</p>
+    <div class="meta-row">
+      <span>18 minutos</span>
+      <span>Corpus: <code>typescript-04</code>, <code>typescript-05</code>,
+        <code>typescript-06</code>, <code>typescript-17</code></span>
+      <span>Requiere la <a href="0203-type-interface-derivar.html">0203</a></span>
+      <span>tsc 7.0.2 · --strict</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">El problema</h2>
+
+  <p>Hay una señal que distingue una API genérica bien diseñada de una mal diseñada, y se ve en el
+    call site: <strong>si el que la usa tiene que escribir el type argument a mano, está mal</strong>.
+    No es un problema del usuario, es un problema de la firma.</p>
+
+  <p>Y del otro lado está el problema opuesto: tipos tan ingeniosos que producen mensajes de error
+    de cuarenta líneas de expresiones anidadas, frente a los cuales cualquiera agrega un
+    <code>any</code> y sigue. Ahí tus tipos elegantes no lograron nada.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer: <code>function log&lt;T&gt;(x: T): void {}</code>. Decí en voz
+      alta qué le aporta ese <code>&lt;T&gt;</code> que no aportaría escribir
+      <code>x: unknown</code>. Y después: ¿cuándo un parámetro de tipo sí aporta algo?</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>No aporta nada. <code>T</code> aparece una sola vez en la firma, o sea que no conecta
+        nada con nada: es ceremonia. La versión con <code>unknown</code> dice lo mismo con menos ruido.</p>
+      <p>Un parámetro de tipo aporta cuando <strong>aparece en dos o más posiciones</strong>, porque
+        ahí es un cable que lleva información de una a la otra. En
+        <code>pluck&lt;T, K extends keyof T&gt;(items: T[], clave: K): T[K][]</code>, la
+        <code>T</code> conecta el array con el resultado y la <code>K</code> conecta la clave con
+        el tipo de la propiedad. Ese es el test que aplico en code review: contar apariciones.</p>
+    </div>
+  </div>
+
+  <h2 id="genericos">Genéricos: un cable, no un molde</h2>
+
+  <p>La explicación habitual es "escribís una función que sirve para muchos tipos". Es cierto y se
+    pierde el punto. Lo que hace un genérico es <strong>preservar información</strong>: si tipás
+    una función identidad como <code>any</code> a <code>any</code>, sirve para todo y destruye
+    todo lo que el compilador sabía; el que la llama le pasa un <code>User</code> y recibe un
+    <code>any</code>. Con un genérico, el tipo viaja de la entrada a la salida.</p>
+
+  <div class="tslab full" data-tslab>
+    <script type="application/json">
+    {
+      "title": "Genéricos que infieren y genéricos que no",
+      "version": "tsc 7.0.2 · --strict",
+      "cases": [
+        {
+          "label": "T solo en el retorno",
+          "code": "declare function parsearComo<T>(s: string): T;\n\nconst dato = parsearComo('{\"id\":1}');\nconst id: string = dato;",
+          "out": "f1-inutil.ts(4,7): error TS2322: Type 'unknown' is not assignable to type 'string'.",
+          "status": "error",
+          "note": "La inferencia sale de los <strong>argumentos</strong>. Si un parámetro de tipo solo aparece en la posición de retorno, no hay nada de dónde inferirlo: cae a <code>unknown</code> (o a su constraint) y cada caller tiene que anotar a mano. Esa firma es una mentira envuelta en sintaxis genérica."
+        },
+        {
+          "label": "T conectando posiciones",
+          "code": "type Usuario = { id: string; nombre: string; edad: number };\ndeclare const usuarios: Usuario[];\n\nfunction pluck<T, K extends keyof T>(items: T[], clave: K): T[K][] {\n  return items.map(i => i[clave]);\n}\n\nconst nombres: string[] = pluck(usuarios, 'nombre');\nconst roto = pluck(usuarios, 'apellido');",
+          "out": "f2-pluck.ts(9,30): error TS2345: Argument of type '\"apellido\"' is not assignable to parameter of type 'keyof Usuario'.",
+          "status": "error",
+          "note": "La línea 8 compila sin anotar nada y da <code>string[]</code>: el compilador probó que sacar <code>nombre</code> de un array de usuarios da un array de strings. La 9 falla con un mensaje que se entiende. <code>K extends keyof T</code> es el par canónico y está atrás de <code>get</code>, <code>pick</code> y casi todo utility de objetos."
+        },
+        {
+          "label": "NoInfer, para dirigir",
+          "code": "function crearSemaforo<C extends string>(colores: C[], porDefecto?: NoInfer<C>) {}\n\ncrearSemaforo(['rojo', 'amarillo', 'verde'], 'verde');\ncrearSemaforo(['rojo', 'amarillo', 'verde'], 'azul');",
+          "out": "f3-noinfer.ts(4,46): error TS2345: Argument of type '\"azul\"' is not assignable to parameter of type '\"amarillo\" | \"rojo\" | \"verde\" | undefined'.",
+          "status": "error",
+          "note": "Sin <code>NoInfer</code> (TypeScript 5.4), <code>C</code> se infiere de <em>las dos</em> posiciones y termina siendo la unión que incluye <code>'azul'</code>, así que el error nunca aparece. <code>NoInfer</code> saca la segunda posición del proceso de inferencia: el tipo lo fija la lista, y el default se chequea contra eso."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <div class="callout key">
+    <span class="label">La regla que aplico en code review</span>
+    <p>Contá cuántas veces aparece cada parámetro de tipo en la firma. <strong>Si aparece una
+      sola, borralo y usá el constraint directamente</strong>: no estaba conectando nada, solo
+      agregando ruido. Los genéricos se ganan su complejidad conectando posiciones.</p>
+  </div>
+
+  <h2 id="condicionales">Condicionales: el <code>if</code></h2>
+
+  <p><code>T extends U ? X : Y</code> se lee como un ternario y significa: si <code>T</code> es
+    asignable a <code>U</code>, el resultado es <code>X</code>, si no <code>Y</code>. Se evalúa
+    entero en tiempo de compilación. <code>infer</code> es el pattern matching: declara una
+    variable de tipo adentro del <code>extends</code> que captura lo que haya matcheado en esa
+    posición.</p>
+
+  <p>Y hay un comportamiento que sorprende a todo el mundo la primera vez. Si lo que estás
+    testeando es un parámetro de tipo pelado y le pasás una unión, el condicional
+    <strong>no se evalúa una vez sobre la unión</strong>: se evalúa por separado sobre cada
+    miembro y después une los resultados. Se comporta como un map, no como un test.</p>
+
+  <div class="tslab full" data-tslab>
+    <script type="application/json">
+    {
+      "title": "Distribución: prendida y apagada",
+      "version": "tsc 7.0.2 · --strict",
+      "cases": [
+        {
+          "label": "distribuye",
+          "code": "type EsString<T> = T extends string ? true : false;\ntype Suelto = EsString<string | number>;\n\ntype EsStrictoString<T> = [T] extends [string] ? true : false;\ntype Envuelto = EsStrictoString<string | number>;\n\nconst a: Suelto = true;\nconst b: Suelto = false;\nconst c: Envuelto = false;\nconst d: Envuelto = true;",
+          "out": "f4-distribucion.ts(10,7): error TS2322: Type 'true' is not assignable to type 'false'.",
+          "status": "error",
+          "note": "Leelo al revés, por lo que <em>no</em> falló. Las líneas 7 y 8 compilan las dos: o sea que <code>Suelto</code> es <code>true | false</code>, o sea <code>boolean</code>. Preguntó por separado por <code>string</code> y por <code>number</code>, sacó <code>true</code> y <code>false</code>, y las unió. Casi nunca es lo que querías. <code>Envuelto</code>, con los corchetes, evalúa la unión entera de una y da <code>false</code>: por eso falla la línea 10."
+        },
+        {
+          "label": "sobre never",
+          "code": "type EsString<T> = T extends string ? true : false;\n\ntype SobreNever = EsString<never>;\nconst a: SobreNever = true;\nconst b: SobreNever = false;",
+          "out": "f5-never.ts(4,7): error TS2322: Type 'true' is not assignable to type 'never'.\nf5-never.ts(5,7): error TS2322: Type 'false' is not assignable to type 'never'.",
+          "status": "error",
+          "note": "Los dos fallan contra <code>never</code>: el resultado del condicional <strong>es</strong> <code>never</code>. Porque <code>never</code> es la unión vacía, y distribuir sobre un conjunto vacío da un conjunto vacío. Parece que tu condicional está roto y no lo está. El arreglo es el mismo truco de los corchetes."
+        },
+        {
+          "label": "infer, y hasta dónde llega",
+          "code": "type Desenvolver<T> = T extends Promise<infer V> ? V : T;\n\ntype Una = Desenvolver<Promise<string>>;\ntype Doble = Desenvolver<Promise<Promise<string>>>;\n\nconst x: Una = 'ok';\nconst y: Doble = 'ok';\nconst z: Awaited<Promise<Promise<string>>> = 'ok';",
+          "out": "f6-infer.ts(7,7): error TS2322: Type 'string' is not assignable to type 'Promise<string>'.",
+          "status": "error",
+          "note": "<code>Desenvolver</code> saca <strong>una</strong> capa: con una promesa de promesa te devuelve <code>Promise&lt;string&gt;</code>, por eso falla la línea 7. <code>Awaited</code>, que viene con la librería, es recursivo y por eso la 8 pasa. Es el ejemplo más corto de por qué conviene mirar las implementaciones reales en vez de asumir."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <p>Con esto ya podés escribir <code>Exclude</code> de memoria y explicar por qué funciona, que
+    es un checkpoint bastante común:</p>
+
+  <pre><code>type Exclude&lt;T, U&gt; = T extends U ? never : T;
+<span class="c">// distribuye sobre cada miembro; los que dan never desaparecen de la unión</span>
+type A = Exclude&lt;'a' | 'b' | 'c', 'a'&gt;;   <span class="c">// 'b' | 'c'</span></code></pre>
+
+  <h2 id="mapped">Mapped types: el <code>for</code></h2>
+
+  <p>Itera sobre las claves de un tipo y produce una propiedad por cada una. Con eso, media
+    standard library deja de ser magia:</p>
+
+  <pre><code>type Partial&lt;T&gt;  = { [K in keyof T]+?: T[K] };
+type Required&lt;T&gt; = { [K in keyof T]-?: T[K] };
+type Mutable&lt;T&gt;  = { -readonly [K in keyof T]: T[K] };</code></pre>
+
+  <p>Los modificadores se agregan con <code>+</code> y se sacan con <code>-</code>. Desde la 4.1
+    también podés <strong>renombrar</strong> claves con una cláusula <code>as</code>, y eso además
+    filtra: una clave mapeada a <code>never</code> desaparece del resultado.</p>
+
+  <div class="tslab full" data-tslab>
+    <script type="application/json">
+    {
+      "title": "Key remapping y homomorfismo",
+      "version": "tsc 7.0.2 · --strict",
+      "cases": [
+        {
+          "label": "generar una API",
+          "code": "type Setters<T> = {\n  [K in keyof T as `set${Capitalize<string & K>}`]: (v: T[K]) => void;\n};\n\ntype S = Setters<{ nombre: string; edad: number }>;\n\ndeclare const s: S;\ns.setNombre('agus');\ns.setEdad(38);\ns.setApellido('gelos');",
+          "out": "f7-mapped.ts(10,3): error TS2339: Property 'setApellido' does not exist on type 'Setters<{ nombre: string; edad: number; }>'.",
+          "status": "error",
+          "note": "La superficie de la API se <strong>genera</strong> a partir de la forma de los datos, así que no puede quedar desincronizada: agregás un campo y el setter aparece solo, con el tipo correcto. Y <code>setEdad</code> pide un <code>number</code>, no un <code>string</code>, porque el valor viaja."
+        },
+        {
+          "label": "homomórfico o no",
+          "code": "type Homo<T>   = { [K in keyof T]: T[K] };\ntype NoHomo<T> = { [K in keyof T & string]: T[K] };\n\ntype Tupla = [string, number];\n\ndeclare const h: Homo<Tupla>;\nconst sigueTupla: [string, number] = h;\nconst largo: 2 = h.length;\n\ndeclare const nh: NoHomo<Tupla>;\nconst yaNoEsTupla: [string, number] = nh;",
+          "out": "f8-homomorfico.ts(11,7): error TS2322: Type 'NoHomo<Tupla>' is not assignable to type '[string, number]'.",
+          "status": "error",
+          "note": "Un mapped type escrito directo sobre <code>keyof T</code> es <strong>homomórfico</strong>: preserva los modificadores originales y mapea tuplas a tuplas. Fijate que <code>h.length</code> sigue siendo <code>2</code>. Romper esa forma exacta, aunque sea con un <code>&amp; string</code> que parece inocuo, aplana la tupla a un objeto y el bug aparece lejísimos de donde escribiste el tipo."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <h2 id="template">Template literals: strings en el nivel de tipos</h2>
+
+  <p>Componés tipos string igual que componés valores con template literals, y combinados con
+    uniones se multiplican: <code>`${'top'|'bottom'}-${'left'|'right'}`</code> da las cuatro
+    combinaciones, chequeadas y con autocompletado. Lo impresionante es la dirección inversa: con
+    <code>infer</code> podés <strong>parsear</strong> un string en tiempo de compilación.</p>
+
+  <pre><code>type Params&lt;P extends string&gt; =
+  P extends `${string}:${infer Param}/${infer Resto}` ? Param | Params&lt;`/${Resto}`&gt;
+  : P extends `${string}:${infer Param}` ? Param
+  : never;
+
+declare function ir&lt;P extends string&gt;(ruta: P, params: Record&lt;Params&lt;P&gt;, string&gt;): void;
+
+ir('/users/:userId/posts/:postId', { userId: '1', postId: '2' });   <span class="c">// OK</span>
+ir('/users/:userId', {});</code></pre>
+
+  <pre><code><span class="c">g1-router.ts(9,22): error TS2741: Property 'userId' is missing in type '{}'</span>
+<span class="c">  but required in type 'Record&lt;"userId", string&gt;'.</span></code></pre>
+
+  <p>Eso es un router tipado en cinco líneas: <code>Params</code> recorre el string, captura cada
+    nombre de parámetro después de un <code>:</code> y recursa sobre el resto; el resultado es la
+    unión de los nombres, que después se usa como las claves obligatorias del objeto. Olvidarte un
+    parámetro pasa a ser un error de compilación que te nombra cuál falta.</p>
+
+  <aside class="side">Las cuatro únicas operaciones de string que existen a nivel de tipos son
+    <code>Uppercase</code>, <code>Lowercase</code>, <code>Capitalize</code> y
+    <code>Uncapitalize</code>, implementadas nativamente en el compilador porque no se pueden
+    expresar en el propio sistema de tipos. Todo lo demás se construye con pattern matching
+    recursivo.</aside>
+
+  <h2 id="costo">Lo que cuesta, medido</h2>
+
+  <p>El tope duro existe y lo verifiqué: una unión de <strong>90.000</strong> miembros compila, una
+    de <strong>100.000</strong> tira <code>error TS2590: Expression produces a union type that is
+    too complex to represent</code>. Cruzar tres o cuatro uniones te lleva ahí más rápido de lo que
+    parece.</p>
+
+  <p>Sobre el otro costo, el de compilación, quise ponerle número. Comparé un archivo con 200
+    llamadas al router tipado contra el mismo archivo con los tipos escritos a mano, midiendo con
+    <code>tsc --extendedDiagnostics</code>:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Versión</th><th>Instanciaciones</th><th>Check time</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Tipos a mano, 200 rutas</td><td>2.004</td><td>0,012 s</td></tr>
+        <tr><td>Router recursivo, 200 rutas de 3 params</td><td>12.487</td><td>0,016 s</td></tr>
+        <tr><td>Router recursivo, 200 rutas de 8 params</td><td>27.487</td><td>0,028 s</td></tr>
+        <tr><td>Router recursivo, 200 rutas de 15 params</td><td>48.487</td><td>0,052 s</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout note">
+    <span class="label">Lo que esperaba medir y lo que salió</span>
+    <p>Esperaba encontrar el desastre del que habla todo el mundo. Las instanciaciones sí explotan:
+      24 veces más en el caso extremo, y escalan linealmente con la profundidad de la recursión,
+      así que el mecanismo es el que se describe. Pero el reloj dice 52 milisegundos
+      para 200 rutas con 15 parámetros cada una, que es un router más grande que el de cualquier
+      app que haya visto.</p>
+    <p>Entonces la advertencia de "te va a matar el editor" es directamente cierta como mecanismo y
+      exagerada como escala: un router tipado no te va a matar nada. Lo que sí te lo mata son los
+      tipos recursivos sobre datos de tamaño arbitrario, tipo un parser de SQL a nivel de tipos, o
+      un <code>DeepPartial</code> aplicado a un modelo de dominio de trescientos campos. Si vas a
+      decir esto en una entrevista, decilo con la escala puesta: suena mucho mejor que repetir la
+      advertencia genérica.</p>
+  </div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Con <code>type EsString&lt;T&gt; = T extends string ? true : false</code>,
+      ¿qué es <code>EsString&lt;string | number&gt;</code>?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Distribuye: evalúa string y number por separado, y une true con false.">
+        boolean, porque evalúa cada miembro</button>
+      <button class="opt"
+        data-explain="Eso pasaría con [T] extends [string], que apaga la distribución y evalúa la unión entera.">
+        false, porque la unión falla</button>
+      <button class="opt"
+        data-explain="No alcanza con que un miembro cumpla: la pregunta se hace por separado a cada uno.">
+        true, porque string está adentro</button>
+      <button class="opt"
+        data-explain="never es el resultado de distribuir sobre never, que es la unión vacía. Acá hay dos miembros.">
+        never, porque los miembros discrepan</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="La señal de que una firma genérica está mal diseñada es que sus callers tengan que escribir el type argument. Casi siempre es un parámetro de tipo que solo aparece en el retorno.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q"><code>declare function parsearComo&lt;T&gt;(s: string): T</code>. El caller no
+      anota nada. ¿Qué infiere el compilador para <code>T</code>?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="La inferencia sale de los argumentos, y T no aparece en ninguno: cae al constraint o a unknown.">
+        unknown: no hay de dónde inferir</button>
+      <button class="opt"
+        data-explain="El parámetro está tipado string de forma fija: no participa de la inferencia de T.">
+        string, por el tipo del parámetro</button>
+      <button class="opt"
+        data-explain="Solo caería en any si el retorno estuviera declarado any, que no es el caso.">
+        any, igual que lo hace JSON.parse</button>
+      <button class="opt"
+        data-explain="La declaración es válida y compila: el problema aparece recién en el call site.">
+        Error al declarar la función genérica</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">En un mapped type con cláusula <code>as</code>, una de las claves se mapea a
+      <code>never</code>. ¿Qué pasa con esa propiedad?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Mapear una clave a never la elimina: así se filtran propiedades, por ejemplo las que son funciones.">
+        La clave desaparece del tipo resultante</button>
+      <button class="opt"
+        data-explain="El never va en la posición de la clave, no del valor: la propiedad no queda, se va.">
+        La clave queda con valor never</button>
+      <button class="opt"
+        data-explain="Las demás claves quedan intactas: el filtrado es por propiedad, no global.">
+        Todo el mapped type queda never</button>
+      <button class="opt"
+        data-explain="No hay error: es el mecanismo previsto para filtrar claves en un mapped type.">
+        El compilador falla con error TS2344</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <p>Para <em>"explicame genéricos y constraints. ¿Cómo diseñás una API genérica que infiera
+    bien?"</em>. Los beats 5 y 6 son los que te dejan contestar de paso las preguntas de
+    condicionales y mapped types, que suelen venir enganchadas.</p>
+
+  <ol class="beat-index">
+    <li>Un genérico es un cable</li>
+    <li>La regla de las dos apariciones</li>
+    <li>Constraints: seguridad adentro sin perder afuera</li>
+    <li>La inferencia sale de los argumentos</li>
+    <li>Condicionales: el <code>if</code>, y la distribución</li>
+    <li>Mapped types: el <code>for</code></li>
+    <li>Lo que cuesta</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Un genérico es un cable.</b> La gente los explica como reuso, escribir una función que
+      sirva para muchos tipos, y eso es cierto pero se pierde el punto. Lo que hacen de verdad es
+      preservar información. Si tipás una función de <code>any</code> a <code>any</code>, sirve
+      para todo y destruye todo lo que el compilador sabía: el caller le pasa un
+      <code>User</code> y recibe un <code>any</code>. Con un parámetro de tipo, ese tipo viaja de
+      la entrada a la salida. El genérico es el cable que conecta las dos posiciones.</p>
+
+    <p><b>La regla de las dos apariciones.</b> De esa idea sale el criterio de diseño directo: un
+      parámetro de tipo se gana su lugar cuando aparece en dos o más posiciones de la firma. Si
+      aparece una sola vez no está conectando nada, y lo que corresponde es borrarlo y usar el
+      constraint directamente. Es lo que cuento cuando reviso una firma genérica: cuántas veces
+      aparece cada parámetro.</p>
+
+    <p><b>Constraints: seguridad adentro sin perder afuera.</b> Un constraint con
+      <code>extends</code> restringe qué se puede pasar, pero sigue recordando el tipo exacto que
+      pasaron, y esa distinción es la que importa. <code>T extends TieneLargo</code> significa que
+      adentro de la función podés leer <code>length</code> con seguridad, y que afuera el caller
+      igual recupera su tipo preciso y no el constraint. El par canónico es
+      <code>K extends keyof T</code>, que te da un accesor donde pasar una clave válida devuelve
+      exactamente el tipo de esa propiedad, y pasar una inválida es un error que además te lista
+      las válidas. Ese patrón está atrás de <code>get</code>, de <code>pick</code> y de casi
+      cualquier utility de objetos.</p>
+
+    <p><b>La inferencia sale de los argumentos.</b> Y de ahí el error de diseño más común: un
+      parámetro de tipo que solo aparece en la posición de retorno. No hay nada de dónde
+      inferirlo, así que cae a su constraint o a <code>unknown</code> y cada caller tiene que
+      anotar a mano. Si tu función genérica obliga a escribir el type argument, es un problema de
+      la firma. Dos herramientas para dirigir la inferencia: los parámetros de tipo con default,
+      que resuelven el caso común sin que nadie escriba nada, y <code>NoInfer</code>, que llegó en
+      la 5.4 y saca una posición del proceso, así podés hacer que el tipo salga de la lista de
+      valores y el default se chequee contra eso en vez de ensanchar para acomodar a los dos.</p>
+
+    <p><b>Condicionales: el <code>if</code>, y la distribución.</b> <code>T extends U ? X : Y</code>
+      es un ternario evaluado en tiempo de compilación, e <code>infer</code> es el pattern
+      matching: captura una parte de lo que matcheó para usarla en la rama verdadera, que es cómo
+      están hechos <code>ReturnType</code>, <code>Parameters</code> y <code>Awaited</code>. Lo que
+      hay que saber sí o sí es la distribución: si lo que testeás es un parámetro de tipo pelado y
+      le pasás una unión, el condicional se aplica a cada miembro por separado y los resultados se
+      vuelven a unir. O sea que se comporta como un map, no como un test, y por eso preguntar si
+      <code>string | number</code> es string te devuelve <code>boolean</code> en vez de
+      <code>false</code>. Para apagarla se envuelven los dos lados en una tupla de un elemento,
+      <code>[T] extends [U]</code>, que parece un hack y es la forma oficial. Y un caso borde que
+      muerde escribiendo helpers: distribuir sobre <code>never</code> da <code>never</code>,
+      porque <code>never</code> es la unión vacía.</p>
+
+    <p><b>Mapped types: el <code>for</code>.</b> Iteran las claves de un tipo y producen una
+      propiedad por cada una, y con eso <code>Partial</code>, <code>Required</code>,
+      <code>Readonly</code>, <code>Pick</code> y <code>Record</code> dejan de ser magia: son tres
+      líneas cada uno. Los modificadores se agregan con más y se sacan con menos, así que
+      <code>Required</code> es un <code>-?</code>. Desde la 4.1 se pueden renombrar las claves con
+      <code>as</code>, y eso además filtra, porque una clave mapeada a <code>never</code>
+      desaparece. Combinado con template literal types podés generar una superficie de API entera
+      a partir de una forma de datos, y como está computada no puede quedar desincronizada. La
+      sutileza es el homomorfismo: escrito directo sobre <code>keyof T</code> preserva
+      modificadores y mapea tuplas a tuplas; si rompés esa forma exacta, una tupla se aplana a un
+      objeto con claves numéricas y el bug aparece lejos de donde escribiste el tipo.</p>
+
+    <p><b>Lo que cuesta.</b> Dos costos, y prefiero decirlos con número. El primero es un tope
+      duro: verifiqué que una unión de 90.000 miembros compila y una de 100.000 tira
+      <code>TS2590</code>, y cruzando tres o cuatro uniones con template literals llegás ahí
+      rápido. El segundo es el tiempo de chequeo, y ahí soy menos alarmista de lo habitual: medí
+      un router tipado con parsing recursivo de strings y las instanciaciones se multiplican por
+      24, pero 200 rutas de 15 parámetros cada una se chequean en 52 milisegundos. Lo que duele de
+      verdad son los tipos recursivos sobre datos de tamaño arbitrario. Y hay un tercer costo, que
+      es el que más veces vi hacer daño: los mensajes de error. Una API muy genérica produce
+      errores de cuarenta líneas, y quien los enfrenta agrega un <code>any</code> y sigue, con lo
+      cual tus tipos no lograron nada. Cuando diseño algo genérico escribo a propósito una llamada
+      mal y miro qué dice el editor. Si el error es ilegible, el diseño está mal por más elegante
+      que se vea la firma.</p>
+  </div>
+
+  <h2 id="norepetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"Los genéricos sirven para reusar código"</td>
+          <td>"Sirven para no perder información: conectan el tipo de entrada con el de salida.
+            Si el parámetro aparece una sola vez, no conecta nada"</td>
+        </tr>
+        <tr>
+          <td>"Un condicional evalúa si el tipo cumple la condición"</td>
+          <td>"Si el tipo testeado es un parámetro pelado y le llega una unión, se evalúa por
+            miembro y se unen los resultados. Eso es la distribución"</td>
+        </tr>
+        <tr>
+          <td>"<code>[T] extends [U]</code> es un truco raro"</td>
+          <td>"Es la forma oficial de apagar la distribución y evaluar la unión como una sola
+            cosa. También arregla el caso de <code>never</code>"</td>
+        </tr>
+        <tr>
+          <td>"<code>Awaited</code> es <code>T extends Promise&lt;infer V&gt; ? V : T</code>"</td>
+          <td>"Esa versión saca una sola capa. <code>Awaited</code> es recursivo, por eso maneja
+            una promesa de promesa"</td>
+        </tr>
+        <tr>
+          <td>"Los tipos recursivos hacen lento al compilador"</td>
+          <td>"Multiplican las instanciaciones por 24 en mi medición, y aun así un router de 200
+            rutas se chequea en 52 ms. Duele con datos de tamaño arbitrario"</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://www.typescriptlang.org/docs/handbook/2/conditional-types.html">TypeScript
+      Handbook · Conditional Types</a>. Es la página que explica la distribución con el ejemplo
+      exacto que se pregunta, y de paso <code>infer</code>. Leela junto con
+      <a href="https://www.typescriptlang.org/docs/handbook/2/mapped-types.html">Mapped Types</a>
+      y <a href="https://www.typescriptlang.org/docs/handbook/2/template-literal-types.html">Template
+      Literal Types</a>, que son cortas y encadenan.</p>
+    <p>Para el costo de compilación, la
+      <a href="https://github.com/microsoft/TypeScript/wiki/Performance">guía
+      de Performance del repo de microsoft/TypeScript</a> es la fuente honesta: dice qué medir
+      (<code>--extendedDiagnostics</code>, el conteo de instanciaciones) en vez de dar reglas
+      genéricas. Es de donde saqué cómo hacer las mediciones de esta lección.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Pedime el ejercicio de pizarrón.</strong> Te doy un utility type que no exista en
+      la standard library, por ejemplo "todas las claves de <code>T</code> cuyo valor sea una
+      función" o "hacer opcionales solo estas tres claves", y lo escribís en voz alta explicando
+      cada pieza. Es la forma más rápida de que las cuatro herramientas de esta lección dejen de
+      ser teoría.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0203-type-interface-derivar.html">&larr; Lección 0203</a>
+    <a class="primary" href="0205-modelar-dominio.html">Siguiente: modelar el dominio &rarr;</a>
+    <a href="../reference/typescript.html">Referencia: TypeScript</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/typescript-lab.js"></script>

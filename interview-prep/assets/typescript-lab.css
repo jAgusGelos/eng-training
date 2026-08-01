@@ -1,0 +1,128 @@
+/* ============================================================================
+   typescript-lab.css · el "banco de pruebas del compilador".
+
+   Muestra un snippet en varias variantes y, al lado, la SALIDA REAL de tsc
+   para esa variante. Todo lo que aparece en el panel de salida se capturó
+   corriendo el compilador, no está escrito a mano.
+
+   Depende de los tokens de course.css. Se monta con typescript-lab.js.
+   ========================================================================= */
+
+.tslab {
+  border: 1px solid var(--rule-hard);
+  border-radius: var(--radius);
+  background: var(--paper-sunk);
+  margin: 1.75rem 0;
+  overflow: hidden;
+}
+
+.tslab-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 0.8rem;
+  padding: 0.55rem 0.9rem;
+  border-bottom: 1px solid var(--rule);
+  background: var(--paper);
+  font-family: var(--sans);
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--ink-faint);
+}
+.tslab-head .tslab-ver {
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  color: var(--ink-faint);
+  opacity: 0.85;
+}
+
+.tslab-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.7rem 0.9rem 0;
+}
+.tslab-tab {
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.3;
+  padding: 0.34rem 0.7rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+.tslab-tab:hover { border-color: var(--accent); color: var(--accent); }
+.tslab-tab.is-on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.tslab-body { padding: 0.8rem 0.9rem 1rem; }
+
+.tslab-body pre {
+  margin: 0 0 0.7rem;
+  background: var(--paper);
+}
+
+/* Panel de salida del compilador */
+.tslab-out {
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  border-radius: var(--radius);
+  border-left: 3px solid var(--rule-hard);
+  background: var(--paper);
+  padding: 0.6rem 0.8rem;
+  margin: 0;
+}
+.tslab-out.is-ok  { border-left-color: var(--good); color: var(--good); }
+.tslab-out.is-err { border-left-color: var(--bad);  color: var(--bad); }
+
+.tslab-outlabel {
+  display: block;
+  font-family: var(--sans);
+  font-size: 0.63rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--ink-faint);
+  margin: 0 0 0.35rem;
+}
+
+.tslab-note {
+  font-family: var(--sans);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  margin: 0.7rem 0 0;
+}
+.tslab-note strong { color: var(--ink); }
+.tslab-note code { font-size: 0.86em; }
+
+.tslab-case + .tslab-case { margin-top: 1.4rem; }
+
+/* Sin JavaScript, o antes de montar, no se ve una caja vacía. */
+.tslab:empty { display: none; }
+
+/* Al imprimir se muestran TODAS las variantes: en papel no hay solapas que
+   tocar, y el valor del componente es la comparación entre ellas. */
+@media print {
+  .tslab { break-inside: avoid; }
+  .tslab-tabs { display: none; }
+  .tslab-out { border-left-width: 2px; }
+  .tslab-case[hidden] { display: block !important; }
+  .tslab-case + .tslab-case {
+    margin-top: 1rem;
+    padding-top: 1rem;
+    border-top: 1px dotted var(--rule-hard);
+  }
+}

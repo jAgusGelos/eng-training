@@ -1,0 +1,89 @@
+{
+  "tema": "nestjs",
+  "rango": "07xx",
+  "verificado_contra": {
+    "nest": "11.1.28",
+    "node": "v25.1.0",
+    "express": "5.2.1",
+    "fastify": "5.10.0",
+    "class_validator": "0.15.1",
+    "class_transformer": "0.5.1",
+    "rxjs": "7.8.2",
+    "zod": "4.4.3",
+    "nestjs_schedule": "6.1.3",
+    "typescript": "7.0.2"
+  },
+  "lecciones": [
+    {
+      "file": "lessons/0701-modulos-y-contenedor-di.html",
+      "titulo": "Módulos y el contenedor de DI",
+      "resumen": "Cómo TypeScript emite design:paramtypes y por qué de ese hecho salen todas las reglas de la inyección, incluido el diagnóstico de los dos errores de arranque.",
+      "minutos": 16,
+      "corpus": ["nestjs-01", "nestjs-02", "nestjs-06"]
+    },
+    {
+      "file": "lessons/0702-providers-custom-y-scopes.html",
+      "titulo": "Providers custom y los tres scopes",
+      "resumen": "Las cuatro formas de bindear un token, la factory async como arranque fail-fast, y el contagio del scope REQUEST medido en objetos y en latencia.",
+      "minutos": 17,
+      "corpus": ["nestjs-03", "nestjs-04"]
+    },
+    {
+      "file": "lessons/0703-ciclo-de-vida-request.html",
+      "titulo": "El ciclo de vida de un request",
+      "resumen": "Las diez etapas con la salida real de consola, por qué guards van antes que pipes, y la estrategia de errores que deja al service sin saber qué es un código HTTP.",
+      "minutos": 19,
+      "corpus": ["nestjs-07", "nestjs-09", "nestjs-10", "nestjs-11"]
+    },
+    {
+      "file": "lessons/0704-validacion-config-modulos-dinamicos.html",
+      "titulo": "Validación, configuración y módulos dinámicos",
+      "resumen": "Los dos bordes donde conviene fallar temprano, con la matriz medida de ValidationPipe y el schema de config que dejaba pasar una URL rota.",
+      "minutos": 18,
+      "corpus": ["nestjs-05", "nestjs-08", "nestjs-12"]
+    },
+    {
+      "file": "lessons/0705-persistencia-testing-estructura.html",
+      "titulo": "Persistencia, testing y estructura",
+      "resumen": "Por qué en Nest los bugs que llegan a producción son de cableado, el mismo request dando 201 y 400, y dónde va el límite de una transacción.",
+      "minutos": 18,
+      "corpus": ["nestjs-13", "nestjs-14", "nestjs-20"]
+    },
+    {
+      "file": "lessons/0706-fuera-del-request-y-performance.html",
+      "titulo": "Fuera del request, y dónde se va el tiempo",
+      "resumen": "Transportes, colas, GraphQL y WebSockets comparten el modo de falla silencioso, y los tres números que muestran dónde se va el tiempo de verdad.",
+      "minutos": 21,
+      "corpus": ["nestjs-15", "nestjs-16", "nestjs-17", "nestjs-18", "nestjs-19"]
+    }
+  ],
+  "referencia": "reference/nestjs.html",
+  "componentes_nuevos": [
+    {
+      "archivos": ["assets/nestjs-lifecycle.css", "assets/nestjs-lifecycle.js"],
+      "activadores": ["data-nlc", "data-nbar"],
+      "que_hace": "Dos componentes en un par de archivos. data-nlc monta el recorrido paso a paso de las 10 etapas del ciclo de vida, con tres escenarios y la salida literal de la consola de una app real. data-nbar monta barras horizontales para mediciones, con tres sets de datos cargados: fastify, bloqueo y scopes.",
+      "usado_en": ["lessons/0702-providers-custom-y-scopes.html", "lessons/0703-ciclo-de-vida-request.html", "lessons/0706-fuera-del-request-y-performance.html"],
+      "promovible": "Las barras (data-nbar) sirven para cualquier tema que mida algo. Si te parece, se pueden sacar a un assets/bench-bars.{css,js} compartido, dejando los datos inline en el HTML en vez de en un registro dentro del JS. El recorrido del ciclo de vida es específico de Nest y no vale la pena generalizarlo."
+    },
+    {
+      "archivos": ["assets/nestjs-dtree.js"],
+      "activadores": ["data-ndtree"],
+      "que_hace": "Árboles de decisión del tema. Seis registrados: nest-di-error, nest-scope, nest-validacion, nest-transporte, nest-tiempo-real y nest-arquitectura. No trae CSS propio: reusa las clases .dtree* que ya están en course.css.",
+      "usado_en": ["lessons/0701-modulos-y-contenedor-di.html", "lessons/0702-providers-custom-y-scopes.html", "lessons/0704-validacion-config-modulos-dinamicos.html", "lessons/0705-persistencia-testing-estructura.html", "lessons/0706-fuera-del-request-y-performance.html"],
+      "promovible": "Sí, y conviene. El motor es idéntico al de assets/decision-tree.js: lo dupliqué a propósito para no editar un asset compartido con siete sesiones corriendo en paralelo. Ver notas_para_el_orquestador."
+    }
+  ],
+  "otros_outputs": [
+    "research/resources-nestjs.md",
+    "learning-records/nestjs-0001-lo-que-revelo-medirlo.md"
+  ],
+  "verificacion": {
+    "render": "Las 7 páginas se renderizaron con google-chrome --headless=new --dump-dom y se confirmó en el DOM que montan los componentes de JS: .nlc-stage x20 en la 0703, .nbar-fill en 0702 y 0706, .dtree-head en 0701, 0702, 0704, 0705 y 0706 (dos), y el toggle de tema y el feedback de los quizzes en las 7.",
+    "quizzes": "18 quizzes, 72 opciones. Todas las opciones de cada quiz tienen la misma cantidad de palabras, contado por script sobre el texto sin tags.",
+    "em_dashes": 0,
+    "links_internos_rotos": 0,
+    "containers_levantados": 0
+  },
+  "notas_para_el_orquestador": "Tres cosas. (1) assets/nestjs-dtree.js duplica el motor de assets/decision-tree.js con otro registro de árboles y otro atributo (data-ndtree). No lo unifiqué porque decision-tree.js está en la lista de intocables y hay siete sesiones más escribiendo. Lo limpio sería que decision-tree.js acepte árboles registrados desde afuera, o que lea un <script type=\"application/json\"> inline; ahí las lecciones 07xx pasan a data-dtree y nestjs-dtree.js se borra. Si otras sesiones hicieron lo mismo con su prefijo, conviene resolverlo de una para todas. (2) La 0706 quedó en 21 minutos, un minuto sobre la banda de 12 a 20. Fue deliberado: cubre cinco preguntas del corpus y recortar significaba sacar el porqué de alguna, contra el feedback registrado en NOTES.md de que la claridad manda sobre la duración. Si preferís respetar la banda, el corte natural es sacar la sección de performance a una 0707 propia (los datos y el componente ya están armados y son independientes). (3) El corpus de NestJS tiene dos afirmaciones cuantitativas que no sobreviven a una medición y una inconsistencia interna, todas documentadas en el learning record. Si en algún momento se regenera el video o el PDF desde content/nestjs-*.json, conviene corregir el JSON primero."
+}

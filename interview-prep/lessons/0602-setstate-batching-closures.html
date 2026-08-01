@@ -1,0 +1,434 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0602 · setState, batching y stale closures</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/react-lab.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0602 · React</p>
+    <h1><code>setState</code>, batching y stale closures</h1>
+    <p class="standfirst">Una sola idea explica el clásico de los tres <code>setCount</code>, el
+      <code>console.log</code> que imprime el valor viejo y el <code>setInterval</code> que se
+      quedó en el pasado: cada render tiene su propia foto del mundo, y esa foto no se actualiza
+      nunca.</p>
+    <div class="meta-row">
+      <span>18 minutos</span>
+      <span>Corpus: <code>react-02</code>, <code>react-04</code></span>
+      <span>Medido con React 19.2.8</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">La pregunta que se hace en todas las entrevistas</h2>
+
+  <p>Hay una pregunta que aparece tanto que ya es un lugar común, y aun así la mitad de la gente
+    la contesta mal:</p>
+
+  <pre><code>const [count, setCount] = useState(0);
+
+function onClick() {
+  setCount(count + 1);
+  setCount(count + 1);
+  setCount(count + 1);
+  console.log(count);
+}</code></pre>
+
+  <p>Dos preguntas: cuánto vale <code>count</code> al final, y qué imprime el
+    <code>console.log</code>. Contestar "tres y tres" es lo intuitivo y está mal en las dos.
+    Contestar "uno y cero" sin poder explicar por qué te alcanza para el 60% de las entrevistas y
+    para ninguna buena.</p>
+
+  <p>Lo que están midiendo es si tenés el modelo mental correcto, no si te acordás del resultado.
+    De ese modelo salen después los stale closures, el batching y la mitad de los bugs de
+    effects.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Contestá antes de seguir, en voz alta: ¿qué hace el setter cuando lo
+      llamás? Y después: si llamás tres setters distintos en un mismo handler, ¿cuántos renders
+      hay?</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>Si dijiste "actualiza el estado", ahí está el problema. El setter <strong>no modifica
+        ninguna variable</strong>: encola un pedido de render. La variable que tenés en la mano es
+        una constante de este render y va a valer lo mismo hasta que este render muera.</p>
+      <p>Y sobre los renders: uno. Lo medí con tres setters distintos en un handler y con los
+        mismos tres adentro de un <code>setTimeout</code>. Un render en los dos casos.</p>
+    </div>
+  </div>
+
+  <h2 id="snapshot">Cada render es una foto</h2>
+
+  <p>El modelo que hace que todo encaje: cuando React llama a tu componente, la función corre de
+    arriba abajo y crea sus constantes. <code>count</code> es una <code>const</code> de
+    <em>ese</em> render en particular. No es una variable que se actualiza: es un valor congelado
+    en el momento en que ese render empezó.</p>
+
+  <p>Llamar al setter no toca esa constante. Le pide a React que vuelva a llamar a tu función, y
+    esa nueva llamada va a crear <strong>constantes nuevas</strong>, con valores nuevos. Son dos
+    ejecuciones distintas de la misma función, cada una con su propio universo de valores.</p>
+
+  <p>Con eso, mirá qué pasa paso por paso:</p>
+
+  <div class="rlab full" data-rendertrace="tres-setters"></div>
+
+  <p>El <code>console.log</code> imprime cero porque el handler vive adentro del render donde
+    <code>count</code> vale cero. Y el resultado es uno porque las tres llamadas encolaron el
+    mismo número: <code>0 + 1</code>, tres veces.</p>
+
+  <h3>La forma funcional resuelve otra cosa</h3>
+
+  <p>El arreglo es pasarle una función al setter en vez de un valor ya calculado. Esa función
+    recibe el valor que dejó la anterior en la cola, no el del closure. Nunca lee
+    <code>count</code>, así que no hay nada que pueda estar viejo:</p>
+
+  <div class="rlab full" data-rendertrace="tres-updaters"></div>
+
+  <p>La diferencia entre los dos casos es de dónde sale el valor: del closure del render, o de la
+    cola de updates. Es una sola línea de diferencia y da 1 contra 3. Lo corrí para confirmarlo:
+    <code>setCount(count + 1)</code> tres veces terminó en <strong>1</strong>, y
+    <code>setCount(c =&gt; c + 1)</code> tres veces terminó en <strong>3</strong>. Un render en
+    los dos casos.</p>
+
+  <aside class="side">La regla práctica: si el valor nuevo <strong>depende del viejo</strong>,
+    forma funcional. Si es un valor nuevo que no mira el anterior, como
+    <code>setNombre(input)</code>, la forma directa está perfecta.</aside>
+
+  <h2 id="batching">Batching: por qué agrupa</h2>
+
+  <p>React junta todas las actualizaciones que ocurren en el mismo tick y hace
+    <strong>un solo re-render</strong> con el estado final. Tres setters distintos en un handler
+    son un render, no tres. Lo medí:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Dónde ocurren los tres <code>set</code></th><th>Renders</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>En un <code>onClick</code> de React</td><td><strong>1</strong></td></tr>
+        <tr><td>Adentro de un <code>setTimeout</code></td><td><strong>1</strong></td></tr>
+        <tr><td>Adentro del <code>.then</code> de una promesa</td><td><strong>1</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Los últimos dos casos son el cambio de React 18. Antes, el batching solo pasaba dentro de los
+    handlers de React: una función async que actualizaba tres estados producía tres renders. El
+    blog de React 18 lo dice sin vueltas: <em>"only React events were batched. Updates inside of
+    promises, setTimeout, native event handlers, or any other event were not batched"</em>.
+    Ahora se agrupa en todos lados.</p>
+
+  <div class="callout key">
+    <span class="label">El bailout, que se pregunta poco y explica mucho</span>
+    <p>React compara el estado nuevo con el actual usando <code>Object.is</code> y si son el mismo
+      se saltea el re-render. Lo medí en los tres casos:</p>
+    <pre><code>setN(5)              <span class="c">// cuando ya vale 5   -> 0 renders</span>
+setItems(items)      <span class="c">// misma referencia   -> 0 renders</span>
+items.push(99); setItems(items)   <span class="c">// -> 0 renders</span></code></pre>
+    <p>El tercero es el que importa. Mutaste el array, ahora tiene cuatro elementos, y la pantalla
+      sigue mostrando <strong>3</strong>. No es un bug de React: el contenido cambió pero la
+      referencia no, así que React concluye, con razón, que no pasó nada. Es el bailout haciendo
+      su trabajo sobre datos que rompieron la regla de inmutabilidad.</p>
+    <p>Con una salvedad de la doc que conviene conocer: <em>"in some cases React may still need to
+      call your component before skipping the children"</em>. O sea que el bailout garantiza que
+      no se propaga hacia abajo, no que tu función nunca se vuelva a llamar.</p>
+  </div>
+
+  <h3>Un padre que renderiza, renderiza a sus hijos</h3>
+
+  <p>Cuando un componente re-renderiza, todos sus hijos re-renderizan también, tengan props nuevas
+    o no. Eso es normal y casi siempre barato. Lo medí: un click en el padre, un render del hijo,
+    aunque el hijo no reciba nada que haya cambiado.</p>
+
+  <p>Salvo por un caso que sorprende y que conviene tener a mano, porque es el argumento más
+    fuerte a favor de la composición:</p>
+
+  <pre><code><span class="c">// el hijo re-renderiza cuando el padre cambia de estado</span>
+function Padre() {
+  const [n, setN] = useState(0);
+  return &lt;div&gt;&lt;Boton onClick={...} /&gt;&lt;Hijo /&gt;&lt;/div&gt;;
+}
+
+<span class="c">// el hijo NO re-renderiza: llega ya creado desde arriba</span>
+function App()  { return &lt;Padre&gt;&lt;Hijo /&gt;&lt;/Padre&gt;; }
+function Padre({ children }) {
+  const [n, setN] = useState(0);
+  return &lt;div&gt;&lt;Boton onClick={...} /&gt;{children}&lt;/div&gt;;
+}</code></pre>
+
+  <p>Medido: <strong>1 render del hijo</strong> en el primer caso, <strong>0</strong> en el
+    segundo. El elemento de <code>children</code> se creó en <code>App</code>, que no
+    re-renderizó, así que es el mismo objeto de antes y React lo saltea. Es
+    <code>memo</code> gratis, sin <code>memo</code>. La misma composición que evita prop drilling
+    en la <a href="0006-context-costo.html">lección 06</a> también evita re-renders.</p>
+
+  <h2 id="stale">El stale closure</h2>
+
+  <p>Todo lo anterior es la mitad de la historia. La otra mitad: si cada render crea funciones
+    nuevas que cierran sobre los valores de ese render, ¿qué pasa cuando una de esas funciones
+    <strong>sobrevive al render que la creó</strong>?</p>
+
+  <div class="rlab full" data-rendertrace="intervalo-viejo"></div>
+
+  <p>Lo corrí con cinco clicks: la pantalla mostraba <code>5</code> y el interval imprimió
+    <code>[0, 0, 0, 0, 0, 0]</code>. No es que el valor se haya puesto viejo con el tiempo. Hay
+    dos valores distintos coexistiendo, y el callback quedó atado al que ya nadie mira.</p>
+
+  <p>El patrón se repite en todo lo que dura más que un render: un <code>setInterval</code>, un
+    listener de <code>window</code>, una suscripción a un WebSocket, un callback que le pasaste a
+    una librería que no es de React.</p>
+
+  <h3>Los tres arreglos, con lo que cuesta cada uno</h3>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Arreglo</th><th>Cómo</th><th>Lo que medí</th><th>El costo</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>1. Sacar la dependencia</strong></td>
+          <td><code>setCount(c =&gt; c + 1)</code></td>
+          <td>Contó bien: <strong>6</strong> en 65 ms, con deps <code>[]</code></td>
+          <td>Solo sirve si lo único que hacés es derivar del valor anterior</td>
+        </tr>
+        <tr>
+          <td><strong>2. Declararla</strong></td>
+          <td><code>}, [count]);</code></td>
+          <td>5 clicks, <strong>5 intervals creados y 5 cleanups</strong></td>
+          <td>Rearma la suscripción en cada cambio. Para un timer, lo reinicia</td>
+        </tr>
+        <tr>
+          <td><strong>3. Un ref con el último valor</strong></td>
+          <td><code>latest.current = count</code></td>
+          <td>Vio <strong>[5,5,5,5,5,5]</strong>, con <strong>1</strong> interval creado</td>
+          <td>Sale de la reactividad: nada re-renderiza cuando cambia</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>El orden en que los pruebo es ese, y no es arbitrario. <strong>Sacar una dependencia siempre
+    gana a administrarla</strong>: si el callback no necesita saber el valor actual, no hay nada
+    que pueda quedar viejo. El segundo es correcto siempre, y el precio es concreto: cinco clicks,
+    cinco intervals nuevos. Para un timer eso significa que el reloj se reinicia en cada click,
+    que suele ser inaceptable.</p>
+
+  <p>El tercero es el que hay que saber para código real de WebSockets, y también el que más se
+    abusa. Su forma canónica es esta:</p>
+
+  <pre><code>const latest = useRef(onEvent);
+useEffect(() =&gt; { latest.current = onEvent; });   <span class="c">// cada render</span>
+
+useEffect(() =&gt; {
+  const h = (e) =&gt; latest.current(e);             <span class="c">// siempre el último</span>
+  socket.addEventListener('message', h);
+  return () =&gt; socket.removeEventListener('message', h);
+}, [socket]);                                     <span class="c">// no re-suscribe</span></code></pre>
+
+  <p>Suscripción estable con comportamiento fresco, que es lo que necesitan las conexiones largas.
+    Lo confirmé: un solo interval creado, y viendo siempre el valor actual.</p>
+
+  <div class="callout trap">
+    <span class="label">Dónde me parece que se pasa de rosca</span>
+    <p>El ref es una escape hatch y se usa mucho como forma de callar al linter de dependencias.
+      Eso produce componentes que <strong>silenciosamente no se actualizan</strong>, que es un bug
+      peor que el original porque no tiene mensaje de error. El stale closure al menos te da un
+      valor obviamente viejo; el ref mal puesto te da una pantalla que simplemente no cambia.</p>
+    <p>Mi regla: el ref para suscripciones de vida larga donde re-suscribir es caro de verdad.
+      Nunca como respuesta general a un warning de <code>exhaustive-deps</code>. Si estoy peleando
+      seguido con las dependencias, lo que está mal es de quién es ese estado, no el linter.</p>
+  </div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Tres <code>setCount(count + 1)</code> seguidos en un handler, con
+      <code>count</code> en 0. ¿Cómo termina?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Las tres llamadas leen el mismo count del closure y encolan 1, y React agrupa todo en un render.">
+        Queda en uno, con un solo render</button>
+      <button class="opt"
+        data-explain="Eso pasaría con la forma funcional, que lee la cola en vez del closure.">
+        Queda en tres, con un solo render</button>
+      <button class="opt"
+        data-explain="React agrupa las tres actualizaciones del mismo tick: medido, un solo render.">
+        Queda en tres, con tres renders seguidos</button>
+      <button class="opt"
+        data-explain="El valor final es uno, pero no hay tres renders: el batching los junta.">
+        Queda en uno, con tres renders seguidos</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="El cambio llegó en React 18. Antes, ese mismo código producía tres renders, y por eso todavía circula la idea de que el batching solo pasa en handlers de React.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Tres setters distintos adentro de un <code>setTimeout</code>, en React 19.
+      ¿Cuántos renders?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Desde React 18 el batching es automático en cualquier contexto: medido, un render.">
+        Un solo render, por el batching automático</button>
+      <button class="opt"
+        data-explain="Eso era React 17: fuera de los handlers de React no se agrupaba nada.">
+        Tres renders, porque el batching quedó afuera</button>
+      <button class="opt"
+        data-explain="No hay prioridades acá: sin transiciones, las tres actualizaciones son urgentes.">
+        Dos renders, uno urgente y otro diferido</button>
+      <button class="opt"
+        data-explain="El estado sí cambia, así que el bailout de Object.is no aplica.">
+        Ningún render, porque el estado no cambió</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Un <code>setInterval</code> con deps <code>[]</code> tiene que incrementar un
+      contador. ¿Cuál es el mejor arreglo?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Si el callback no lee el estado actual, no hay nada que pueda quedar viejo: sacar la dependencia gana a administrarla.">
+        Usar el updater funcional y no leerlo</button>
+      <button class="opt"
+        data-explain="Es correcto, pero recrea el interval en cada cambio: medido, cinco clicks dieron cinco intervals.">
+        Agregar count a las dependencias del effect</button>
+      <button class="opt"
+        data-explain="Sirve para suscripciones caras de rehacer, pero acá es escape hatch innecesaria.">
+        Guardar count en un ref y leerlo</button>
+      <button class="opt"
+        data-explain="Un intervalo no lo dispara el usuario: no hay handler donde ponerlo.">
+        Sacar el effect y usar un handler</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Qué hace el setter</li>
+    <li>El state es un snapshot</li>
+    <li>Por qué tres suman uno</li>
+    <li>Por qué React agrupa</li>
+    <li>El stale closure</li>
+    <li>Los tres arreglos</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Qué hace el setter.</b> Llamar al setter no modifica ninguna variable: encola una
+      actualización y le pide a React que vuelva a renderizar. Por eso si leés la variable de
+      estado en la línea siguiente te da el valor viejo. No es que React tarde en actualizar: es
+      que esa variable es una constante capturada por el closure de este render y no va a cambiar
+      mientras este render exista.</p>
+
+    <p><b>El state es un snapshot.</b> El modelo que hace que todo encaje es que cada render es
+      una foto. Cuando React llama a tu componente, la función crea constantes con los valores de
+      ese render, y todas las funciones que se crean adentro cierran sobre esas constantes. Un
+      render posterior es otra ejecución de la misma función, con constantes nuevas. Son dos
+      universos distintos que conviven, y la confusión aparece cuando algo de uno sigue vivo
+      mientras el otro ya está en pantalla.</p>
+
+    <p><b>Por qué tres suman uno.</b> Con eso, el clásico se explica solo. Tres
+      <code>setCount(count + 1)</code> leen el mismo <code>count</code>, que vale cero en las tres
+      líneas, calculan cero más uno y encolan el valor uno tres veces. Gana la última y queda en
+      uno. La forma funcional arregla eso porque cada updater recibe el valor que dejó el anterior
+      en la cola, no el del closure: cero, uno, dos, tres. Lo corrí y da uno y tres, con un solo
+      render en los dos casos. La regla que uso es: si el valor nuevo depende del viejo, forma
+      funcional.</p>
+
+    <p><b>Por qué React agrupa.</b> React junta todas las actualizaciones del mismo tick en un
+      solo re-render con el estado final. Tres setters distintos en un handler son un render.
+      Desde React 18 eso pasa en todos lados, incluidos <code>setTimeout</code>, promesas y
+      listeners nativos, que antes producían un render cada uno. Lo medí en los tres contextos y
+      dio un render en todos. El costo es que no podés observar los estados intermedios, y eso es
+      deseable: previene el tearing, o sea que distintas partes de la pantalla se pinten con datos
+      inconsistentes porque leyeron el estado en momentos distintos.</p>
+
+    <p><b>El stale closure.</b> El otro lado de la moneda del snapshot. Si cada render crea
+      funciones que cierran sobre los valores de ese render, una función que sobrevive al render
+      que la creó sigue viendo esos valores para siempre. El caso canónico es un
+      <code>setInterval</code> registrado en un effect con la lista de dependencias vacía: el
+      callback nació en el primer render, cerró sobre <code>count</code> valiendo cero, y como el
+      effect nunca se vuelve a correr, nunca se crea un callback nuevo. Lo corrí con cinco clicks:
+      la pantalla decía cinco y el interval imprimió cero seis veces seguidas.</p>
+
+    <p><b>Los tres arreglos.</b> El primero, y el que prefiero, es sacar la dependencia del
+      estado actual usando el updater funcional: si el callback no necesita saber el valor, no hay
+      nada que pueda quedar viejo. El segundo es declarar la dependencia honestamente y dejar que
+      el effect se rearme; siempre es correcto, y el costo es que recrea la suscripción cada vez,
+      que para un timer significa reiniciarlo. Lo medí: cinco clicks, cinco intervals creados y
+      cinco cleanups. El tercero es un ref que se actualiza en cada render y que el callback de
+      vida larga lee en vez de una variable capturada; ahí tuve un solo interval viendo siempre el
+      valor fresco. Ese último es la escape hatch para cuando re-suscribir es caro de verdad, y el
+      tradeoff es que sale de la reactividad de React: usarlo para callar al linter produce
+      componentes que dejan de actualizarse sin ningún error que te apunte a la causa.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>No digas</th><th>Decí</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>"<code>setState</code> es asincrónico"</td>
+          <td>"El setter encola un render. La variable que tenés es una constante
+            de este render y no va a cambiar nunca"</td>
+        </tr>
+        <tr>
+          <td>"Hay que usar la forma funcional siempre"</td>
+          <td>"La forma funcional cuando el valor nuevo depende del viejo. Si no,
+            la directa está bien"</td>
+        </tr>
+        <tr>
+          <td>"El batching solo pasa en los handlers de React"</td>
+          <td>"Eso era hasta React 17. Desde la 18 es automático también en promesas,
+            timeouts y listeners nativos"</td>
+        </tr>
+        <tr>
+          <td>"Mutar el array y setearlo no anda, es un bug"</td>
+          <td>"Es el bailout de <code>Object.is</code>: la referencia no cambió,
+            así que React concluye que no pasó nada"</td>
+        </tr>
+        <tr>
+          <td>"Para el stale closure se usa un ref"</td>
+          <td>"Primero saco la dependencia con el updater funcional. El ref es la
+            escape hatch cuando re-suscribir sale caro"</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://react.dev/learn/state-as-a-snapshot">react.dev · State as a Snapshot</a>,
+      seguida de <a href="https://react.dev/learn/queueing-a-series-of-state-updates">Queueing a
+      Series of State Updates</a>. Van juntas y en ese orden: la primera te da el modelo, la
+      segunda te muestra la cola. Elijo estas dos y no la referencia de <code>useState</code>
+      porque el problema nunca es la API sino el modelo mental, y son las únicas páginas de la doc
+      que atacan el modelo de frente.</p>
+    <p>Para el batching automático, el
+      <a href="https://react.dev/blog/2022/03/29/react-v18">anuncio de React 18</a> es la fuente
+      de la comparación con React 17.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Pedime snippets para predecir.</strong> Te tiro cinco pedazos de código con
+      setters, timeouts y closures, y antes de correrlos me decís qué imprimen y cuántos renders
+      hay. Predecir y fallar es lo que fija el modelo; leer la explicación otra vez, no.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0601-fiber-reconciliacion.html">&larr; Lección 0601</a>
+    <a class="primary" href="0603-useeffect-cuando-si.html">Siguiente: useEffect &rarr;</a>
+    <a href="../reference/react.html">Referencia: React</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/react-lab.js"></script>

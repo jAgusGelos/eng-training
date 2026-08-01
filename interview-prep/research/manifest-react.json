@@ -1,0 +1,82 @@
+{
+  "tema": "react",
+  "rango": "06xx",
+  "lecciones": [
+    {
+      "file": "lessons/0601-fiber-reconciliacion.html",
+      "titulo": "Fiber y reconciliación",
+      "resumen": "Las dos heurísticas que hacen el diffing O(n), por qué key mal puesta mezcla el estado sin warning, y qué habilitó Fiber con sus dos fases.",
+      "minutos": 16,
+      "corpus": ["react-01"]
+    },
+    {
+      "file": "lessons/0602-setstate-batching-closures.html",
+      "titulo": "setState, batching y stale closures",
+      "resumen": "El state como snapshot congelado por render, por qué tres setters suman uno, el batching automático desde React 18, y los tres arreglos del stale closure con lo que cuesta cada uno.",
+      "minutos": 18,
+      "corpus": ["react-02", "react-04"]
+    },
+    {
+      "file": "lessons/0603-useeffect-cuando-si.html",
+      "titulo": "useEffect: cuándo sí y cuándo no",
+      "resumen": "El único caso legítimo (sincronizar con un sistema externo) contra los cuatro antipatrones, qué declara el array de dependencias, y qué se filtra si no limpiás.",
+      "minutos": 18,
+      "corpus": ["react-03", "react-10"]
+    },
+    {
+      "file": "lessons/0604-memoizacion-listas.html",
+      "titulo": "Memoización y listas grandes",
+      "resumen": "Cuándo useMemo, useCallback y memo ayudan y cuándo son ruido, cuánto cuesta memoizar de verdad (medido), qué es el React Compiler, y por qué una lista de 10.000 filas se arregla virtualizando.",
+      "minutos": 20,
+      "corpus": ["react-05", "react-16"]
+    },
+    {
+      "file": "lessons/0605-hooks-por-dentro.html",
+      "titulo": "Hooks por dentro",
+      "resumen": "La lista enlazada del fiber inspeccionada de verdad, qué valor lee tu código cuando salteás un hook, las reglas completas, y qué hace bueno a un custom hook.",
+      "minutos": 16,
+      "corpus": ["react-06", "react-07"]
+    },
+    {
+      "file": "lessons/0606-react-moderno.html",
+      "titulo": "React moderno",
+      "resumen": "Concurrencia como render interrumpible, useTransition y useDeferredValue con sus advertencias, qué activa Suspense y qué no, Server Components contra SSR, y qué trajo React 19 de verdad.",
+      "minutos": 20,
+      "corpus": ["react-11", "react-12", "react-13", "react-19"]
+    }
+  ],
+  "referencia": "reference/react.html",
+  "componentes_nuevos": [
+    {
+      "archivos": ["assets/react-lab.css", "assets/react-lab.js"],
+      "componentes": [
+        {
+          "atributo": "data-keylab",
+          "que_hace": "Dos listas lado a lado, una con key={i} y otra con key={item.id}. El lector escribe en una fila, inserta otra al principio, y ve dónde termina el texto. Reproduce la salida medida en React 19.2.8.",
+          "usado_en": ["0601"]
+        },
+        {
+          "atributo": "data-hookslist",
+          "que_hace": "La lista enlazada de hooks del fiber contra las llamadas del componente. Al saltear un hook se ve el corrimiento de slots y qué valor equivocado se lee.",
+          "usado_en": ["0605"]
+        },
+        {
+          "atributo": "data-rendertrace",
+          "que_hace": "Stepper sobre una traza de renders medida, con código resaltado línea por línea y chips de estado. Cuatro trazas: tres-setters, tres-updaters, intervalo-viejo, deferred.",
+          "usado_en": ["0602", "0606"]
+        },
+        {
+          "atributo": "data-dombench",
+          "que_hace": "Único componente que mide de verdad en la máquina del lector: crea 10.000 filas contra 20, cuenta nodos y fuerza layout. Si el reloj no da resolución suficiente, lo dice en vez de inventar un número.",
+          "usado_en": ["0604"]
+        },
+        {
+          "atributo": "data-rtree",
+          "que_hace": "Árbol de decisión con datos propios del tema, en el mismo espíritu que decision-tree.js pero sin tocarlo. Dos árboles: necesito-effect y memoizar.",
+          "usado_en": ["0603", "0604"]
+        }
+      ]
+    }
+  ],
+  "notas_para_el_orquestador": "1) NO toqué ningún asset compartido: los cinco componentes viven en assets/react-lab.{css,js}, con prefijo propio y clases .rlab-*. 2) `data-rtree` duplica en parte a `decision-tree.js` (data-dtree). No lo extendí porque el alcance prohíbe editar assets existentes, pero si te sirve unificarlos, mi versión acepta el árbol como dato y ya tiene dos árboles cargados; se pueden migrar a TREES de decision-tree.js sin tocar el marcado más que renombrando el atributo. 3) Las lecciones 0601 a 0606 enlazan a reference/react.html, que creé, y a lessons/0005 y 0006, que no toqué. La 0606 cierra con ../index.html#siguiente, así que necesita ese ancla en el índice. 4) reference/react.html enlaza a reference/react-state-props-refs.html, que ya existía. 5) Corregí cinco datos del corpus que estaban mal; están detallados en learning-records/react-0001-lo-que-el-corpus-decia-mal.md, y el más importante (el React Compiler no viene con React 19) aparece en react-05 y react-19, así que si otra sesión los usa conviene avisarle. 6) Verificado con google-chrome --headless=new --dump-dom sobre las 7 páginas, más 72 asserts funcionales sobre los componentes; los scripts quedaron en el scratchpad de la sesión. 7) No levanté ningún container."
+}

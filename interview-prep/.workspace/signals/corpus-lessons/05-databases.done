@@ -1,0 +1,16 @@
+status: ok
+finished_at: 2026-07-31T01:28:35-03:00
+outputs:
+  - lessons/0501-escalar-una-base.html
+  - lessons/0502-que-no-se-caiga.html
+  - lessons/0503-como-guarda-los-bytes.html
+  - lessons/0504-modelar.html
+  - lessons/0505-mas-de-una-base.html
+  - lessons/0506-operar.html
+  - reference/databases.html
+  - assets/databases-dtree.js
+  - assets/databases-viz.css
+  - research/manifest-databases.json
+  - research/resources-databases.md
+  - learning-records/databases-0001-lo-que-revelo-medir.md
+notes: 6 lecciones (0501-0506) + referencia, todo medido en PostgreSQL 16.13. Corpus corregido en 6 puntos, los dos graves son databases-19 (el EXCLUDE USING gist no compila sin CREATE EXTENSION btree_gist) y databases-12 (un seq scan analitico NO desaloja el buffer cache: Postgres usa un ring buffer de 256 kB; si lo hace un index scan). Dos componentes nuevos propios para el orquestador: assets/databases-dtree.js (promocionable a decision-tree.js) y assets/databases-viz.css (util para todos los temas). El docnav de 0501 apunta hacia atras a lessons/0006-context-costo.html y la 0506 no tiene leccion siguiente: revisar al armar el indice. Containers bajados.

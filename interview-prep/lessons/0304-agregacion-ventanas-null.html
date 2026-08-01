@@ -1,0 +1,600 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0304 · Agregación, ventanas y NULL</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0304 · SQL</p>
+    <h1>Agregación, ventanas y <code>NULL</code></h1>
+    <p class="standfirst">Las herramientas para contestar preguntas sobre conjuntos: window
+      functions contra <code>GROUP BY</code>, CTEs recursivas, y cuándo usar
+      <code>IN</code>, <code>EXISTS</code> o un join. Más la semántica de <code>NULL</code>, que
+      es donde nacen los bugs que nunca dan error.</p>
+    <div class="meta-row">
+      <span>18 minutos</span>
+      <span>Corpus: <code>sql-04</code>, <code>sql-05</code>, <code>sql-11</code>,
+        <code>sql-12</code>, <code>sql-13</code></span>
+      <span>Salidas reales de PostgreSQL 16.13</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">Por qué esta lección</h2>
+
+  <p>Estas cuatro cosas parecen temas separados y en la práctica aparecen juntas, en la misma
+    query de reporte. Alguien pide "los tres pedidos más caros de cada cliente que no haya
+    cancelado nada este mes", y en esa frase hay una window function, un <code>NOT EXISTS</code> y
+    tres oportunidades de que un <code>NULL</code> te borre filas en silencio.</p>
+
+  <p>El orden lógico de evaluación (por qué una window function no puede ir en el
+    <code>WHERE</code>, por qué el <code>HAVING</code> filtra grupos) ya está en la
+    <a href="0004-orden-logico-sql.html">lección 04</a>. Acá vamos a la elección de herramienta y
+    a las trampas.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Tres preguntas. Contestá antes de abrir, aunque dudes.</p>
+    <ol class="tight">
+      <li>Ventas de 100, 100 y 90. ¿Qué devuelven <code>row_number</code>, <code>rank</code> y
+        <code>dense_rank</code>?</li>
+      <li><code>SELECT * FROM customers WHERE id NOT IN (SELECT customer_id FROM pedidos)</code>,
+        y algún <code>customer_id</code> es <code>NULL</code>. ¿Qué devuelve?</li>
+      <li>Una columna tiene 200.000 filas de las cuales 2.059 son <code>NULL</code>. ¿Cuántas
+        devuelve <code>WHERE col &lt;&gt; 'x'</code>, suponiendo que ninguna vale
+        <code>'x'</code>?</li>
+    </ol>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <ol class="tight">
+        <li><code>1, 2, 3</code> · <code>1, 1, 3</code> · <code>1, 1, 2</code>. Salida real más
+          abajo.</li>
+        <li><strong>Cero filas.</strong> Sin error y sin warning. Medido: 0 contra las 181.291
+          correctas.</li>
+        <li><strong>197.941</strong>, no 200.000. Los 2.059 <code>NULL</code> desaparecen, porque
+          <code>NULL &lt;&gt; 'x'</code> no da verdadero, da desconocido.</li>
+      </ol>
+    </div>
+  </div>
+
+  <h2 id="ventanas">Window functions contra <code>GROUP BY</code></h2>
+
+  <p>La distinción, dicha con precisión: <code>GROUP BY</code> reduce muchas filas a una por
+    grupo, así que el detalle se pierde. Una window function calcula sobre un conjunto de filas
+    relacionadas y devuelve un valor <strong>en cada fila</strong>, así que el detalle queda.</p>
+
+  <p>El <code>OVER</code> tiene dos partes: <code>PARTITION BY</code> arma los grupos, igual que
+    <code>GROUP BY</code> pero sin colapsar, y el <code>ORDER BY</code> de adentro define el orden
+    dentro de cada partición, que es lo que hace que un running total signifique algo.</p>
+
+  <h3>El trío de ranking, con empates de verdad</h3>
+
+  <pre><code>WITH datos(vendedor, ventas) AS (VALUES
+  ('Ana',100),('Bruno',100),('Carla',90),('Dario',80),('Eva',80))
+SELECT vendedor, ventas,
+       row_number() OVER (ORDER BY ventas DESC) AS row_number,
+       rank()       OVER (ORDER BY ventas DESC) AS rank,
+       dense_rank() OVER (ORDER BY ventas DESC) AS dense_rank
+FROM datos ORDER BY ventas DESC, vendedor;
+
+<span class="c"> vendedor | ventas | row_number | rank | dense_rank</span>
+<span class="c">----------+--------+------------+------+------------</span>
+<span class="c"> Ana      |    100 |          1 |    1 |          1</span>
+<span class="c"> Bruno    |    100 |          2 |    1 |          1</span>
+<span class="c"> Carla    |     90 |          3 |    3 |          2</span>
+<span class="c"> Dario    |     80 |          4 |    4 |          3</span>
+<span class="c"> Eva      |     80 |          5 |    4 |          3</span></code></pre>
+
+  <p><code>row_number</code> numera y desempata arbitrariamente. <code>rank</code> les da el
+    mismo número a los empatados y después <strong>saltea</strong>. <code>dense_rank</code> les da
+    el mismo número y <strong>no saltea</strong>. Se pregunta seguido y una palabra de diferencia
+    te cambia el resultado.</p>
+
+  <aside class="side">"Arbitrariamente" en <code>row_number</code> quiere decir que si volvés a
+    correr la query podés obtener otro orden entre los empatados. Si el resultado tiene que ser
+    estable (una paginación, un export), agregá una columna de desempate única al
+    <code>ORDER BY</code>.</aside>
+
+  <h3><code>LAG</code> y <code>LEAD</code></h3>
+
+  <p>Leen la fila anterior o la siguiente dentro de la partición. Con eso calculás variación
+    período contra período, detectás huecos entre eventos para armar sesiones, o encontrás la
+    fila exacta donde cambió un estado, todo en una pasada y sin self join.</p>
+
+  <h3>El frame por defecto no es el que creés</h3>
+
+  <p>Esta es la trampa fina de las window functions y casi no se enseña.</p>
+
+  <pre><code>WITH datos(dia, monto) AS (VALUES (1,10),(2,20),(2,30),(3,40))
+SELECT dia, monto,
+       sum(monto) OVER (ORDER BY dia ROWS  BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS con_rows,
+       sum(monto) OVER (ORDER BY dia RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS con_range,
+       sum(monto) OVER (ORDER BY dia) AS sin_especificar
+FROM datos ORDER BY dia, monto;
+
+<span class="c"> dia | monto | con_rows | con_range | sin_especificar</span>
+<span class="c">-----+-------+----------+-----------+-----------------</span>
+<span class="c">   1 |    10 |       10 |        10 |              10</span>
+<span class="c">   2 |    20 |       30 |        60 |              60</span>
+<span class="c">   2 |    30 |       60 |        60 |              60</span>
+<span class="c">   3 |    40 |      100 |       100 |             100</span></code></pre>
+
+  <div class="callout trap">
+    <span class="label">Leé la fila del medio</span>
+    <p>Con <code>ROWS</code>, el acumulado en la primera fila del día 2 es 30. Con
+      <code>RANGE</code> es 60, porque <strong><code>RANGE</code> mete en la ventana a todas las
+      filas con el mismo valor de orden</strong>, incluidas las que vienen después. Y si no
+      escribís frame, el default cuando hay <code>ORDER BY</code> es <code>RANGE</code>.</p>
+    <p>O sea: el running total que escribís sin pensar te da valores repetidos apenas hay
+      empates en la columna de orden, que con timestamps truncados a día es siempre. Si querés el
+      acumulado fila por fila, <code>ROWS</code> hay que escribirlo.</p>
+  </div>
+
+  <h3>Top N por grupo: la respuesta canónica y la más rápida</h3>
+
+  <p>Es el ejercicio clásico. La respuesta de manual es rankear con <code>row_number</code> y
+    filtrar en una query externa, porque la window function se calcula después del
+    <code>WHERE</code>:</p>
+
+  <pre><code>SELECT * FROM (
+  SELECT id, customer_id, total,
+         row_number() OVER (PARTITION BY customer_id ORDER BY total DESC) AS rn
+  FROM orders
+) t WHERE rn &lt;= 3;</code></pre>
+
+  <p>Lo medí sobre 200.000 clientes y 2.000.000 de pedidos, contra la alternativa con
+    <code>LATERAL</code>:</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Forma</th><th>Plan</th><th>Tiempo</th></tr></thead>
+      <tbody>
+        <tr><td>Window, sin índice que dé el orden</td>
+          <td><code>WindowAgg</code> sobre <code>Incremental Sort</code></td><td>1.873 ms</td></tr>
+        <tr><td>Window, con índice <code>(customer_id, total DESC)</code></td>
+          <td><code>WindowAgg</code>, sin <code>Sort</code></td><td>1.400 ms</td></tr>
+        <tr><td><code>CROSS JOIN LATERAL … LIMIT 3</code>, mismo índice</td>
+          <td><code>Nested Loop</code>, <code>loops=200000</code></td>
+          <td><strong>777 ms</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout note">
+    <span class="label">Una opinión, y es discutible</span>
+    <p>El <code>LATERAL</code> ganó por casi el doble, y el motivo es estructural: baja por el
+      índice y <strong>frena a las tres filas de cada cliente</strong>, mientras que la window
+      function tiene que pasar por los dos millones de filas para descartar después. Cuantas más
+      particiones tenés, más grande es la diferencia.</p>
+    <p>Y aun así, en una entrevista yo contestaría con la window function primero. Es la respuesta
+      declarativa, es estándar, sin el índice adecuado gana ella, y es la que el entrevistador
+      está esperando escuchar. La jugada buena es decir las dos: la canónica, y después "si esto
+      es una ruta caliente con muchas particiones, mido contra un <code>LATERAL</code>, porque
+      corta antes". Eso es lo que suena a alguien que la escribió en producción.</p>
+    <p>El costo de la window function que sí conviene mencionar solo: <strong>necesita la entrada
+      ordenada por la partición y el orden</strong>. Si hay un índice que provee ese orden, el
+      planner se saltea el sort. Acá eso valió 473 ms de los 1.873.</p>
+  </div>
+
+  <h2 id="elegir">Elegir la herramienta</h2>
+
+  <p>Este árbol es para practicar la regla, no los ejemplos. Recorrelo con un caso del trabajo en
+    la cabeza.</p>
+
+  <div class="dtree full" data-sql-dtree="agrupar"></div>
+
+  <h2 id="ctes">CTEs: lo que cambió en PostgreSQL 12</h2>
+
+  <p>Un <code>WITH</code> le pone nombre a una subquery para que una query compleja se lea de
+    arriba abajo en pasos, en vez de como paréntesis anidados que hay que leer de adentro para
+    afuera. Esa legibilidad es la razón principal para usarlos.</p>
+
+  <p>Sobre la performance circula consejo viejo. Hasta PostgreSQL 11, un CTE era una
+    <strong>barrera de optimización</strong>: se materializaba siempre, y el planner no podía
+    empujar un filtro de afuera hacia adentro. Desde la 12, un CTE que se usa una sola vez y no es
+    recursivo se <strong>inlinea</strong>, y se comporta como una subquery. Lo controlás a mano
+    con <code>MATERIALIZED</code> y <code>NOT MATERIALIZED</code>.</p>
+
+  <p>Se ve en el plan y se mide. Misma query, la única diferencia es la palabra
+    <code>MATERIALIZED</code>:</p>
+
+  <pre><code>WITH t AS (SELECT * FROM orders)
+SELECT count(*) FROM t WHERE id = 1234567;
+<span class="c">-- Index Only Scan using orders_pkey   ->  0,287 ms</span>
+
+WITH t AS MATERIALIZED (SELECT * FROM orders)
+SELECT count(*) FROM t WHERE id = 1234567;
+<span class="c">-- CTE t -> Seq Scan on orders (2.000.000 filas)</span>
+<span class="c">-- CTE Scan on t                       ->  310 ms</span></code></pre>
+
+  <p>Mil ochenta veces. Con la barrera puesta, el filtro por primary key no puede entrar al CTE,
+    así que se materializan los dos millones de filas para después quedarse con una. Eso es
+    lo que hacía cualquier CTE antes de la versión 12, y por qué el consejo de
+    "no uses CTEs, son lentos" existió y hoy ya no corresponde.</p>
+
+  <div class="callout note">
+    <span class="label">Cuándo la barrera sí conviene y cuánto costó acá</span>
+    <p><code>MATERIALIZED</code> tiene su uso legítimo: un cálculo caro que se referencia tres
+      veces y querés que se evalúe una sola.</p>
+    <p>Ahora, medí un segundo caso donde el filtro externo era poco selectivo
+      (<code>total &gt; 900</code> sobre 99.850 filas): inlineado dio 55,8 ms y materializado 54,0
+      ms. Empate técnico, con la barrera puesta ganando por dos milisegundos. La conclusión que me
+      llevo: la barrera <strong>duele cuando bloquea el uso de un índice</strong>, no por
+      materializar en sí. Si el filtro externo iba a terminar en un scan igual, materializar no te
+      cuesta nada.</p>
+  </div>
+
+  <h3>Recursivas</h3>
+
+  <p>Una CTE recursiva tiene dos mitades unidas por <code>UNION</code>: el <em>anchor</em>, que
+    produce las filas iniciales, y el miembro recursivo, que se referencia a sí mismo y produce el
+    nivel siguiente. El motor aplica el miembro recursivo a lo recién producido hasta que una
+    iteración no devuelve nada.</p>
+
+  <pre><code>WITH RECURSIVE sub AS (
+  SELECT id, name, manager_id, 1 AS nivel, ARRAY[id] AS camino
+  FROM employees WHERE id = 1                        <span class="c">-- anchor</span>
+  UNION ALL
+  SELECT e.id, e.name, e.manager_id, s.nivel + 1, s.camino || e.id
+  FROM employees e JOIN sub s ON e.manager_id = s.id
+  WHERE s.nivel &lt; 10                                 <span class="c">-- tope de profundidad</span>
+    AND NOT e.id = ANY(s.camino)                     <span class="c">-- guarda de ciclo</span>
+)
+SELECT nivel, name, camino FROM sub ORDER BY nivel, name;
+
+<span class="c"> nivel | name  |   camino</span>
+<span class="c">-------+-------+-------------</span>
+<span class="c">     1 | Ana   | {1}</span>
+<span class="c">     2 | Bruno | {1,2}</span>
+<span class="c">     2 | Carla | {1,3}</span>
+<span class="c">     3 | Dario | {1,2,4}</span>
+<span class="c">     3 | Eva   | {1,2,5}</span>
+<span class="c">     3 | Fede  | {1,3,6}</span>
+<span class="c">     4 | Gina  | {1,2,4,7}</span>
+<span class="c">     5 | Hugo  | {1,2,4,7,8}</span></code></pre>
+
+  <div class="callout trap">
+    <span class="label">La guarda no es opcional</span>
+    <p>Le puse un ciclo a mano a esa jerarquía (el empleado más profundo pasó a ser jefe del de
+      arriba de todo) y corrí la misma consulta sin la guarda de <code>camino</code>, con
+      <code>UNION ALL</code>. Resultado real:
+      <code>ERROR: canceling statement due to statement timeout</code> a los 3 segundos, que era
+      el timeout que le había puesto. Sin ese timeout se come la memoria del servidor.</p>
+    <p>Con la guarda de camino puesta, la misma consulta sobre los mismos datos cíclicos devolvió
+      8 filas y terminó. Las dos defensas son: <code>UNION</code> en vez de <code>UNION ALL</code>
+      para que deduplique, o llevar el camino recorrido en un array. Más un tope de profundidad
+      siempre.</p>
+  </div>
+
+  <p>El tradeoff: la recursión es iterativa, cada nivel es un join más. Para una jerarquía
+    profunda en una ruta caliente conviene precomputar, con una columna de <em>materialized
+    path</em> que guarda la ascendencia completa, o una <em>closure table</em> con todos los pares
+    ancestro-descendiente. Cambiás complejidad de escritura y espacio por lecturas de tiempo
+    constante, que es el trade correcto para algo que se lee mucho y se modifica poco.</p>
+
+  <h2 id="in-exists">IN, EXISTS y JOIN</h2>
+
+  <div class="dtree full" data-sql-dtree="in-exists-join"></div>
+
+  <p>La parte que hay que saber de memoria es <code>NOT IN</code>. Lo medí sobre una tabla de
+    pedidos donde algunos son de invitados y tienen <code>customer_id</code> en
+    <code>NULL</code>, que es un modelo perfectamente normal:</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Query</th><th>Devolvió</th><th>Tiempo</th></tr></thead>
+      <tbody>
+        <tr><td><code>WHERE id NOT IN (SELECT customer_id FROM pedidos)</code></td>
+          <td><strong>0</strong></td><td>19,9 ms</td></tr>
+        <tr><td><code>WHERE NOT EXISTS (SELECT 1 FROM pedidos p WHERE p.customer_id = c.id)</code></td>
+          <td>181.291</td><td>12,1 ms</td></tr>
+        <tr><td><code>NOT IN (… WHERE customer_id IS NOT NULL)</code></td>
+          <td>181.291</td><td>18,5 ms</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Cuatro <code>NULL</code> en la subquery alcanzan para que el resultado pase de 181.291 filas
+    a cero. Sin error, sin warning. Parece un problema de datos y es lógica de tres valores:
+    <code>id NOT IN (1, 2, NULL)</code> pregunta <code>id &lt;&gt; 1 AND id &lt;&gt; 2 AND id
+    &lt;&gt; NULL</code>, y esa última comparación nunca es verdadera, así que la conjunción
+    entera nunca es verdadera.</p>
+
+  <p>Y hay una segunda parte, de performance. Repetí lo mismo con una subquery de 500.000 filas:</p>
+
+  <pre><code><span class="c">-- NOT EXISTS</span>
+SELECT count(*) FROM customers c
+WHERE NOT EXISTS (SELECT 1 FROM pedidos_grandes p WHERE p.customer_id = c.id);
+<span class="c">--> 24332 filas en 83,9 ms</span>
+
+<span class="c">-- NOT IN, con statement_timeout = 120s</span>
+SELECT count(*) FROM customers WHERE id NOT IN (SELECT customer_id FROM pedidos_grandes);
+<span class="c">--> ERROR: canceling statement due to statement timeout</span>
+<span class="c">--> Time: 120011,019 ms</span></code></pre>
+
+  <p>Ochenta y cuatro milisegundos contra dos minutos sin terminar. El planner no puede reescribir
+    <code>NOT IN</code> como anti-join, y el motivo es la semántica de <code>NULL</code> que
+    tiene que preservar, así que le queda un plan mucho peor. O sea que
+    <code>NOT IN</code> sobre subquery es a la vez más riesgoso y más lento. No hay razón para
+    usarlo.</p>
+
+  <h2 id="null">La semántica de <code>NULL</code></h2>
+
+  <p><code>NULL</code> no es un valor: es la ausencia de uno. Comparar dos desconocidos no puede
+    dar verdadero, porque genuinamente no sabés si son iguales. De ahí sale todo lo demás.</p>
+
+  <pre><code>SELECT (NULL = NULL)::text,
+       (NULL &lt;&gt; 'paid')::text,
+       (NULL IS NOT DISTINCT FROM NULL)::text;
+
+<span class="c"> NULL = NULL | NULL &lt;&gt; paid | IS NOT DISTINCT FROM</span>
+<span class="c">-------------+--------------+----------------------</span>
+<span class="c">             |              | true</span></code></pre>
+
+  <p>Las dos primeras columnas salen <strong>vacías</strong>, que es como psql muestra un
+    <code>NULL</code>. No es falso: es desconocido. Y el <code>WHERE</code> se queda solo con lo
+    que da <strong>verdadero</strong>, así que descarta el desconocido igual que el falso.</p>
+
+  <p>Medido sobre la tabla de clientes, que tiene 2.059 emails en <code>NULL</code> de 200.000:</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Predicado</th><th>Filas</th><th>Qué pasó</th></tr></thead>
+      <tbody>
+        <tr><td><code>email &lt;&gt; 'x@y.com'</code></td><td>197.941</td>
+          <td>Se perdieron las 2.059 filas con <code>NULL</code>, en silencio</td></tr>
+        <tr><td><code>email IS DISTINCT FROM 'x@y.com'</code></td><td><strong>200.000</strong></td>
+          <td>Comparación null-safe: trata al <code>NULL</code> como distinto del valor</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Ese es el bug que no da error. El reporte devuelve un número plausible, nadie nota que faltan
+    filas, y queda mal durante meses hasta que alguien concilia contra otra fuente.</p>
+
+  <h3>Las otras tres que se preguntan</h3>
+
+  <dl>
+    <dt>Los agregados saltean los <code>NULL</code></dt>
+    <dd><code>count(*)</code> cuenta filas y <code>count(columna)</code> cuenta valores no nulos.
+      Medido: 200.000 contra 197.941 sobre la misma tabla. Por eso <code>avg</code> divide por la
+      cantidad de no nulos, y por eso <code>sum(col) / count(*)</code> no da lo mismo que
+      <code>avg(col)</code>: son denominadores distintos.</dd>
+
+    <dt><code>UNIQUE</code> acepta muchos <code>NULL</code></dt>
+    <dd>Porque dos desconocidos no están probados iguales. Lo probé: inserté tres
+      <code>NULL</code> en una columna con constraint <code>UNIQUE</code> y entraron los tres.
+      Desde PostgreSQL 15 se puede pedir lo contrario con
+      <code>CREATE UNIQUE INDEX … NULLS NOT DISTINCT</code>, y ahí el segundo
+      <code>NULL</code> falla con
+      <code>duplicate key value violates unique constraint</code>.</dd>
+
+    <dt>Las herramientas</dt>
+    <dd><code>COALESCE</code> reemplaza el <code>NULL</code> por un default.
+      <code>NULLIF(a, b)</code> devuelve <code>NULL</code> cuando <code>a = b</code>, que sirve
+      para limpiar centinelas de datos importados. Y <code>IS DISTINCT FROM</code> es la
+      comparación null-safe, que es lo que casi siempre quiere la lógica de detección de
+      cambios.</dd>
+  </dl>
+
+  <div class="callout key">
+    <span class="label">La conclusión de diseño</span>
+    <p>Declará las columnas <code>NOT NULL</code> con un default sensato salvo que la ausencia
+      <em>signifique</em> algo en tu dominio. Cada columna nullable es una rama permanente en cada
+      query y en cada pedazo de código que la toca, para siempre. Que una columna acepte
+      <code>NULL</code> tiene que ser una decisión de modelado, no lo que te quedó por no
+      pensarlo.</p>
+  </div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz
+    data-note="Medido: la misma pregunta devolvió 0 filas con NOT IN y 181.291 con NOT EXISTS. Y sobre 500.000 filas, NOT EXISTS tardó 84 ms mientras NOT IN se comió un timeout de dos minutos.">
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Un reporte con <code>NOT IN (SELECT …)</code> empieza a devolver cero filas.
+      ¿Qué pasó?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Con un solo NULL en la subquery, el predicado da unknown para toda fila y el WHERE las descarta todas.">
+        Apareció un NULL en la subquery</button>
+      <button class="opt"
+        data-explain="Si la subquery estuviera vacía, NOT IN devolvería todas las filas, no ninguna.">
+        La subquery quedó totalmente sin filas</button>
+      <button class="opt"
+        data-explain="Los permisos darían un error explícito, no un resultado vacío silencioso.">
+        Cambiaron los permisos de esa tabla</button>
+      <button class="opt"
+        data-explain="Un índice ausente cambia la velocidad de la query, jamás su resultado.">
+        Borraron el índice de esa tabla</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Escribís <code>sum(x) OVER (ORDER BY dia)</code> esperando un acumulado, y con
+      días repetidos los valores salen iguales. ¿Por qué?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Sin frame explícito el default es RANGE, que mete en la ventana a todas las filas empatadas en la columna de orden.">
+        El frame por defecto es RANGE</button>
+      <button class="opt"
+        data-explain="La partición no está declarada acá, así que toda la tabla es una sola ventana.">
+        Falta declarar el PARTITION BY correspondiente</button>
+      <button class="opt"
+        data-explain="Un índice cambia si hace falta ordenar, no el contenido de la ventana.">
+        El índice no provee ese orden</button>
+      <button class="opt"
+        data-explain="El ORDER BY externo cambia cómo se muestran las filas, no cómo se calculan.">
+        El ORDER BY de afuera interfiere</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">¿Cuándo un CTE en PostgreSQL 16 sigue siendo una barrera de optimización?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Se materializa si es recursivo, si se referencia más de una vez, o si lo pedís explícitamente con MATERIALIZED.">
+        Si es recursivo, repetido o MATERIALIZED</button>
+      <button class="opt"
+        data-explain="Desde la versión 12 un CTE usado una sola vez se inlinea y deja de ser barrera.">
+        Siempre, en cualquier versión de Postgres</button>
+      <button class="opt"
+        data-explain="El tamaño del resultado no interviene en la decisión de inlinear.">
+        Cuando devuelve demasiadas filas hacia afuera</button>
+      <button class="opt"
+        data-explain="Los CTEs nunca dejaron de ser barrera del todo: el caso MATERIALIZED sigue existiendo.">
+        Nunca, desde la versión 12 inclusive</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>La distinción de fondo</li>
+    <li>Las piezas de una window function</li>
+    <li>El trío de ranking y la trampa del frame</li>
+    <li>Top N por grupo, y qué mido</li>
+    <li>CTEs: legibilidad primero, y lo que cambió en la 12</li>
+    <li>IN, EXISTS y JOIN, con la regla</li>
+    <li>Y NULL, que es lógica de tres valores</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>La distinción de fondo.</b> <code>GROUP BY</code> colapsa muchas filas en una por grupo,
+      así que el detalle se pierde. Una window function calcula sobre un conjunto de filas
+      relacionadas y devuelve un valor en cada fila, así que te quedás con el detalle y el
+      agregado al lado. Esa es toda la diferencia y de ahí sale cuándo usar cada una.</p>
+
+    <p><b>Las piezas de una window function.</b> El <code>OVER</code> tiene dos partes.
+      <code>PARTITION BY</code> arma los grupos, igual que <code>GROUP BY</code> pero sin
+      colapsar. Y el <code>ORDER BY</code> de adentro define el orden dentro de cada partición,
+      que es lo que hace que un running total o un ranking signifiquen algo, porque sin orden no
+      existe la idea de acumulado.</p>
+
+    <p><b>El trío de ranking y la trampa del frame.</b> <code>row_number</code> numera y desempata
+      arbitrariamente, uno dos tres. <code>rank</code> les da el mismo número a los empatados y
+      después saltea, uno uno tres. <code>dense_rank</code> les da el mismo y no saltea, uno uno
+      dos. Y hay un detalle del frame que casi no se enseña: si ponés <code>ORDER BY</code> y no
+      declarás el frame, el default es <code>RANGE</code>, que mete en la ventana a todas las
+      filas empatadas en la columna de orden. Con timestamps truncados a día eso significa que tu
+      acumulado repite valores. Cuando querés el acumulado fila por fila hay que escribir
+      <code>ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW</code>.</p>
+
+    <p><b>Top N por grupo, y qué mido.</b> La respuesta canónica es rankear con
+      <code>row_number</code> particionado y filtrar en una query externa, y el envoltorio hace
+      falta porque las window functions se evalúan después del <code>WHERE</code>. El costo de
+      performance es que necesita la entrada ordenada por partición y orden, así que si hay un
+      índice que provea ese orden el planner se saltea el sort. Ahora, lo medí sobre dos millones
+      de filas y doscientos mil clientes, y un <code>CROSS JOIN LATERAL</code> con
+      <code>LIMIT 3</code> adentro dio 777 milisegundos contra 1.400 de la window function, porque
+      baja por el índice y corta a las tres filas de cada cliente en vez de recorrer todo. Así
+      que digo las dos: la canónica primero, y que si es una ruta caliente con muchas particiones
+      mido contra un <code>LATERAL</code>.</p>
+
+    <p><b>CTEs: legibilidad primero, y lo que cambió en la 12.</b> Un <code>WITH</code> le pone
+      nombre a una subquery para que la query se lea en pasos de arriba abajo, y esa es la razón
+      principal para usarlo. Sobre performance hay consejo viejo dando vueltas: hasta Postgres 11
+      un CTE era barrera de optimización y se materializaba siempre. Desde la 12, uno que se usa
+      una sola vez y no es recursivo se inlinea. Se puede forzar en cualquiera de los dos sentidos
+      con <code>MATERIALIZED</code> y <code>NOT MATERIALIZED</code>. Lo medí y la diferencia
+      aparece cuando la barrera bloquea el uso de un índice: la misma query filtrando por primary
+      key dio 0,3 milisegundos inlineada y 310 materializada. Y las recursivas tienen dos mitades,
+      un anchor y un miembro que se referencia a sí mismo, y siempre van con tope de profundidad y
+      guarda de ciclos. Con datos cíclicos y <code>UNION ALL</code> sin guarda, lo probé, la query
+      corre hasta que la matás.</p>
+
+    <p><b>IN, EXISTS y JOIN, con la regla.</b> <code>EXISTS</code> cuando solo quiero filtrar,
+      porque es un semi-join que corta en el primer match y dice lo que quiero decir.
+      <code>JOIN</code> cuando necesito columnas de la otra tabla, sabiendo que contra una
+      relación uno a muchos me duplica filas y que ahí la gente agrega un <code>DISTINCT</code>
+      que ordena todo el resultado para borrar duplicados que creó la propia query.
+      <code>IN</code> para listas literales cortas. Y <code>NOT EXISTS</code> en todos los lugares
+      donde alguien escribiría <code>NOT IN</code>, sin excepción.</p>
+
+    <p><b>Y NULL, que es lógica de tres valores.</b> <code>NULL</code> es ausencia de valor, no un
+      valor, así que <code>NULL = NULL</code> no da verdadero: da desconocido. Y el
+      <code>WHERE</code> se queda solamente con lo verdadero, así que descarta el desconocido
+      igual que el falso. De ahí salen todos los bugs. Filtrar por <code>status &lt;&gt;
+      'paid'</code> excluye las filas donde el status es <code>NULL</code>, y lo medí: 197.941
+      filas en vez de 200.000, sin ningún aviso. Para eso está <code>IS DISTINCT FROM</code>. Los
+      agregados saltean nulos, así que <code>count(*)</code> y <code>count(columna)</code> no dan
+      lo mismo. Un <code>UNIQUE</code> acepta muchos nulos, salvo que uses
+      <code>NULLS NOT DISTINCT</code>, que es de Postgres 15 para arriba. Y el
+      <code>NOT IN</code> con un nulo adentro devuelve cero filas, que es el bug más caro de esta
+      familia porque nunca da error.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"Una window function es como un <code>GROUP BY</code> pero mejor."</td>
+          <td>"El <code>GROUP BY</code> colapsa y pierde el detalle. La window function calcula
+            sobre el grupo y devuelve un valor en cada fila."</td>
+        </tr>
+        <tr>
+          <td>"<code>sum(x) OVER (ORDER BY dia)</code> es el acumulado."</td>
+          <td>"Es acumulado con frame <code>RANGE</code>, que junta los empates. Para fila por
+            fila hay que escribir <code>ROWS</code>."</td>
+        </tr>
+        <tr>
+          <td>"Los CTEs son lentos porque son una barrera."</td>
+          <td>"Eso era hasta Postgres 11. Desde la 12 se inlinean si se usan una vez, y la barrera
+            se pide con <code>MATERIALIZED</code>."</td>
+        </tr>
+        <tr>
+          <td>"<code>NOT IN</code> y <code>NOT EXISTS</code> son equivalentes."</td>
+          <td>"Con un <code>NULL</code> en la subquery, <code>NOT IN</code> devuelve cero filas.
+            Medido, y encima es más lento porque el planner no lo puede reescribir."</td>
+        </tr>
+        <tr>
+          <td>"<code>WHERE status &lt;&gt; 'paid'</code> me trae todo lo que no está pago."</td>
+          <td>"Me trae todo lo que no está pago <em>y no es <code>NULL</code></em>. Si quiero
+            incluirlos, <code>IS DISTINCT FROM</code>."</td>
+        </tr>
+        <tr>
+          <td>"Le pongo <code>DISTINCT</code> porque salen duplicados."</td>
+          <td>"Si los duplicados los creó mi propio join, lo que corresponde es
+            <code>EXISTS</code> o <code>LATERAL</code>, no ordenar todo para borrarlos."</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://www.postgresql.org/docs/16/tutorial-window.html">PostgreSQL · Window
+      Functions</a> para el modelo mental, y sobre todo
+      <a href="https://www.postgresql.org/docs/16/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS">la
+      sección de sintaxis</a>, que es donde está escrito el default del frame. Elijo la doc por
+      encima de los tutoriales porque el default de <code>RANGE</code> es la trampa de este tema
+      y casi ningún tutorial la menciona: dan el ejemplo del running total con datos sin empates,
+      donde el bug no se ve.</p>
+    <p>Para <code>NULL</code>, la referencia corta es
+      <a href="https://modern-sql.com/concept/three-valued-logic">modern-sql.com · Three-valued
+      logic</a>, de Markus Winand, el mismo de Use The Index, Luke.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Traeme una query de reporte del trabajo.</strong> Las de reporte son las que
+      concentran todo esto junto, y son donde más veces encontré el bug de
+      <code>NULL</code> o el <code>DISTINCT</code> que tapa un join mal armado. La leemos y
+      buscamos las tres cosas: dónde se pierde una fila por <code>NULL</code>, dónde hay un
+      <code>HAVING</code> que podía ser <code>WHERE</code>, y si algún <code>DISTINCT</code> está
+      tapando un problema en vez de resolverlo.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0303-transacciones-aislamiento-locks.html">&larr; Lección 0303: transacciones</a>
+    <a class="primary" href="0305-sql-a-escala.html">Siguiente: SQL a escala &rarr;</a>
+    <a href="../reference/sql.html">Referencia: SQL</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/sql-dtree.js"></script>

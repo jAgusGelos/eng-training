@@ -1,0 +1,392 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0902 · Lambda por dentro: invocación, reintentos y concurrencia</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0902 · AWS</p>
+    <h1>Lambda por dentro: invocación, reintentos y concurrencia</h1>
+    <p class="standfirst">"Lambda reintenta dos veces" es la respuesta que da todo el mundo y es
+      correcta en un solo caso de tres. Hay tres modelos de invocación, y los reintentos, el
+      throttling y el destino de lo que falla funcionan distinto en cada uno.</p>
+    <div class="meta-row">
+      <span>20 minutos</span>
+      <span>Sin corpus previo: tema nuevo</span>
+      <span>Requiere: <a href="0901-serverless-contra-servidor.html">lección 0901</a></span>
+    </div>
+  </header>
+
+  <h2 id="gancho">Por qué "reintenta dos veces" es medio falso</h2>
+
+  <p>La pregunta llega como "¿qué pasa si tu Lambda falla?" y parece de manual. La respuesta corta
+    que casi todos damos, dos reintentos y después un DLQ, describe únicamente la invocación
+    asincrónica. Si la función está detrás de API Gateway, no hay reintento ninguno. Si está
+    consumiendo de SQS, el reintento no lo maneja Lambda sino la cola, con su visibility timeout y
+    su redrive policy.</p>
+
+  <p>Contestar los tres modelos por separado te lleva la conversación entera, porque de ahí salen
+    solas las preguntas de idempotencia, de poison messages y de dónde poner el DLQ.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer. Una función tarda 20 ms en promedio y recibe 30.000 requests
+      por segundo. La cuenta tiene el límite de concurrencia por defecto, en 1.000. ¿Throttlea o
+      no? Justificá con un número.</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>Si aplicaste la fórmula de concurrencia y te dio 600, llegaste a la misma conclusión que
+        el 90% de la gente y es la equivocada. Falta un segundo límite que casi nadie tiene
+        presente y que aparece justo con funciones muy rápidas.</p>
+    </div>
+  </div>
+
+  <h2 id="modelos">Los tres modelos de invocación</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th></th><th>Sincrónica</th><th>Asincrónica</th><th>Event source mapping</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Quién invoca</td>
+          <td>API Gateway, ALB, un SDK con <code>RequestResponse</code></td>
+          <td>S3, SNS, EventBridge, un SDK con <code>Event</code></td>
+          <td>SQS, Kinesis, DynamoDB Streams, Kafka</td>
+        </tr>
+        <tr>
+          <td>Quién reintenta</td>
+          <td><strong>Nadie.</strong> El error vuelve al cliente</td>
+          <td>Lambda, con una cola interna</td>
+          <td>El poller de Lambda, con las reglas del origen</td>
+        </tr>
+        <tr>
+          <td>Cuántas veces</td>
+          <td>Cero. Lo decide quien llamó</td>
+          <td><strong>2 reintentos</strong> por error de función. Hasta
+            <strong>6 horas</strong> por throttling o error del sistema</td>
+          <td>Lo define el origen: en SQS, hasta el <code>maxReceiveCount</code></td>
+        </tr>
+        <tr>
+          <td>Dónde va lo que falla</td>
+          <td>Al cliente, como error</td>
+          <td>On-failure destination o DLQ de la función</td>
+          <td>Al DLQ <strong>de la cola</strong>, no al de la función</td>
+        </tr>
+        <tr>
+          <td>Si throttlea</td>
+          <td>Error 429 al cliente, al toque</td>
+          <td>Reintenta con backoff hasta 6 horas</td>
+          <td>El mensaje queda en la cola y se reintenta</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>La fila que más rinde es la penúltima. Cuando alguien configura un DLQ en la función para
+    atrapar mensajes de SQS que fallan, no se entera de que ese DLQ nunca se usa: el camino de
+    error de una cola pasa por la cola. Es un error de configuración bastante común y decirlo te
+    posiciona como alguien que lo operó.</p>
+
+  <div class="callout note">
+    <span class="label">Un detalle contraintuitivo del event source mapping</span>
+    <p>Cuando Lambda consume de SQS, el poller es de Lambda y te invoca de forma
+      <strong>sincrónica</strong>, con un batch de hasta diez mensajes. O sea que una fuente
+      asincrónica termina en una invocación sincrónica, y por eso las reglas de reintento de la
+      invocación asincrónica no aplican. Si el batch falla, los mensajes vuelven a hacerse visibles
+      cuando expira el visibility timeout, y ahí la cola decide si reintenta o los manda al DLQ.</p>
+  </div>
+
+  <h2 id="concurrencia">Concurrencia: dos límites, no uno</h2>
+
+  <p>La fórmula que publica AWS es la base de todo lo demás:</p>
+
+  <pre><code>concurrencia = (requests por segundo) × (duración en segundos)
+
+<span class="c">// 100 rps a 1 segundo   -&gt;  100</span>
+<span class="c">// 100 rps a 500 ms      -&gt;   50</span>
+<span class="c">// 5.000 rps a 200 ms    -&gt; 1.000  ← justo en el límite por defecto</span></code></pre>
+
+  <p>El límite por defecto es <strong>1.000 ejecuciones concurrentes por región</strong>,
+    compartido por todas las funciones de la cuenta. Hasta acá es lo que contesta cualquiera. Lo
+    que falta es el segundo límite:</p>
+
+  <div class="callout key">
+    <span class="label">El límite que aparece con funciones rápidas</span>
+    <p>AWS impone además un techo de <strong>requests por segundo igual a 10 veces tu
+      concurrencia</strong>. Con la cuota por defecto de 1.000, eso son 10.000 requests por segundo
+      como máximo, sin importar lo que diga la fórmula.</p>
+    <pre><code><span class="c">// el caso del recall: 20 ms de duración, 30.000 rps</span>
+concurrencia = 30.000 × 0,02 = 600      <span class="c">// entra holgado en 1.000</span>
+techo de rps = 10 × 1.000  = 10.000     <span class="c">// ← acá throttlea</span>
+
+<span class="c">// para absorber 30.000 rps hay que pedir cuota de 3.000 de concurrencia,</span>
+<span class="c">// aunque nunca vayas a usar más de 600 entornos en simultáneo</span></code></pre>
+    <p>Le pasa a cualquier función corta con mucho volumen, típicamente validaciones o
+      transformaciones de pocos milisegundos. Vas a pedir un aumento de cuota de concurrencia para
+      resolver un problema que no es de concurrencia.</p>
+  </div>
+
+  <h3>Reserved contra provisioned</h3>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th></th><th><code>reserved</code></th><th><code>provisioned</code></th></tr></thead>
+      <tbody>
+        <tr><td>Qué hace</td><td>Aparta un pedazo de la cuota de la cuenta para esta función</td>
+          <td>Pre-inicializa N entornos y los deja calientes</td></tr>
+        <tr><td>Techo</td><td>Es <strong>máximo y mínimo a la vez</strong>: reserva ese cupo y
+          también impide pasarse</td><td>Al agotarse, sigue con concurrencia no reservada, con
+          cold start</td></tr>
+        <tr><td>Cold start</td><td>Sigue habiendo</td><td>No, mientras alcancen los entornos</td></tr>
+        <tr><td>Costo</td><td>Gratis</td><td>Se paga aparte</td></tr>
+        <tr><td>Para qué se usa</td><td>Proteger una función crítica, o
+          <strong>limitar</strong> una peligrosa</td><td>Sacar la varianza de arranque de un
+          endpoint con SLA</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>El uso de <code>reserved</code> que más rinde en la práctica es el segundo: <strong>limitar</strong>.
+    Si tenés una Lambda que escribe en una base con pool de veinte conexiones, ponerle una reserved
+    concurrency de veinte evita que un pico te abra dos mil conexiones y te tire la base. Es la
+    misma idea de concurrencia acotada de la
+    <a href="0104-promesas-concurrencia.html">lección 0104</a>, aplicada a nivel de plataforma en
+    vez de a nivel de proceso.</p>
+
+  <p>Dos detalles finos que sirven si repreguntan: podés reservar hasta 900 de los 1.000, porque
+    Lambda siempre deja 100 para las funciones sin reserva. Y si asignás a una función la misma
+    cantidad de provisioned que de reserved, la versión <code>$LATEST</code> queda throttleada y no
+    puede ejecutar más.</p>
+
+  <h3>A qué velocidad escala</h3>
+
+  <p>El ritmo de escalado es de <strong>1.000 entornos cada 10 segundos, por función</strong>, o
+    10.000 requests por segundo cada 10 segundos, lo que se alcance primero. Es por función, así
+    que cada una escala independiente de las otras. Provisioned concurrency se asigna a un ritmo
+    parecido, hasta 6.000 entornos por minuto, y no podés usar ninguno hasta que termine de
+    asignarlos todos.</p>
+
+  <h2 id="entorno">El ciclo de vida del entorno</h2>
+
+  <pre><code><span class="c">// esto corre UNA vez por entorno, en la fase Init</span>
+const pool = new Pool({ max: 1 });          <span class="c">// se reusa entre invocaciones</span>
+const cliente = new S3Client({});
+
+exports.handler = async (evento) =&gt; {
+  <span class="c">// esto corre en CADA invocación, en la fase Invoke</span>
+  const { rows } = await pool.query('select 1');
+  return rows;
+};</code></pre>
+
+  <p>Todo lo que declares fuera del handler se ejecuta una sola vez por entorno y se reusa. Ahí van
+    los clientes de SDK, los pools y la config, porque construirlos por invocación te agrega
+    latencia a cada request. Lo que no va afuera es cualquier cosa que dependa del evento, ni datos
+    que no puedan compartirse entre invocaciones.</p>
+
+  <p>El contra de reusar viene con el pool de conexiones. Cada entorno tiene el suyo, así que
+    ochocientos entornos con un pool de diez son ocho mil conexiones contra Postgres. Con Lambda,
+    el pool por proceso se configura chico, casi siempre en uno, y el pooling de verdad se resuelve
+    afuera, con RDS Proxy o PgBouncer.</p>
+
+  <div class="callout note">
+    <span class="label">Lo que no se puede asumir del entorno</span>
+    <p>Entre invocaciones el entorno <em>puede</em> reusarse, y también puede descartarse. Escribir
+      en <code>/tmp</code> y esperar encontrarlo la próxima vez funciona en desarrollo y falla en
+      producción de forma intermitente, que es la peor manera de fallar. Lo mismo con cachés en
+      memoria: sirven como optimización oportunista, nunca como fuente de verdad.</p>
+  </div>
+
+  <h2 id="quiz">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Tu Lambda consume de una cola SQS y configuraste un DLQ en la función. Un mensaje
+      hace fallar la función siempre. ¿Dónde termina?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="En event source mapping el camino de error lo gobierna el origen: la cola reintenta hasta el maxReceiveCount de su redrive policy y manda el mensaje al DLQ de la cola.">
+        En el DLQ de la cola, por redrive</button>
+      <button class="opt"
+        data-explain="El DLQ de la función solo participa en invocaciones asincrónicas, que no es el caso de un event source mapping.">
+        En el DLQ de la función, tras reintentos</button>
+      <button class="opt"
+        data-explain="Sin redrive policy el mensaje reaparece hasta que vence la retención, pero eso no es lo que se preguntó acá.">
+        Se pierde apenas la función devuelve un error</button>
+      <button class="opt"
+        data-explain="Un reintento infinito no ocurre: la retención de la cola le pone un techo de catorce días como máximo.">
+        Reintenta para siempre sin tener ningún tope temporal</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Con la cuota por defecto de 1.000 de concurrencia, el techo real son 10.000 requests por segundo, aunque la fórmula de concurrencia te dé mucho menos.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Una función tarda 20 ms y recibe 30.000 requests por segundo, con la cuota por
+      defecto. ¿Qué pasa?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="La concurrencia da 600 y entra, pero el techo de requests por segundo es 10× la concurrencia, o sea 10.000. Las otras 20.000 throttlean.">
+        Throttlea: el techo son diez mil requests</button>
+      <button class="opt"
+        data-explain="Ese es el error clásico: mirar solo la fórmula de concurrencia, que da 600, y concluir que entra holgado.">
+        Anda bien: usa apenas los seiscientos entornos</button>
+      <button class="opt"
+        data-explain="La duración corta no genera cold starts extra; al contrario, favorece el reuso de entornos calientes.">
+        Anda pero con muchísimos arranques en frío</button>
+      <button class="opt"
+        data-explain="Lambda no encola las invocaciones sincrónicas: las rechaza con un error de throttling.">
+        Se encolan solas y salen más despacio</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Querés que una Lambda no abra más de veinte conexiones contra tu base, aunque
+      llegue un pico enorme. ¿Qué configurás?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Reserved concurrency actúa como techo además de reserva, así que fija en veinte la cantidad máxima de entornos simultáneos de esa función.">
+        Reserved concurrency en veinte para esa función</button>
+      <button class="opt"
+        data-explain="Provisioned concurrency pre-inicializa veinte entornos, pero al agotarse la función sigue creciendo con la concurrencia no reservada.">
+        Provisioned concurrency en veinte para esa función</button>
+      <button class="opt"
+        data-explain="El timeout limita cuánto dura cada invocación, no cuántas corren al mismo tiempo.">
+        Un timeout más corto en esa función</button>
+      <button class="opt"
+        data-explain="La memoria cambia CPU y costo por milisegundo, y no tiene relación con la cantidad de entornos.">
+        Menos memoria asignada en esa misma función</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <h3>"¿Qué pasa cuando una Lambda falla? ¿Y cómo escala?"</h3>
+
+  <ol class="beat-index">
+    <li>Depende de cómo se invoque</li>
+    <li>Los tres modelos, uno por uno</li>
+    <li>Por eso la función tiene que ser idempotente</li>
+    <li>Cómo escala, con la fórmula</li>
+    <li>El segundo límite</li>
+    <li>Cómo lo acoto en la práctica</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Depende de cómo se invoque.</b> Arranco por ahí porque "reintenta dos veces" describe
+      solo uno de tres casos. Lambda tiene tres modelos de invocación y el manejo de errores es
+      distinto en cada uno, así que la primera pregunta que me hago es quién la está llamando.</p>
+
+    <p><b>Los tres modelos, uno por uno.</b> Si es sincrónica, típicamente detrás de API Gateway,
+      Lambda no reintenta nada: el error vuelve al cliente y el reintento es decisión de quien
+      llamó. Si es asincrónica, que es S3, SNS o EventBridge, Lambda encola internamente y
+      reintenta dos veces ante un error de la función, y hasta seis horas con backoff si el
+      problema es throttling o del sistema; lo que agota reintentos va a un on-failure destination
+      o a un DLQ. Y si es un event source mapping, que es SQS, Kinesis o DynamoDB Streams, el
+      poller es de Lambda y te invoca en realidad de forma sincrónica con un batch, así que el
+      reintento lo gobierna el origen. En SQS eso significa el visibility timeout y el
+      maxReceiveCount de la redrive policy de la cola, y el mensaje termina en el DLQ de la cola,
+      no en el de la función. Ese es un error de configuración que veo seguido: poner el DLQ del
+      lado de la función cuando el origen es una cola y que nunca se use.</p>
+
+    <p><b>Por eso la función tiene que ser idempotente.</b> Los tres caminos pueden entregar el
+      mismo evento más de una vez, y AWS lo dice explícito para event source mappings. Así que el
+      handler arranca extrayendo una clave del evento y verificando si ya lo procesó, con un
+      condicional atómico. En DynamoDB es un <code>PutItem</code> con
+      <code>attribute_not_exists</code>; en Postgres, una unique constraint sobre esa clave. La
+      verificación va antes de cualquier efecto de lado, no después.</p>
+
+    <p><b>Cómo escala, con la fórmula.</b> La concurrencia es requests por segundo multiplicado por
+      la duración en segundos, y cada unidad de concurrencia es un execution environment que
+      atiende una sola invocación por vez. El límite por defecto son mil concurrentes por región
+      para toda la cuenta, y el ritmo de escalado son mil entornos cada diez segundos por función.</p>
+
+    <p><b>El segundo límite.</b> Además del de concurrencia hay un techo de requests por segundo
+      igual a diez veces la concurrencia, o sea diez mil con la cuota por defecto. Eso aparece con
+      funciones muy cortas: una de veinte milisegundos a treinta mil requests por segundo tiene una
+      concurrencia calculada de seiscientos, que entra sin problema, y throttlea igual por el techo
+      de rps. Para absorberla hay que pedir cuota de tres mil de concurrencia aunque nunca uses más
+      de seiscientos entornos. Es un límite que sorprende porque el síntoma no se parece a la
+      causa.</p>
+
+    <p><b>Cómo lo acoto en la práctica.</b> Uso reserved concurrency, que además de reservar cupo
+      funciona como techo. El caso que más me sirvió es protegerme a mí mismo: si la función
+      escribe en una base con un pool chico, le pongo reserved concurrency del tamaño que la base
+      tolera, y así un pico de tráfico no se traduce en miles de conexiones. Es la misma idea de
+      concurrencia acotada que aplico dentro de un proceso, movida al nivel de la plataforma. Y del
+      lado de la conexión, con Lambda el pool por entorno va chico, casi siempre en uno, y el
+      pooling real se resuelve con RDS Proxy.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"Lambda reintenta dos veces"</td>
+          <td>Solo en invocación asincrónica. Sincrónica no reintenta, y en event source mapping
+            reintenta el origen.</td>
+        </tr>
+        <tr>
+          <td>"Le pongo un DLQ a la función y listo"</td>
+          <td>Si el origen es SQS, el DLQ va en la cola. El de la función no se usa en ese
+            camino.</td>
+        </tr>
+        <tr>
+          <td>"Con mil de concurrencia aguanto mil rps"</td>
+          <td>Concurrencia y requests por segundo son cosas distintas. El techo de rps es diez
+            veces la concurrencia.</td>
+        </tr>
+        <tr>
+          <td>"Reserved concurrency reserva entornos calientes"</td>
+          <td>Reserva cuota, no entornos inicializados. Lo que evita el cold start es
+            provisioned.</td>
+        </tr>
+        <tr>
+          <td>"Guardo el resultado en <code>/tmp</code> para la próxima"</td>
+          <td>El entorno puede reusarse o descartarse. Sirve como caché oportunista, nunca como
+            fuente de verdad.</td>
+        </tr>
+        <tr>
+          <td>"Abro un pool de veinte conexiones como en el servidor"</td>
+          <td>El pool es por entorno. Ochocientos entornos son ocho mil conexiones. Pool en uno y
+            RDS Proxy afuera.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://docs.aws.amazon.com/lambda/latest/dg/lambda-concurrency.html">AWS ·
+      Understanding Lambda function scaling</a>. La elijo porque es la única que explica el límite
+      de requests por segundo con los ejemplos numéricos, que es el punto que casi ningún resumen
+      cubre, y porque compara reserved contra provisioned en una tabla que se puede memorizar.</p>
+    <p>Para el manejo de errores por modelo,
+      <a href="https://docs.aws.amazon.com/lambda/latest/dg/invocation-retries.html">Understanding
+      retry behavior in Lambda</a>. Para el caso de SQS y el comportamiento del poller,
+      <a href="https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html">Using Lambda with Amazon
+      SQS</a>, que además documenta el provisioned mode del event source mapping.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Soy tu profesor en esta sesión.</strong> Pedime que te tome esta en inglés y te
+      repregunte por idempotencia, que es donde siempre siguen. O seguimos por lo que quedó afuera:
+      el provisioned mode del event source mapping de SQS, cómo se instrumenta un cold start en
+      CloudWatch, o qué cambia con Lambda en una VPC.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0901-serverless-contra-servidor.html">&larr; Lección 0901: serverless contra servidor</a>
+    <a class="primary" href="0903-sqs-operarla.html">Siguiente: SQS en serio &rarr;</a>
+    <a href="../reference/aws.html">Referencia: AWS</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>

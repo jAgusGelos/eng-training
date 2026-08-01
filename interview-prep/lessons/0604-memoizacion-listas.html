@@ -1,0 +1,476 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0604 · Memoización y listas grandes</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/react-lab.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0604 · React</p>
+    <h1>Memoización y listas grandes</h1>
+    <p class="standfirst">Dos preguntas de performance que se contestan igual: midiendo. Una tiene
+      una respuesta que contradice lo que dice casi todo el mundo, y la otra tiene una respuesta
+      que no pasa por React.</p>
+    <div class="meta-row">
+      <span>20 minutos</span>
+      <span>Corpus: <code>react-05</code>, <code>react-16</code></span>
+      <span>React 19.2.8 y Chrome 151</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">Dos preguntas que suenan distintas</h2>
+
+  <p>"¿Cuándo sirven <code>useMemo</code>, <code>useCallback</code> y <code>memo</code>?" y "tenés
+    una lista de 10.000 filas y va lenta, ¿qué hacés?". Las hacen por separado y son la misma
+    pregunta: si sabés dónde está el costo o si estás adivinando.</p>
+
+  <p>La segunda tiene una trampa: la respuesta intuitiva es memoizar las filas, y no sirve. La
+    primera tiene una trampa peor, porque la respuesta que circula ("memoizar de más te hace la
+    app más lenta") es la que yo mismo daba, la fui a medir, y no la pude sostener.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Contestá antes de leer. Uno: ¿qué hace cada uno de los tres, en una línea
+      cada uno? Dos: una lista de 10.000 filas tarda en aparecer. ¿Dónde apostás que se va el
+      tiempo?</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p><code>useMemo</code> cachea un <strong>valor</strong> calculado. <code>useCallback</code>
+        cachea la <strong>identidad</strong> de una función. <code>memo</code> envuelve un
+        componente para que se saltee el re-render si sus props son superficialmente iguales.</p>
+      <p>Y sobre el tiempo: lo medí en Chrome 151. React tardó 108 ms en construir las 10.000
+        filas, y el browser tardó <strong>267 ms</strong> en hacerles el layout. La parte de React
+        es menos de un tercio del total.</p>
+    </div>
+  </div>
+
+  <h2 id="tres">Tres herramientas para tres cosas</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th></th><th>Qué cachea</th><th>Sirve si…</th><th>Medido, 5 clicks del padre</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>useMemo</code></td>
+          <td>El resultado de un cálculo</td>
+          <td>El cálculo es lento de verdad</td>
+          <td>Cálculo caro: <strong>64x más rápido</strong></td>
+        </tr>
+        <tr>
+          <td><code>useCallback</code></td>
+          <td>La identidad de una función</td>
+          <td>Alguien compara esa identidad</td>
+          <td>Sin <code>memo</code> abajo: <strong>5 renders</strong>, igual que sin él</td>
+        </tr>
+        <tr>
+          <td><code>memo</code></td>
+          <td>El render de un componente</td>
+          <td>Todas sus props son estables</td>
+          <td>Props estables: <strong>0 renders</strong></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Las dos filas de abajo son las que hay que tener a mano, porque describen los dos errores más
+    comunes que vas a encontrar leyendo código.</p>
+
+  <h3><code>useCallback</code> solo, no hace nada</h3>
+
+  <p>Estabilizar la identidad de una función sirve si algo la compara: un hijo envuelto en
+    <code>memo</code>, un array de dependencias, un custom hook. Pasarle un
+    <code>useCallback</code> a un <code>&lt;button&gt;</code> del DOM no consigue nada.</p>
+
+  <pre><code>const onSelect = useCallback(() =&gt; pick(id), [id]);
+
+<span class="c">// hijo SIN memo:  medido, 5 renders en 5 clicks. Idéntico a no ponerlo.</span>
+&lt;Row onSelect={onSelect} /&gt;
+
+<span class="c">// hijo CON memo: medido, 0 renders en 5 clicks.</span>
+&lt;RowMemo onSelect={onSelect} /&gt;</code></pre>
+
+  <h3><code>memo</code> lo derrota cualquier prop inline</h3>
+
+  <p><code>memo</code> compara props de forma superficial. Un objeto, un array, una arrow o un JSX
+    inline es una referencia nueva en cada render, así que la comparación falla siempre:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Qué le paso al hijo memoizado</th><th>Renders del hijo en 5 clicks</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Una prop primitiva estable</td><td><strong>0</strong></td></tr>
+        <tr><td><code>style={{ padding: 8 }}</code></td><td><strong>5</strong></td></tr>
+        <tr><td><code>onSelect={() =&gt; {}}</code></td><td><strong>5</strong></td></tr>
+        <tr><td>Una función con <code>useCallback</code></td><td><strong>0</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Las filas del medio son estrictamente peores que no poner <code>memo</code>: renderizás
+    igual, y encima corrés la comparación de props antes de renderizar. Alguien lo puso creyendo
+    que lo hacía más rápido.</p>
+
+  <div class="rlab full" data-rtree="memoizar"></div>
+
+  <h2 id="cuanto">Cuánto cuesta memoizar, medido</h2>
+
+  <p>Acá es donde tuve que cambiar de opinión, así que lo cuento como pasó.</p>
+
+  <p>La afirmación que yo repetía, y que está en el material del que salió esta lección, es que
+    cada hook de memoización hace trabajo real en cada render (aloca, guarda el array de
+    dependencias, compara) y que para un cálculo barato ese trabajo cuesta más que recalcular. La
+    conclusión que se saca de ahí es que memoizar de más hace la app mediblemente más lenta.</p>
+
+  <p>Fui a medirlo. Primera corrida, 30.000 renders de un componente con
+    <code>useMemo(() =&gt; n * 2, [n])</code> contra el mismo componente con <code>n * 2</code>
+    suelto: <strong>25 a 36% más caro con el memo</strong>, consistente en tres corridas. Parecía
+    confirmado.</p>
+
+  <div class="callout note">
+    <span class="label">El experimento estaba mal y por qué importa</span>
+    <p>La versión "sin memo" calculaba <code>n * 2</code> y no usaba el resultado. V8 ve una
+      variable muerta y borra el cálculo entero. O sea que no estaba comparando "memo contra
+      cálculo", estaba comparando "memo contra nada".</p>
+    <p>Lo rehice mandando el resultado a un acumulador de módulo, para que no se pueda eliminar, y
+      alternando las muestras para cancelar la deriva térmica. El número se derrumbó:</p>
+    <pre><code>1 useMemo trivial:    +0,47 microsegundos por render   (2,9% del render)
+10 useMemo triviales: +1,46 microsegundos por render   (8,7% del render)
+
+ruido dentro de una misma muestra: 27 a 31%</code></pre>
+    <p>Mirá la última línea. La dispersión entre corridas de la <em>misma</em> configuración es
+      diez veces más grande que la diferencia que estaba tratando de medir. Con una sola muestra
+      podés "demostrar" cualquiera de las dos direcciones. Solo la mediana de quince muestras
+      alternadas deja ver una señal, y esa señal es de medio microsegundo.</p>
+  </div>
+
+  <p>Y la doc oficial dice lo mismo, con todas las letras: <em>"There is no benefit to wrapping a
+    calculation in <code>useMemo</code> in other cases. <strong>There is no significant harm to
+    doing that either</strong>"</em>.</p>
+
+  <p>Así que la posición que sostengo ahora es esta, y es más incómoda que la anterior:
+    <strong>el argumento contra memoizar de más no es de performance</strong>. Medio microsegundo
+    por hook no le mueve la aguja a nada. El argumento es otro, y sigue siendo bueno:</p>
+
+  <ul>
+    <li><strong>Arrays de dependencias que se pudren.</strong> Cada uno es una lista que hay que
+      mantener sincronizada a mano, y cuando queda desactualizada te da un valor viejo sin error.
+      Ese sí es un bug de verdad, y es el costo real de memoizar por reflejo.</li>
+    <li><strong>Ruido.</strong> Un componente donde cada línea está envuelta en algo se lee
+      peor, y en code review cuesta más ver qué hace.</li>
+    <li><strong>Memoria retenida.</strong> Mantenés referencias vivas a valores que se podrían
+      haber liberado. Es real y es chico.</li>
+    <li><strong>Falsa sensación de que optimizaste.</strong> El costo de oportunidad: mientras
+      envolvías arrows, la lista sin virtualizar seguía ahí.</li>
+  </ul>
+
+  <p>Salvedad honesta sobre mis números: los medí en jsdom, con el build de desarrollo de React,
+    que hace verificaciones extra. El costo absoluto por render (16 microsegundos) está inflado
+    por eso. Lo que me parece transportable es la <em>proporción</em> y, sobre todo, el orden de
+    magnitud del costo por hook: sub-microsegundo, no milisegundos.</p>
+
+  <h3>Cuándo sí, entonces</h3>
+
+  <p>La doc da un umbral concreto y es lo mejor que hay para no discutir de memoria. Cronometrás,
+    y si suma más de <strong>1 ms</strong>, memoizás:</p>
+
+  <pre><code>console.time('filtrar');
+const visibles = filtrar(datos, query);
+console.timeEnd('filtrar');     <span class="c">// filtrar: 0.15ms  -> no lo memoices</span></code></pre>
+
+  <p>Cuando el cálculo sí es caro, el memo gana por goleada. Lo medí con un filter más sort sobre
+    20.000 filas, en un componente que re-renderiza por otra razón: <strong>64 veces más
+    rápido</strong> con <code>useMemo</code> puesto, 5 ms contra 330 ms sobre 300 renders.</p>
+
+  <h2 id="compilador">El React Compiler, con la letra chica</h2>
+
+  <p>El compilador analiza tus componentes en tiempo de build e inserta la memoización solo, lo
+    que vuelve innecesaria la mayoría de los <code>useMemo</code> y <code>useCallback</code>
+    escritos a mano. Ya está estable.</p>
+
+  <div class="callout trap">
+    <span class="label">Tres cosas que se dicen mal sobre el compilador</span>
+    <p><strong>No viene con React 19.</strong> Es un plugin de build aparte, que instalás y
+      configurás en Babel, Vite, Metro o Rsbuild. React 19 por sí solo no memoiza nada. El anuncio
+      de React 19 ni lo menciona.</p>
+    <p><strong>No es solo para React 19.</strong> Soporta React 17, 18 y 19.</p>
+    <p><strong>No dice que saques la memoización que ya tenés.</strong> Al contrario, la doc
+      recomienda dejarla donde está, porque sacarla puede cambiar lo que el compilador genera. La
+      guía es: código nuevo, confiá en el compilador; código viejo, no lo toques sin testear.</p>
+  </div>
+
+  <p>Y el tradeoff que sí conviene nombrar: el compilador depende de que tus componentes cumplan
+    las Rules of React. Si detecta que uno es impuro, no lo rompe: <strong>lo saltea en
+    silencio</strong>. O sea que podés tener el compilador activado y componentes que no reciben
+    ningún beneficio, sin enterarte. El plugin de ESLint es lo que te dice cuáles se saltearon.</p>
+
+  <h2 id="listas">La lista de 10.000 filas</h2>
+
+  <p>Acá el diagnóstico es todo. Lo medí en Chrome 151 con 10.000 filas de tres celdas:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th></th><th>Lista completa</th><th>Virtualizada</th><th>Relación</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Nodos del DOM</td><td>40.001</td><td>142</td><td><strong>282x</strong></td></tr>
+        <tr><td>Render de React</td><td>108 ms</td><td>1,9 ms</td><td>57x</td></tr>
+        <tr><td>Layout del browser</td><td><strong>267 ms</strong></td><td>1,4 ms</td><td>191x</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>La fila que decide el diagnóstico es la tercera. El layout del browser costó
+    <strong>dos veces y media</strong> lo que costó React. Y el layout es proporcional a la
+    cantidad de nodos que existen, no a cuántas veces renderizaste.</p>
+
+  <p>Por eso memoizar las filas no arregla nada: <code>memo</code> evita re-renders, y no evita
+    que los 40.001 nodos existan. Podés memoizar cada fila a la perfección y el primer pintado
+    sigue tardando lo mismo.</p>
+
+  <p>Y para el otro lado: el diffing de React sobre las 10.000 filas, re-renderizando con los
+    mismos datos, tardó <strong>41 ms</strong>. Cambiando una sola fila, <strong>29 ms</strong>.
+    Eso es lo que <em>sí</em> ahorraría memoizar, y es la parte chica.</p>
+
+  <p>La solución es dejar de crear nodos. Virtualizar es renderizar solo las filas visibles más un
+    buffer, dentro de un contenedor con la altura total para que el scroll se sienta natural. Pasás
+    de 10.000 nodos a unos 20, y la performance deja de depender del largo de la lista.</p>
+
+  <div class="rlab full" data-dombench></div>
+
+  <div class="callout key">
+    <span class="label">Lo que hay que decir además de "virtualizá"</span>
+    <p><strong>Que los datos acompañen.</strong> Virtualizar la UI mientras seguís trayendo 10.000
+      filas de la API mueve el costo del DOM a la red y a la memoria. Va con paginación por
+      cursor.</p>
+    <p><strong>Que hay un atajo antes.</strong> La propiedad CSS <code>content-visibility:
+      auto</code> le deja al browser saltear el render de lo que está fuera de pantalla, casi sin
+      tocar código. Vale probarla antes de comprometerse con virtualización.</p>
+    <p><strong>Que rompe cosas.</strong> Las filas que no existen no las encuentra el buscador del
+      browser, no las anuncia un lector de pantalla, no se imprimen y no se anclan. Necesitás
+      <code>aria-setsize</code> y <code>aria-posinset</code> para que la tecnología asistiva sepa
+      el tamaño real, y una búsqueda que corra sobre los datos y no sobre el DOM.</p>
+    <p><strong>Que quizás no hace falta.</strong> ¿Alguien scrollea 10.000 filas de verdad? Un
+      buen filtro más paginación suele servir mejor al usuario y es mucho más simple de mantener.
+      Decir esto en una entrevista vale más que nombrar la librería.</p>
+  </div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz
+    data-note="Medido: 5 renders en 5 clicks, igual que sin memo. La comparación de props corre igual, así que es estrictamente peor.">
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Un componente envuelto en <code>memo</code> recibe
+      <code>style={{ padding: 8 }}</code>. ¿Qué pasa?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El objeto inline es una referencia nueva por render, así que la comparación superficial falla siempre.">
+        Re-renderiza igual, y encima pagás la comparación</button>
+      <button class="opt"
+        data-explain="Compara props, sí, y esa comparación da distinto en cada render por el objeto nuevo.">
+        Deja de renderizar, porque memo compara props</button>
+      <button class="opt"
+        data-explain="Los datos no entran en la cuenta: alcanza con el objeto inline para romperlo.">
+        Solo re-renderiza si cambian los datos crudos</button>
+      <button class="opt"
+        data-explain="No hay ningún aviso: memo falla en silencio y por eso sobrevive tanto en código real.">
+        React avisa por la consola del problema</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Envolvés un handler en <code>useCallback</code> y se lo pasás a un
+      <code>&lt;button&gt;</code> del DOM. ¿Qué ganás?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Nadie compara esa identidad, así que estabilizarla no cambia nada: medido, los mismos renders con y sin él.">
+        No sirve para nada, solo suma costo</button>
+      <button class="opt"
+        data-explain="Los nodos del DOM no se remontan por recibir una función nueva.">
+        Evita que el botón se remonte siempre</button>
+      <button class="opt"
+        data-explain="La identidad se estabiliza, pero no ahorra ningún render si nadie la compara.">
+        Estabiliza la identidad y ahorra un render</button>
+      <button class="opt"
+        data-explain="Memoizar retiene más memoria, no menos: guarda la función y sus dependencias.">
+        Reduce la memoria que retiene el componente</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Una lista de 10.000 filas tarda en aparecer. ¿Por dónde arrancás?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Medido: 267 ms de layout del browser contra 108 ms de React. El costo son los nodos, y la única forma de bajarlo es no crearlos.">
+        Virtualizar, porque el problema son los nodos</button>
+      <button class="opt"
+        data-explain="memo evita re-renders y no evita que los 40.001 nodos existan: el primer pintado tarda igual.">
+        Memoizar las filas con React punto memo</button>
+      <button class="opt"
+        data-explain="Las keys buenas evitan bugs de estado y reordenamientos, no el costo de crear nodos.">
+        Poner keys estables en lugar de índices</button>
+      <button class="opt"
+        data-explain="Ayuda si el filtrado es caro, pero el cuello acá es el layout de los nodos.">
+        Usar useMemo sobre el filtrado de datos</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Qué hace cada uno de los tres</li>
+    <li>Los dos errores clásicos</li>
+    <li>Cuánto cuesta de verdad</li>
+    <li>El React Compiler</li>
+    <li>La lista de 10.000 filas</li>
+    <li>Lo que virtualizar rompe</li>
+    <li>El orden en que lo ataco</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Qué hace cada uno de los tres.</b> Son tres herramientas para tres cosas distintas.
+      <code>useMemo</code> cachea el resultado de un cálculo entre renders. <code>useCallback</code>
+      cachea la identidad de una función para que se mantenga referencialmente estable. Y
+      <code>memo</code> envuelve un componente para que se saltee el render cuando sus props son
+      superficialmente iguales. La confusión típica es tratarlos como el mismo botón de
+      "hacelo más rápido".</p>
+
+    <p><b>Los dos errores clásicos.</b> El primero es <code>useCallback</code> sin nadie que
+      compare la identidad: si el hijo no está memoizado y la función no es dependencia de nada,
+      no conseguís nada. Lo medí, cinco clicks del padre, cinco renders del hijo, con y sin
+      <code>useCallback</code>. El segundo es <code>memo</code> derrotado por una prop inline: un
+      objeto de estilos, un array, una arrow o JSX inline son referencias nuevas en cada render,
+      así que la comparación falla siempre. Medido, cinco renders en cinco clicks, igual que sin
+      <code>memo</code>, pero ahora además corrés la comparación. Eso es estrictamente peor que no
+      haber puesto nada, y es lo que más veo en code review.</p>
+
+    <p><b>Cuánto cuesta de verdad.</b> Acá cambié de opinión midiendo. La versión que yo daba es
+      que memoizar de más hace la app mediblemente más lenta. Fui a medirlo y en la primera
+      corrida me dio 30% más caro, pero el experimento estaba mal: el cálculo sin memoizar no se
+      usaba, así que V8 lo borraba y yo estaba comparando memo contra nada. Rehecho con el
+      resultado usado y con muestras alternadas, un <code>useMemo</code> trivial cuesta
+      <strong>medio microsegundo por render</strong>, y el ruido entre corridas de la misma
+      configuración es diez veces más grande que eso. La doc oficial coincide: dice que fuera de
+      los casos donde sirve no hay beneficio, y que tampoco hay daño significativo. Así que el
+      argumento contra memoizar por reflejo no es de performance: son las listas de dependencias
+      que quedan desactualizadas y te dan valores viejos sin error, el ruido en el código, y la
+      falsa sensación de haber optimizado. Para decidir uso el umbral de la doc: cronometrás con
+      <code>console.time</code> y si suma más de un milisegundo, memoizás. Cuando el cálculo es
+      caro de verdad la ganancia es enorme: un filter más sort sobre veinte mil filas me dio
+      sesenta y cuatro veces más rápido con el memo puesto.</p>
+
+    <p><b>El React Compiler.</b> Analiza los componentes en build time e inserta la memoización
+      solo, así que la mayoría de los <code>useMemo</code> y <code>useCallback</code> manuales
+      dejan de hacer falta. Ya está estable, y hay tres precisiones que se dicen mal seguido: no
+      viene incluido en React 19, es un plugin de build que instalás aparte; no es exclusivo de
+      React 19, soporta 17, 18 y 19; y la doc recomienda dejar la memoización existente donde
+      está, porque sacarla puede cambiar lo que el compilador genera. El tradeoff es que depende
+      de que tus componentes sean puros: si detecta uno que no lo es, lo saltea en silencio, así
+      que conviene correr el plugin de ESLint para ver cuáles quedaron afuera.</p>
+
+    <p><b>La lista de 10.000 filas.</b> Lo primero es diagnosticar bien, porque el instinto es
+      memoizar las filas y no sirve. Lo medí en Chrome: crear las 10.000 filas fueron 40.001 nodos
+      del DOM, 108 milisegundos de React y <strong>267 milisegundos de layout del browser</strong>.
+      El layout costó dos veces y media lo que costó React, y el layout es proporcional a la
+      cantidad de nodos que existen. <code>memo</code> evita re-renders y no evita que los nodos
+      existan, así que el primer pintado sigue tardando igual. La solución es virtualizar:
+      renderizar solo las filas visibles más un buffer, dentro de un contenedor con la altura
+      total para que la barra de scroll sea proporcional. Medido, pasé de 40.001 nodos a 142, y de
+      375 milisegundos a poco más de 3. Y que la capa de datos acompañe, con paginación por
+      cursor, porque virtualizar la vista mientras seguís bajando diez mil filas mueve el costo a
+      la red.</p>
+
+    <p><b>Lo que virtualizar rompe.</b> Este punto suma bastante y se levanta poco si no te lo
+      repreguntan. Las
+      filas que no existen en el DOM no las encuentra el buscador del browser, no las anuncia un
+      lector de pantalla, no se imprimen y no funcionan los anclajes. Hay que poner
+      <code>aria-setsize</code> y <code>aria-posinset</code> para que la tecnología asistiva sepa
+      el tamaño real de la lista, y ofrecer una búsqueda que corra sobre los datos en vez del DOM.
+      Antes de comprometerse, hay un atajo que cuesta una línea de CSS,
+      <code>content-visibility: auto</code>, que le deja al browser saltear el render de lo que
+      está fuera de pantalla.</p>
+
+    <p><b>El orden en que lo ataco.</b> Primero mido con el Profiler, porque la intuición sobre
+      performance de React falla casi siempre y el cuello real suele ser una lista sin virtualizar
+      o un componente de terceros, no la arrow que alguien estaba mirando. Después ataco lo
+      estructural: virtualizar, partir componentes, hacer menos trabajo. La memoización manual va
+      última y solo donde el Profiler muestra costo. Y la pregunta que me haría antes de todo eso
+      es si el usuario necesita ver diez mil filas, porque la optimización más barata es la
+      feature que no construís.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>No digas</th><th>Decí</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>"Memoizar de más te hace la app más lenta"</td>
+          <td>"El costo por hook es de medio microsegundo. Lo que duele son las
+            dependencias que quedan viejas y el ruido"</td>
+        </tr>
+        <tr>
+          <td>"<code>useCallback</code> evita re-renders"</td>
+          <td>"<code>useCallback</code> estabiliza una identidad. Solo sirve si
+            alguien la compara: un <code>memo</code> o un array de deps"</td>
+        </tr>
+        <tr>
+          <td>"React 19 memoiza solo, ya no hace falta <code>useMemo</code>"</td>
+          <td>"Eso lo hace el React Compiler, que es un plugin de build aparte y
+            soporta React 17, 18 y 19"</td>
+        </tr>
+        <tr>
+          <td>"Para una lista lenta, memoizo las filas"</td>
+          <td>"Virtualizo. Medido, el 71% del costo era layout del browser, y eso
+            depende de cuántos nodos existen"</td>
+        </tr>
+        <tr>
+          <td>"Virtualizar es la solución"</td>
+          <td>"Virtualizar rompe el buscador del browser, los lectores de pantalla y
+            la impresión. A veces filtrar y paginar sirve mejor"</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://react.dev/reference/react/useMemo">react.dev · <code>useMemo</code></a>, y
+      dentro de esa página la sección <em>"Should you add useMemo everywhere?"</em>. La elijo
+      porque es la única fuente que da un <strong>umbral operativo</strong> en vez de una opinión:
+      cronometrá, y si pasa de 1 ms, memoizá. Y porque es de donde sale la frase que me hizo
+      revisar lo que yo daba por sabido: <em>"There is no significant harm to doing that
+      either"</em>.</p>
+    <p>Para el compilador,
+      <a href="https://react.dev/learn/react-compiler/introduction">react.dev · React
+      Compiler</a>, que es donde figuran las versiones soportadas y la recomendación de no sacar
+      la memoización existente.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Pedime un componente para criticar.</strong> Te paso uno con memoización puesta por
+      reflejo y me marcás cuáles sirven, cuáles no hacen nada y cuál está haciendo el componente
+      más lento. Es el mismo ejercicio que hacés en code review, que es donde esto se usa de
+      verdad.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0603-useeffect-cuando-si.html">&larr; Lección 0603</a>
+    <a class="primary" href="0605-hooks-por-dentro.html">Siguiente: hooks por dentro &rarr;</a>
+    <a href="../reference/react.html">Referencia: React</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/react-lab.js"></script>

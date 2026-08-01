@@ -1,0 +1,666 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Referencia · React</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Referencia</p>
+    <h1>React</h1>
+    <p class="standfirst">Todo el tema en una hoja: reconciliación, state, effects, hooks,
+      memoización, concurrencia, Suspense, Server Components y React 19. Más los cuatro temas que
+      no entraron en las lecciones: formularios, error boundaries, testing y múltiples roots.</p>
+    <div class="meta-row">
+      <span>Lecciones <a href="../lessons/0601-fiber-reconciliacion.html">0601</a> a
+        <a href="../lessons/0606-react-moderno.html">0606</a>, más
+        <a href="../lessons/0005-state-props-refs.html">05</a> y
+        <a href="../lessons/0006-context-costo.html">06</a></span>
+      <span>React 19.2.8 · Chrome 151</span>
+      <span>Pensada para imprimir</span>
+    </div>
+  </header>
+
+  <h2 id="mapa">Dónde está cada cosa</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Tema</th><th>Lección</th><th>Corpus</th></tr></thead>
+      <tbody>
+        <tr><td>Diffing, keys, dos fases</td>
+          <td><a href="../lessons/0601-fiber-reconciliacion.html">0601 Fiber y reconciliación</a></td>
+          <td><code>react-01</code></td></tr>
+        <tr><td>Snapshot, batching, stale closures</td>
+          <td><a href="../lessons/0602-setstate-batching-closures.html">0602 setState y batching</a></td>
+          <td><code>react-02</code>, <code>react-04</code></td></tr>
+        <tr><td>Cuándo va un effect, cleanup</td>
+          <td><a href="../lessons/0603-useeffect-cuando-si.html">0603 useEffect</a></td>
+          <td><code>react-03</code>, <code>react-10</code></td></tr>
+        <tr><td>useMemo, useCallback, memo, listas</td>
+          <td><a href="../lessons/0604-memoizacion-listas.html">0604 Memoización y listas</a></td>
+          <td><code>react-05</code>, <code>react-16</code></td></tr>
+        <tr><td>Orden de hooks, custom hooks</td>
+          <td><a href="../lessons/0605-hooks-por-dentro.html">0605 Hooks por dentro</a></td>
+          <td><code>react-06</code>, <code>react-07</code></td></tr>
+        <tr><td>Concurrencia, Suspense, RSC, React 19</td>
+          <td><a href="../lessons/0606-react-moderno.html">0606 React moderno</a></td>
+          <td><code>react-11</code>, <code>12</code>, <code>13</code>, <code>19</code></td></tr>
+        <tr><td>state, prop, ref</td>
+          <td><a href="../lessons/0005-state-props-refs.html">05 State, props y refs</a></td>
+          <td><code>react-08</code></td></tr>
+        <tr><td>Context y su costo</td>
+          <td><a href="../lessons/0006-context-costo.html">06 El costo de Context</a></td>
+          <td><code>react-09</code>, <code>react-14</code></td></tr>
+        <tr><td>Formularios, errores, testing, roots</td>
+          <td>Solo acá, más abajo</td>
+          <td><code>react-15</code>, <code>17</code>, <code>18</code>, <code>20</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="numeros">Los números, todos medidos acá</h2>
+
+  <p>Node v25.1.0, React 19.2.8 en jsdom para los conteos de render; Chrome 151 headless para todo
+    lo que toca el DOM real. Ningún número de esta hoja viene de memoria.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Qué</th><th>Resultado</th></tr></thead>
+      <tbody>
+        <tr><td><code>setCount(count+1)</code> x3 desde 0</td>
+          <td>Termina en <strong>1</strong>, 1 render, el handler lee <strong>0</strong></td></tr>
+        <tr><td><code>setCount(c =&gt; c+1)</code> x3 desde 0</td>
+          <td>Termina en <strong>3</strong>, 1 render</td></tr>
+        <tr><td>3 setters en handler / <code>setTimeout</code> / promesa</td>
+          <td><strong>1 render</strong> en los tres casos</td></tr>
+        <tr><td><code>setN(5)</code> cuando ya vale 5</td><td><strong>0 renders</strong></td></tr>
+        <tr><td><code>items.push(x); setItems(items)</code></td>
+          <td><strong>0 renders</strong>, la pantalla queda desactualizada</td></tr>
+        <tr><td>Hijo normal cuando el padre renderiza</td><td>1 render</td></tr>
+        <tr><td>Hijo pasado por <code>children</code> desde arriba</td>
+          <td><strong>0 renders</strong></td></tr>
+        <tr><td><code>setInterval</code> con deps <code>[]</code>, 5 clicks</td>
+          <td>El interval vio <code>[0,0,0,0,0,0]</code>, la pantalla decía 5</td></tr>
+        <tr><td>Effect con dep declarada, 5 clicks</td>
+          <td><strong>5 setups y 5 cleanups</strong></td></tr>
+        <tr><td>Ref con el último valor, 5 clicks</td>
+          <td>Vio <code>[5,5,5,5,5,5]</code> con <strong>1</strong> suscripción</td></tr>
+        <tr><td>Orden de cleanup al cambiar deps</td>
+          <td><code>setup 1 → cleanup 1 → setup 2 → cleanup 2 → setup 3</code></td></tr>
+        <tr><td>StrictMode al montar</td>
+          <td><strong>2 effects, 1 cleanup</strong> (sin StrictMode: 1 y 0)</td></tr>
+        <tr><td>StrictMode + effect sin cleanup</td>
+          <td>2 listeners vivos, y <strong>2 siguen vivos tras desmontar</strong></td></tr>
+        <tr><td>Estado derivado por effect</td>
+          <td><strong>2 renders</strong> contra 1; el primero pinta <code>""</code></td></tr>
+        <tr><td><code>memo</code> + prop estable, 5 clicks del padre</td>
+          <td><strong>0 renders</strong> del hijo</td></tr>
+        <tr><td><code>memo</code> + objeto o arrow inline</td>
+          <td><strong>5 renders</strong>, igual que sin <code>memo</code></td></tr>
+        <tr><td><code>useCallback</code> con hijo sin <code>memo</code></td>
+          <td><strong>5 renders</strong>: no sirve de nada</td></tr>
+        <tr><td>Costo de 1 <code>useMemo</code> trivial</td>
+          <td><strong>+0,47 µs por render</strong> (ruido de la medición: 27 a 31%)</td></tr>
+        <tr><td><code>useMemo</code> sobre filter+sort de 20.000</td>
+          <td><strong>64x más rápido</strong> (5 ms contra 330 ms en 300 renders)</td></tr>
+        <tr><td>10.000 filas en Chrome</td>
+          <td>40.001 nodos · 108 ms de React · <strong>267 ms de layout</strong></td></tr>
+        <tr><td>Las mismas, virtualizadas</td>
+          <td>142 nodos · 1,9 ms · 1,4 ms. <strong>282x menos nodos</strong></td></tr>
+        <tr><td>Re-render de 10.000 filas sin cambios</td><td>41 ms (solo diffing)</td></tr>
+        <tr><td>Montar 3.000 filas con y sin <code>startTransition</code></td>
+          <td>Entre <strong>0,93x y 1,03x</strong>: el mismo trabajo</td></tr>
+        <tr><td>Hook salteado por un <code>if</code></td>
+          <td>La variable leyó el estado de <strong>otro hook</strong>, y después el error</td></tr>
+        <tr><td>Mismo custom hook en dos componentes</td>
+          <td>A en 2, B en 0: <strong>el estado no se comparte</strong></td></tr>
+        <tr><td><code>useOptimistic</code> con la action fallando</td>
+          <td>Muestra <code>dos (pendiente)</code> y revierte solo</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="reconciliacion">Reconciliación y keys</h2>
+
+  <div class="callout key">
+    <span class="label">Las dos heurísticas</span>
+    <p>Un diff de árboles general es O(n³): mil elementos, mil millones de comparaciones. React lo
+      baja a O(n) suponiendo dos cosas.</p>
+    <p><strong>1. Tipo distinto en la misma posición</strong> &rarr; desmonta el subárbol entero y
+      monta de cero. Se pierde todo el estado de adentro.</p>
+    <p><strong>2. Los hijos se emparejan por <code>key</code></strong>, y sin key, por posición.</p>
+  </div>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Situación</th><th>El estado</th></tr></thead>
+      <tbody>
+        <tr><td>Mismo componente, misma posición</td><td>Sobrevive</td></tr>
+        <tr><td>Mismo componente, props distintas</td><td>Sobrevive</td></tr>
+        <tr><td>El envoltorio pasa de <code>div</code> a <code>section</code></td>
+          <td><strong>Se destruye</strong></td></tr>
+        <tr><td>Cambia el componente en esa posición</td><td><strong>Se destruye</strong></td></tr>
+        <tr><td>Mismo componente, <code>key</code> distinta</td>
+          <td><strong>Se destruye</strong> (y eso se usa a propósito)</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code><span class="c">// resetear un formulario al cambiar de usuario</span>
+&lt;FormPerfil key={userId} userId={userId} /&gt;
+
+<span class="c">// keys en listas</span>
+{items.map((it, i) =&gt; &lt;Fila key={i} /&gt;)}        <span class="c">// rompe al insertar/reordenar</span>
+{items.map((it) =&gt; &lt;Fila key={it.id} /&gt;)}      <span class="c">// bien</span></code></pre>
+
+  <p>Con <code>key={i}</code> insertando una fila al principio: se reusan los <strong>mismos tres
+    nodos del DOM</strong> que con keys buenas. Lo que cambia es a qué fila queda pegado cada uno,
+    así que lo que el usuario escribió en un input no controlado aparece en otra fila. El problema
+    es de corrección, no de performance.</p>
+
+  <h3>Las dos fases</h3>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th></th><th>Render</th><th>Commit</th></tr></thead>
+      <tbody>
+        <tr><td>Qué hace</td><td>Llama a tus componentes</td><td>Aplica cambios al DOM</td></tr>
+        <tr><td>Interrumpible</td><td><strong>Sí</strong></td><td>No, sincrónica y atómica</td></tr>
+        <tr><td>Efectos permitidos</td><td><strong>Ninguno</strong>: tiene que ser pura</td>
+          <td>Ahí corren effects y refs</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Fiber es la estructura que lo hizo posible: cada nodo es un objeto con punteros
+    <code>child</code>, <code>sibling</code> y <code>return</code>, así que recorrer el árbol es un
+    loop sobre una lista y no recursión. Un loop se puede cortar; un call stack no.</p>
+
+  <h2 id="state">State, batching y closures</h2>
+
+  <div class="callout key">
+    <span class="label">La idea que explica todo</span>
+    <p>Cada render es una <strong>foto</strong>. <code>count</code> es una <code>const</code> de
+      ese render y no cambia nunca. El setter no la modifica: encola un render nuevo, que va a
+      crear constantes nuevas.</p>
+  </div>
+
+  <ul>
+    <li><strong>Forma directa</strong> <code>setX(valor)</code>: cuando el valor nuevo no mira al
+      viejo.</li>
+    <li><strong>Forma funcional</strong> <code>setX(v =&gt; ...)</code>: cuando sí lo mira. Lee de
+      la cola, no del closure.</li>
+    <li><strong>Batching</strong>: todas las actualizaciones del mismo tick dan un solo render.
+      Desde React 18 también en <code>setTimeout</code>, promesas y listeners nativos.</li>
+    <li><strong>Bailout</strong>: si el valor nuevo es <code>Object.is</code>-igual al actual,
+      React saltea el re-render. Por eso mutar un array y setearlo no pinta nada.</li>
+    <li><strong>Hijos</strong>: cuando un componente renderiza, sus hijos renderizan. Salvo los que
+      llegan por <code>children</code> desde un ancestro que no renderizó.</li>
+  </ul>
+
+  <h3>Stale closure: los tres arreglos</h3>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Arreglo</th><th>Cuándo</th><th>Costo</th></tr></thead>
+      <tbody>
+        <tr><td>Updater funcional</td><td>El callback solo deriva del valor anterior</td>
+          <td>Ninguno. Es el primero que pruebo</td></tr>
+        <tr><td>Declarar la dependencia</td><td>El effect necesita el valor de verdad</td>
+          <td>Rearma la suscripción en cada cambio</td></tr>
+        <tr><td>Ref con el último valor</td><td>Re-suscribir es caro (WebSocket, listeners)</td>
+          <td>Sale de la reactividad: nada re-renderiza</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code><span class="c">// el patrón latest-ref, para suscripciones de vida larga</span>
+const latest = useRef(onEvent);
+useEffect(() =&gt; { latest.current = onEvent; });      <span class="c">// cada render</span>
+useEffect(() =&gt; {
+  const h = (e) =&gt; latest.current(e);
+  socket.addEventListener('message', h);
+  return () =&gt; socket.removeEventListener('message', h);
+}, [socket]);                                        <span class="c">// no re-suscribe</span></code></pre>
+
+  <h2 id="effects">Effects</h2>
+
+  <div class="callout key">
+    <span class="label">La regla</span>
+    <p>Un effect sincroniza con un <strong>sistema externo</strong>. Pensalo como empezar y parar
+      una sincronización, no como montar y desmontar.</p>
+  </div>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Lo que querés hacer</th><th>Dónde va</th></tr></thead>
+      <tbody>
+        <tr><td>Derivar un valor de props o state</td><td>En el <strong>render</strong></td></tr>
+        <tr><td>Reaccionar a un click o un submit</td><td>En el <strong>handler</strong></td></tr>
+        <tr><td>Traer datos del servidor</td><td>React Query, SWR o el loader del framework</td></tr>
+        <tr><td>Resetear estado al cambiar una prop</td><td>Una <code>key</code> distinta</td></tr>
+        <tr><td>Suscribirte, un timer, una API del browser</td><td><strong>Un effect</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <ul>
+    <li>Las <strong>dependencias declaran qué lee</strong> el effect, no cuándo corre. No se
+      eligen.</li>
+    <li>El <strong>cleanup corre al desmontar y antes de cada re-ejecución</strong>.</li>
+    <li><code>removeEventListener</code> matchea por <strong>referencia</strong>: arrows inline en
+      <code>add</code> y <code>remove</code> son dos funciones distintas y no removés nada.</li>
+    <li><code>AbortController</code> en vez de un flag <code>isMounted</code>: cancela de verdad y
+      evita respuestas fuera de orden.</li>
+    <li><strong>StrictMode</strong> corre setup, cleanup, setup en desarrollo, a propósito. Solo en
+      desarrollo, nunca en producción.</li>
+  </ul>
+
+  <h2 id="hooks">Hooks: el mecanismo</h2>
+
+  <p>Los hooks no tienen nombre. El fiber guarda una lista enlazada de registros y React empareja
+    <strong>por posición</strong>. La cadena real de un componente con cinco hooks:</p>
+
+  <pre><code>slot 0: state -&gt; "Agus"        slot 3: memo  -&gt; [21, deps=[]]
+slot 1: state -&gt; "oscuro"      slot 4: effect
+slot 2: ref   -&gt; current = 7</code></pre>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Cómo rompés el orden</th><th>Qué dice React</th></tr></thead>
+      <tbody>
+        <tr><td>De 2 hooks a 1</td><td><code>Rendered fewer hooks than expected</code></td></tr>
+        <tr><td>De 1 hook a 2</td>
+          <td><code>Rendered more hooks than during the previous render</code></td></tr>
+        <tr><td>Misma cantidad, otro orden</td>
+          <td><code>Should have a queue. You are likely calling Hooks conditionally</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>El error llega <strong>después</strong> de que tu código ya leyó el valor equivocado.</p>
+
+  <h3>Las reglas completas</h3>
+
+  <p>Nada de hooks en condiciones, loops, funciones anidadas,
+    <code>try</code>/<code>catch</code>/<code>finally</code>, después de un <code>return</code>
+    condicional, en event handlers, en clases, ni dentro de funciones pasadas a
+    <code>useMemo</code>, <code>useReducer</code> o <code>useEffect</code>. La condición va
+    <strong>adentro</strong> del hook, o partís en dos componentes.</p>
+
+  <p>Excepción: <code>use</code> <strong>sí</strong> se puede llamar condicionalmente. Verificado.</p>
+
+  <h3>Custom hooks</h3>
+
+  <ul>
+    <li>Es una función común que llama a otros hooks. El prefijo <code>use</code> es lo que mira el
+      linter.</li>
+    <li>Extraés <strong>lógica con estado</strong>. Si lo que reusás renderiza algo, es un
+      componente.</li>
+    <li>El estado <strong>no se comparte</strong> entre llamadas. Para eso hace falta context o un
+      store.</li>
+    <li>Tupla para uno o dos valores, objeto de tres para arriba.</li>
+    <li>Nombre de concepto, no de implementación. <code>useHelpers</code> significa que hace varias
+      cosas.</li>
+  </ul>
+
+  <h2 id="memo">Memoización</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th></th><th>Cachea</th><th>Sirve si…</th></tr></thead>
+      <tbody>
+        <tr><td><code>useMemo</code></td><td>Un valor calculado</td>
+          <td>El cálculo pasa de <strong>1 ms</strong> (cronometrado, no supuesto)</td></tr>
+        <tr><td><code>useCallback</code></td><td>La identidad de una función</td>
+          <td>Alguien la compara: un <code>memo</code>, un array de deps</td></tr>
+        <tr><td><code>memo</code></td><td>El render de un componente</td>
+          <td><strong>Todas</strong> sus props son estables</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code>console.time('filtrar');  const r = filtrar(datos, q);  console.timeEnd('filtrar');
+<span class="c">// más de 1 ms  -> memoizá.  Menos -> da igual.</span></code></pre>
+
+  <div class="callout trap">
+    <span class="label">Lo que se dice mal</span>
+    <p><strong>"Memoizar de más te hace la app más lenta."</strong> Medido, un
+      <code>useMemo</code> trivial cuesta 0,47 µs por render, diez veces menos que el ruido de la
+      propia medición. La doc dice: <em>"There is no significant harm to doing that either"</em>.
+      El costo real son las dependencias que quedan viejas, el ruido en el código y la memoria
+      retenida.</p>
+    <p><strong>"React 19 memoiza solo."</strong> Eso lo hace el <strong>React Compiler</strong>,
+      que es un plugin de build aparte (Babel, Vite, Metro, Rsbuild), ya estable, y soporta React
+      17, 18 y 19. La doc recomienda <strong>dejar</strong> la memoización que ya tenés, no
+      sacarla. Si un componente es impuro, el compilador lo saltea en silencio: corré el plugin de
+      ESLint para ver cuáles.</p>
+  </div>
+
+  <h2 id="listas">Listas grandes</h2>
+
+  <p>Diagnóstico primero: con 10.000 filas, el <strong>71% del costo fue layout del browser</strong>
+    (267 ms contra 108 ms de React). El layout depende de cuántos nodos existen, así que
+    <code>memo</code> no lo toca.</p>
+
+  <ol>
+    <li><strong>Virtualizar</strong>: solo las filas visibles más overscan, dentro de un contenedor
+      con la altura total. Medido: de 40.001 nodos a 142.</li>
+    <li><strong>Que los datos acompañen</strong>: paginación por cursor. Virtualizar la vista y
+      seguir bajando 10.000 filas mueve el costo a la red.</li>
+    <li><strong>Antes de eso</strong>: probá <code>content-visibility: auto</code>, que cuesta una
+      línea de CSS.</li>
+    <li><strong>Mover el <code>transform</code>, no el <code>top</code></strong>: queda en el
+      compositor y no dispara layout en cada frame del scroll.</li>
+    <li><strong>Lo que rompe</strong>: buscador del browser, lectores de pantalla, impresión y
+      anclas. Van <code>aria-setsize</code> y <code>aria-posinset</code>, más una búsqueda sobre
+      los datos.</li>
+    <li><strong>Preguntá si hace falta</strong>: filtrar y paginar suele servir mejor al
+      usuario.</li>
+  </ol>
+
+  <p>La librería estándar hoy es TanStack Virtual: headless, y mide alturas dinámicas, que era la
+    limitación de las viejas de altura fija.</p>
+
+  <h2 id="concurrencia">Concurrencia</h2>
+
+  <p>Un solo hilo. Lo que cambió es que el render se puede pausar, reanudar o descartar.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th></th><th><code>useTransition</code></th><th><code>useDeferredValue</code></th></tr></thead>
+      <tbody>
+        <tr><td>Marcás</td><td>Una actualización</td><td>Un valor</td></tr>
+        <tr><td>Usás cuando</td><td>Tenés el setter</td><td>El valor llega como prop</td></tr>
+        <tr><td>Te da</td><td><code>isPending</code></td><td>Una copia atrasada</td></tr>
+        <tr><td>Renders por cambio</td><td>2</td><td>2</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <ul>
+    <li><strong>No aceleran nada.</strong> El trabajo total es el mismo. Medido: 0,93x a 1,03x.</li>
+    <li><strong>No sirven para controlar inputs de texto.</strong> El <code>setQuery</code> va
+      afuera de la transición.</li>
+    <li><code>startTransition</code> <strong>ejecuta su callback ya</strong>. Lo que actualices
+      después de un <code>await</code> hay que volver a envolverlo.</li>
+    <li><code>useDeferredValue</code> difiere lo que se <em>muestra</em>, <strong>no evita
+      requests</strong>.</li>
+    <li>A diferencia del debounce, se adapta a la velocidad del dispositivo y es interrumpible.</li>
+  </ul>
+
+  <h2 id="suspense">Suspense</h2>
+
+  <div class="callout trap">
+    <span class="label">Qué lo activa</span>
+    <p><strong>Sí:</strong> <code>lazy</code>, <code>use</code> leyendo una promesa, datos de
+      Server Components o de un framework preparado, streaming del servidor, hojas de estilo con
+      <code>precedence</code>, fuentes e imágenes durante transiciones de vista.</p>
+    <p><strong>No:</strong> <em>"Suspense does not detect when data is fetched inside an Effect or
+      event handler."</em> Un <code>fetch</code> tuyo en un <code>useEffect</code> no muestra el
+      fallback.</p>
+  </div>
+
+  <ul>
+    <li>Un límite propio por región hace que lo lento no frene a lo rápido. Uno compartido hace que
+      todo espere al más lento.</li>
+    <li>Dónde van los límites es una decisión de producto: qué partes tienen que aparecer
+      juntas.</li>
+    <li><strong>No elimina waterfalls</strong> por sí solo: hace falta empezar a pedir antes de
+      renderizar.</li>
+    <li>Los esqueletos tienen que tener las dimensiones finales, o causás el layout shift que
+      querías evitar.</li>
+  </ul>
+
+  <h2 id="rsc">Server Components</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th></th><th>SSR</th><th>Server Component</th></tr></thead>
+      <tbody>
+        <tr><td>Manda al cliente</td><td>HTML + el JS del componente</td><td>Solo el resultado</td></tr>
+        <tr><td>Se hidrata</td><td>Sí</td><td>No: no existe en el cliente</td></tr>
+        <tr><td>Estado, effects, handlers</td><td>Sí</td><td>No</td></tr>
+        <tr><td>Datos</td><td>Por una API</td><td><code>await db.query()</code> adentro</td></tr>
+        <tr><td>Cuándo corre</td><td>Por request</td><td>En el build o por request</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code>async function Pagina({ id }) {                <span class="c">// server</span>
+  const p = await db.producto.findUnique({ where: { id } });
+  return (
+    &lt;article&gt;
+      &lt;h1&gt;{p.nombre}&lt;/h1&gt;
+      &lt;AgregarAlCarrito id={id} /&gt;            <span class="c">// 'use client': isla</span>
+      &lt;Tabs&gt;&lt;Resenas id={id} /&gt;&lt;/Tabs&gt;         <span class="c">// children server: 0 KB</span>
+    &lt;/article&gt;
+  );
+}</code></pre>
+
+  <p><strong>El costo:</strong> necesitás framework y servidor, se cae el hosting estático, y el
+    límite servidor/cliente es un concepto más para todo el equipo. Para un dashboard interactivo
+    detrás de un login, una SPA común suele seguir siendo mejor decisión.</p>
+
+  <h2 id="r19">React 19: qué se importa de dónde</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>API</th><th>Paquete</th><th>Para qué</th></tr></thead>
+      <tbody>
+        <tr><td><code>useActionState</code></td><td><code>react</code></td>
+          <td>Envuelve una action: estado, action y pending</td></tr>
+        <tr><td><code>useOptimistic</code></td><td><code>react</code></td>
+          <td>Update optimista con rollback automático</td></tr>
+        <tr><td><code>use</code></td><td><code>react</code></td>
+          <td>Lee una promesa (suspende) o un context. Condicional permitido</td></tr>
+        <tr><td><code>useFormStatus</code></td><td><strong><code>react-dom</code></strong></td>
+          <td>El pending del <code>&lt;form&gt;</code> que lo contiene</td></tr>
+        <tr><td><code>&lt;form action={fn}&gt;</code></td><td><code>react-dom</code></td>
+          <td>Pending, errores y reset gestionados por React</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Más: <code>ref</code> como prop normal (<code>forwardRef</code> ya no hace falta y va a
+    deprecarse), <code>&lt;Context&gt;</code> como provider sin <code>.Provider</code>,
+    <code>title</code>/<code>meta</code>/<code>link</code> elevados al <code>head</code> solos,
+    callbacks de <code>ref</code> que pueden devolver cleanup, y las APIs de precarga
+    (<code>preload</code>, <code>preconnect</code>, <code>prefetchDNS</code>,
+    <code>preinit</code>).</p>
+
+  <h2 id="forms">Formularios <span class="pill">react-15</span></h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th></th><th>Controlado</th><th>No controlado</th></tr></thead>
+      <tbody>
+        <tr><td>Dónde vive el valor</td><td>En el state de React</td><td>En el DOM</td></tr>
+        <tr><td>Al tipear</td><td>Re-render por tecla</td><td>Ningún render</td></tr>
+        <tr><td>Cómo lo leés</td><td>Está siempre a mano</td>
+          <td>Con un ref o <code>FormData</code> al submit</td></tr>
+        <tr><td>Bueno para</td><td>Validación al tipear, campos interdependientes</td>
+          <td>Formularios grandes, cuando tipear se siente lento</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code><span class="c">// no controlado + FormData: cero renders al tipear</span>
+async function onSubmit(e) {
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(e.currentTarget));
+  await guardar(EsquemaPerfil.parse(data));   <span class="c">// el mismo schema que la API</span>
+}
+&lt;form onSubmit={onSubmit}&gt;
+  &lt;input name="email" defaultValue={user.email} /&gt;
+  &lt;BotonSubmit /&gt;                            <span class="c">// usa useFormStatus adentro</span>
+&lt;/form&gt;</code></pre>
+
+  <ul>
+    <li><strong>React Hook Form</strong> consigue las dos cosas: registra los inputs por ref, así
+      que tipear no re-renderiza, y te deja suscribirte campo por campo donde necesitás
+      reactividad.</li>
+    <li><strong>La validación del cliente es UX, nunca seguridad.</strong> Cualquiera le pega a tu
+      endpoint con curl. Un solo esquema (Zod) compartido entre el form y la API, y siempre
+      validado en el servidor.</li>
+    <li>El default razonable: controlado para formularios chicos con comportamiento dinámico, y te
+      movés a no controlado cuando el formulario crece o cuando tipear se siente lento. Que sea
+      una medición, no una regla.</li>
+  </ul>
+
+  <h2 id="errores">Error boundaries <span class="pill">react-17</span></h2>
+
+  <p>Desde React 16, un error no atrapado durante el render <strong>desmonta el árbol
+    entero</strong>: el usuario ve una pantalla en blanco. El razonamiento es que una interfaz
+    corrupta es peor que ninguna, sobre todo si hay plata o datos médicos de por medio.</p>
+
+  <pre><code>class ErrorBoundary extends React.Component {
+  state = { error: null };
+  static getDerivedStateFromError(error) { return { error }; }
+  componentDidCatch(error, info) {
+    Sentry.captureException(error, { extra: { stack: info.componentStack } });
+  }
+  render() {
+    if (this.state.error)
+      return this.props.fallback(this.state.error, () =&gt; this.setState({ error: null }));
+    return this.props.children;
+  }
+}</code></pre>
+
+  <div class="callout trap">
+    <span class="label">Lo que NO atrapan</span>
+    <p>Event handlers · código async (<code>setTimeout</code>,
+      <code>requestAnimationFrame</code>) · server rendering · errores del propio boundary.</p>
+    <p>Con una excepción que vale conocer: <strong>lo que tira el
+      <code>startTransition</code></strong> devuelto por <code>useTransition</code>
+      <strong>sí</strong> lo atrapa un boundary.</p>
+  </div>
+
+  <ul>
+    <li><strong>Siguen siendo clases</strong> en React 19: no hay equivalente en hooks para
+      <code>componentDidCatch</code>. La doc recomienda el paquete
+      <code>react-error-boundary</code>.</li>
+    <li>Para handlers y async: <code>try</code>/<code>catch</code> y el error al state. O React
+      Query con <code>throwOnError</code>, que lo re-lanza durante el render y ahí sí lo agarra un
+      boundary, unificando los dos caminos.</li>
+    <li><strong>Granularidad</strong>: uno por ruta y uno por widget independiente (un chart, un
+      embed de terceros). Uno solo en la raíz evita el blanco pero degrada la página entera.</li>
+    <li>El fallback tiene que <strong>reportar</strong> con el component stack y
+      <strong>ofrecer un retry</strong> que resetee el boundary. Un fallback sin salida es apenas
+      mejor que la pantalla en blanco.</li>
+    <li><strong>React 19</strong> agregó opciones en <code>createRoot</code>:
+      <code>onUncaughtError</code>, <code>onCaughtError</code> y <code>onRecoverableError</code>,
+      con el <code>componentStack</code>, para centralizar el reporte.</li>
+    <li>El tradeoff: si cada widget muestra un error amable, una caída sistémica del backend parece
+      una página un poco rara en vez del incidente que es. Contener y reportar van siempre
+      juntos.</li>
+  </ul>
+
+  <h2 id="testing">Testing <span class="pill">react-18</span></h2>
+
+  <div class="callout key">
+    <span class="label">El principio</span>
+    <p>Consultá como consultaría un usuario: por rol accesible, por label, por texto visible. Los
+      tests escritos así sobreviven a los refactors, y de yapa fallan cuando tu markup es
+      inaccesible, porque un elemento sin rol ni label es difícil de consultar.</p>
+  </div>
+
+  <pre><code>test('muestra un error cuando falla el login', async () =&gt; {
+  server.use(http.post('/api/login', () =&gt;
+    HttpResponse.json({ message: 'Invalid credentials' }, { status: 401 })));
+
+  const user = userEvent.setup();
+  render(&lt;LoginForm /&gt;);
+  await user.type(screen.getByLabelText(/email/i), 'a@b.com');
+  await user.click(screen.getByRole('button', { name: /sign in/i }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(/invalid/i);
+});</code></pre>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Sí</th><th>No</th></tr></thead>
+      <tbody>
+        <tr><td><code>userEvent</code>: dispara la secuencia real de eventos</td>
+          <td><code>fireEvent</code>: un solo evento sintético</td></tr>
+        <tr><td>MSW: intercepta el HTTP de verdad</td>
+          <td>Mockear <code>fetch</code> o tus propios hooks</td></tr>
+        <tr><td>Testear qué aparece y qué sale por la red</td>
+          <td>Testear el state o llamar funciones internas</td></tr>
+        <tr><td>Peso en tests de integración de componentes</td>
+          <td>Snapshots grandes que nadie revisa</td></tr>
+        <tr><td>Un puñado de E2E en los flujos críticos</td>
+          <td>Perseguir un porcentaje de coverage</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>El tradeoff: los tests de comportamiento corren más lento y cuando fallan te señalan un
+    síntoma, no una línea. Los unitarios apuntan preciso, y fijan la implementación, así que se
+    rompen en cada refactor hasta que el equipo deja de confiar en ellos.</p>
+
+  <h2 id="roots">Varios roots y micro-frontends <span class="pill">react-20</span></h2>
+
+  <pre><code><span class="c">// varias apps independientes en una página: soportado</span>
+for (const el of document.querySelectorAll('[data-widget]')) {
+  createRoot(el).render(&lt;Widget config={JSON.parse(el.dataset.config)} /&gt;);
+}
+
+<span class="c">// embeber en un sitio ajeno: Shadow DOM para aislar CSS</span>
+const shadow = host.attachShadow({ mode: 'open' });
+shadow.append(estilos);
+createRoot(shadow).render(&lt;Embed /&gt;);
+
+<span class="c">// comunicación entre apps: explícita, nunca imports compartidos</span>
+window.dispatchEvent(new CustomEvent('cart:updated', { detail: { count } }));</code></pre>
+
+  <ul>
+    <li>Montar varios roots es trivial y está soportado. Es la forma de meter React de a poco en
+      una página server-rendered.</li>
+    <li><strong>El problema real es cargar React dos veces</strong>: cada copia tiene su dispatcher
+      y su registro de contexts, así que el context no cruza, los hooks tiran errores raros y los
+      <code>instanceof</code> fallan. Module Federation o un import map con singletons
+      compartidos.</li>
+    <li>Para embeber en un sitio ajeno, el problema inmediato es el CSS. Shadow DOM da
+      encapsulación real quedándote en el mismo documento; un iframe aísla más, incluido el JS, al
+      precio de sizing incómodo y <code>postMessage</code>. Cuidado con las librerías de
+      componentes que inyectan estilos en el <code>head</code>: caen fuera del shadow root.</li>
+    <li><strong>Los micro-frontends resuelven un problema organizacional</strong>, no técnico.
+      Compran deploys independientes y pagan con bundles duplicados, debugging más difícil, versión
+      desalineada y una experiencia que se nota distinta entre secciones. Con un solo equipo, casi
+      siempre es la decisión equivocada.</li>
+  </ul>
+
+  <h2 id="fuentes">Fuentes</h2>
+
+  <ul>
+    <li><a href="https://react.dev/learn/preserving-and-resetting-state">Preserving and Resetting
+      State</a> y <a href="https://legacy.reactjs.org/docs/reconciliation.html">Reconciliation
+      (legacy)</a> para el diffing y las keys.</li>
+    <li><a href="https://react.dev/learn/state-as-a-snapshot">State as a Snapshot</a> y
+      <a href="https://react.dev/learn/queueing-a-series-of-state-updates">Queueing a Series of
+      State Updates</a>.</li>
+    <li><a href="https://react.dev/learn/you-might-not-need-an-effect">You Might Not Need an
+      Effect</a> y <a href="https://react.dev/learn/lifecycle-of-reactive-effects">Lifecycle of
+      Reactive Effects</a>.</li>
+    <li><a href="https://react.dev/reference/rules/rules-of-hooks">Rules of Hooks</a>.</li>
+    <li><a href="https://react.dev/reference/react/useMemo">useMemo</a> y
+      <a href="https://react.dev/learn/react-compiler/introduction">React Compiler</a>.</li>
+    <li><a href="https://react.dev/blog/2022/03/29/react-v18">React 18</a> y
+      <a href="https://react.dev/blog/2024/12/05/react-19">React 19</a>.</li>
+    <li><a href="https://react.dev/reference/react/Suspense">Suspense</a> y
+      <a href="https://react.dev/reference/rsc/server-components">Server Components</a>.</li>
+    <li>Lista completa con nivel de confianza en
+      <code>research/resources-react.md</code>.</li>
+  </ul>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="../lessons/0601-fiber-reconciliacion.html">Lección 0601</a>
+    <a href="../lessons/0606-react-moderno.html">Lección 0606</a>
+    <a href="react-state-props-refs.html">Referencia: state, props y refs</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>

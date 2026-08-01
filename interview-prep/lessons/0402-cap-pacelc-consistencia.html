@@ -1,0 +1,401 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0402 · CAP, PACELC y el espectro de consistencia</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0402 · NoSQL</p>
+    <h1>CAP, PACELC y el espectro de consistencia</h1>
+    <p class="standfirst">CAP se cita mal casi siempre, y la forma en que se cita mal es lo que
+      el entrevistador está midiendo. Acá está la versión correcta, lo que agrega PACELC, y las
+      garantías intermedias que son las que el usuario nota de verdad.</p>
+    <div class="meta-row">
+      <span>17 minutos</span>
+      <span>Corpus: <code>nosql-02</code>, <code>nosql-03</code></span>
+      <span>Verificado en MongoDB 7.0.39</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">La forma en que se cita mal</h2>
+
+  <p>"CAP dice que elegís dos de tres." Esa frase aparece en el noventa por ciento de las
+    respuestas y arrastra dos errores encadenados.</p>
+
+  <p>El primero: <strong>partition tolerance no se elige</strong>. Las redes fallan, los paquetes
+    se pierden, y cualquier sistema repartido en varias máquinas tiene que convivir con eso. No
+    es una opción del menú, es el clima.</p>
+
+  <p>El segundo, que es el que se nota más: "elegí dos" sugiere que estás resignando algo de
+    forma permanente. La elección aplica <strong>solo durante una partición</strong>. Con la red
+    sana, que es la mayor parte del tiempo, tenés consistencia y disponibilidad las dos juntas.
+    Lo que estás decidiendo es cómo comportarte en un modo de falla específico.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de seguir, contestá en voz alta: ¿qué significa la C de CAP?
+      Definila con precisión, en una oración. Y después decí si es lo mismo que la C de ACID.</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>Si dijiste algo como "que los datos estén consistentes", ahí está el hueco, porque esa
+        frase describe la C de ACID y no la de CAP. La de CAP es <strong>linearizabilidad</strong>:
+        toda lectura ve la escritura más reciente, como si existiera una sola copia. La de ACID
+        es que se cumplan las restricciones que declaraste (claves foráneas, checks, unicidad).
+        Son cosas distintas, y confundirlas se escucha.</p>
+    </div>
+  </div>
+
+  <h2 id="cap">CAP, dicho bien</h2>
+
+  <p>Enunciado en su forma útil: <strong>cuando ocurre una partición, y tenés dos nodos que no
+    pueden hablarse, tenés que elegir</strong>. O te negás a responder, porque no podés asegurar
+    que tu dato esté al día, y eso es elegir consistencia. O respondés con lo que tenés y
+    reconciliás después, y eso es elegir disponibilidad.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th></th><th>CP: elegir consistencia</th><th>AP: elegir disponibilidad</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Qué hace durante la partición</strong></td>
+          <td>Deja de servir antes que devolver un dato posiblemente viejo</td>
+          <td>Sigue respondiendo con lo que tiene y reconcilia después</td>
+        </tr>
+        <tr>
+          <td><strong>Cómo se implementa</strong></td>
+          <td>Quorum: si lo pierde, se vuelve indisponible a propósito</td>
+          <td>Vector clocks, last-write-wins, o CRDTs para converger</td>
+        </tr>
+        <tr>
+          <td><strong>Quién vive acá</strong></td>
+          <td>etcd, ZooKeeper, un replica set de Mongo que no puede elegir primario</td>
+          <td>Cassandra y los sistemas estilo Dynamo</td>
+        </tr>
+        <tr>
+          <td><strong>Para qué dato tiene sentido</strong></td>
+          <td>Configuración, coordinación, saldos, locks</td>
+          <td>Carrito de compras, feed, contador de vistas</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <aside class="side">El ejemplo canónico de AP es el carrito de Amazon: acepta escrituras
+    durante la partición y después mergea. Preferís un carrito con un ítem raro antes que un
+    checkout roto, porque un checkout roto es plata que no entra.</aside>
+
+  <h2 id="pacelc">Lo que agrega PACELC</h2>
+
+  <p>CAP describe un modo de falla que es raro. PACELC describe además el que tenés todos los
+    días:</p>
+
+  <pre><code>if (Partition)  =&gt;  Availability  or  Consistency
+Else            =&gt;  Latency       or  Consistency</code></pre>
+
+  <p>Esa segunda mitad es el intercambio real. Con la red perfectamente sana, esperar a que más
+    réplicas confirmen te da consistencia más fuerte y latencia más alta. Es una decisión que
+    tomás en cada escritura, todo el día, y CAP no la describe en absoluto.</p>
+
+  <div class="callout key">
+    <span class="label">Medido en esta máquina</span>
+    <p>Sobre un replica set de MongoDB 7.0.39 de un solo nodo (o sea, sin ningún round trip entre
+      máquinas todavía), el costo de la durabilidad en un <code>insertOne</code>, mejor de 3
+      corridas de 400 operaciones:</p>
+    <pre><code>w:1, j:false   (ack solo del primario)        470 us
+w:1, j:true    (+ flush al journal)         5.645 us
+w:'majority'   (el default desde la 5.0)    5.683 us</code></pre>
+    <p>Doce veces más caro. Y esto es el piso: en un replica set de tres nodos repartido entre
+      regiones, <code>majority</code> suma además la ida y vuelta entre datacenters.</p>
+  </div>
+
+  <h2 id="espectro">El espectro, y las garantías que el usuario nota</h2>
+
+  <p>Consistencia eventual promete menos de lo que suena. Formalmente dice: <em>si las escrituras
+    paran, todas las réplicas eventualmente convergen</em>. Fijate lo que no dice. No dice
+    cuándo. No dice qué podés leer mientras tanto. Y no te impide ver el tiempo ir para atrás.</p>
+
+  <p>Lo interesante está en el medio, en las garantías de sesión, porque las anomalías que el
+    usuario nota son violaciones de esas y casi nunca de linearizabilidad completa:</p>
+
+  <dl>
+    <dt>Read-your-writes</dt>
+    <dd>Siempre ves tus propios cambios. Es la que se nota al instante cuando falta: alguien
+      postea un comentario, la página recarga desde una réplica atrasada, y el comentario no
+      está. El usuario no interpreta eso como lag de replicación. Interpreta que tu app le perdió
+      el dato, y lo postea de nuevo.</dd>
+
+    <dt>Monotonic reads</dt>
+    <dd>Nunca ves el tiempo ir para atrás. Sin esto, dos requests consecutivos que caen en
+      réplicas distintas te muestran un valor nuevo y después uno viejo. Es lo que hace que una
+      lista parpadee entre dos estados o que un contador baje, y es horrible de reproducir porque
+      depende de qué réplica te tocó.</dd>
+
+    <dt>Consistencia causal</dt>
+    <dd>Las operaciones que se causaron entre sí se ven en orden para todos: una respuesta nunca
+      aparece antes que el mensaje que responde. Es el modelo más fuerte que todavía puede ser
+      altamente disponible durante una partición, y para la mayoría de las aplicaciones alcanza
+      de sobra.</dd>
+  </dl>
+
+  <h2 id="practico">Cómo se implementa en la práctica</h2>
+
+  <p>Las tres soluciones concretas, de menos a más quirúrgica:</p>
+
+  <pre><code><span class="c">// 1. leer del primario por unos segundos después de escribir</span>
+const pref = Date.now() - lastWriteAt &lt; 5000 ? 'primary' : 'secondaryPreferred';
+
+<span class="c">// 2. pinnear la sesión del usuario a una réplica: monotonic reads gratis</span>
+
+<span class="c">// 3. sesión causalmente consistente: el driver lleva un cluster time</span>
+<span class="c">//    y no lee de una réplica que no alcanzó tu propia escritura</span>
+const session = client.startSession({ causalConsistency: true });
+await orders.insertOne({ _id, total }, { session });
+await orders.findOne({ _id }, { session });   <span class="c">// garantizado que lo ve</span></code></pre>
+
+  <p>Y una cuarta que se menciona poco y suele ser la mejor: <strong>diseñar la interfaz para
+    que la latencia sea invisible</strong>. Un optimistic update pinta el cambio del usuario
+    desde el estado local, así que el lag de replicación desaparece para la única persona que lo
+    iba a notar. Sale más barato que forzar consistencia fuerte en el camino de lectura.</p>
+
+  <div class="callout trap">
+    <span class="label">La opinión discutible</span>
+    <p>Me parece que el optimistic update está sobrevendido en esta discusión, y lo digo habiendo
+      escrito varios. Esconde el lag, no lo elimina, y crea un modo de falla peor: la UI muestra
+      el cambio aplicado, el servidor lo rechaza doscientos milisegundos después, y ahora tenés
+      que revertir algo que el usuario ya dio por hecho. Para un like o un contador está
+      perfecto. Para cualquier cosa que el usuario pueda encadenar (crear un recurso y navegar
+      hacia él) preferís read-your-writes de verdad, porque revertir una navegación no se puede.</p>
+  </div>
+
+  <h2 id="tunable">Es por operación, no por base</h2>
+
+  <p>Todos los sistemas modernos hacen esto configurable por operación, y esa es la respuesta que
+    el entrevistador quiere escuchar:</p>
+
+  <pre><code><span class="c">// plata: no puede estar vieja</span>
+await col.findOne({_id}, {readConcern: {level: 'majority'}});
+await col.updateOne(filter, update, {writeConcern: {w: 'majority', j: true}});
+
+<span class="c">// contador de vistas: viejo está bien, rápido importa</span>
+await col.findOne({_id}, {readPreference: 'secondaryPreferred'});
+await col.updateOne(filter, {$inc: {views: 1}}, {writeConcern: {w: 1}});
+
+<span class="c">// DynamoDB: la lectura fuerte cuesta el doble</span>
+await ddb.get({Key, ConsistentRead: true});</code></pre>
+
+  <div class="callout note">
+    <span class="label">Dos ejes que se confunden todo el tiempo</span>
+    <p><code>w</code> responde <em>cuántos nodos confirmaron</em>. <code>j</code> responde
+      <em>si llegó al disco</em> en esos nodos. Son cosas independientes: podés tener la
+      escritura en tres réplicas y perderla si las tres se cortan antes del flush, y podés
+      tenerla en disco de un solo nodo y perderla en el failover.</p>
+    <p>Y un detalle operativo que sorprende: desde MongoDB 5.0 el write concern por defecto ya es
+      <code>majority</code>. Lo verifiqué en el deployment de esta lección con
+      <code>db.adminCommand({getDefaultRWConcern: 1})</code>, que devolvió
+      <code>{"w":"majority","wtimeout":0}</code>. O sea que el default hoy es el caro y el
+      seguro, al revés de lo que se sigue enseñando.</p>
+  </div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">¿Qué significa la C de CAP?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Linearizabilidad: toda lectura ve la escritura más reciente, como si hubiera una sola copia del dato.">
+        Linearizabilidad: toda lectura ve la escritura última</button>
+      <button class="opt"
+        data-explain="Eso es la C de ACID, que es sobre restricciones declaradas. Confundirlas es el error clásico.">
+        Que se cumplan las restricciones del schema</button>
+      <button class="opt"
+        data-explain="Eso describe consistencia eventual, que es lo contrario de lo que exige CAP.">
+        Que las réplicas converjan en algún momento</button>
+      <button class="opt"
+        data-explain="La durabilidad es la D de ACID y es un eje distinto del de consistencia.">
+        Que la escritura sobreviva a un corte</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="PACELC nombra el intercambio de todos los días. Las particiones son raras; la latencia es constante, y se paga en cada escritura.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">¿Qué agrega PACELC que CAP no describe?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="La rama Else: sin partición, todavía elegís entre latencia y consistencia en cada operación.">
+        El intercambio con la red completamente sana</button>
+      <button class="opt"
+        data-explain="La tolerancia a particiones ya está en CAP, y además no es algo que se elija.">
+        La tolerancia a particiones de la red</button>
+      <button class="opt"
+        data-explain="La durabilidad en disco es un eje aparte que ninguna de las dos formulaciones cubre.">
+        La durabilidad de cada escritura en disco</button>
+      <button class="opt"
+        data-explain="El costo económico de las réplicas no forma parte de ninguna de las dos formulaciones.">
+        El costo económico de replicar los datos</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Un usuario postea un comentario, la página recarga y el comentario no está.
+      ¿Qué garantía falta?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Read-your-writes: el usuario tiene que ver sus propios cambios, aunque la réplica esté atrasada.">
+        Read-your-writes, que ve sus propios cambios</button>
+      <button class="opt"
+        data-explain="Monotonic reads evita ir hacia atrás entre dos lecturas, que es un síntoma distinto.">
+        Monotonic reads, nunca retrocede el tiempo</button>
+      <button class="opt"
+        data-explain="La causalidad ordena operaciones relacionadas entre sí, no garantiza ver lo propio.">
+        Consistencia causal, respeta el orden lógico</button>
+      <button class="opt"
+        data-explain="Linearizabilidad alcanzaría, y es mucho más cara que lo mínimo necesario acá.">
+        Linearizabilidad, la garantía más fuerte posible</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Por qué "elegí dos" está mal</li>
+    <li>Qué significa la C</li>
+    <li>CP contra AP, con ejemplos</li>
+    <li>Lo que agrega PACELC</li>
+    <li>El espectro y las garantías de sesión</li>
+    <li>Cómo se resuelve en la práctica</li>
+    <li>Es por operación</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Por qué "elegí dos" está mal.</b> Arrancaría rechazando el enunciado popular, porque
+      arrastra dos errores. Partition tolerance no se elige: las redes fallan y cualquier sistema
+      distribuido tiene que convivir con eso. Y "elegí dos" sugiere que resignás algo de forma
+      permanente, cuando la elección aplica solo durante una partición. Con la red sana tenés
+      consistencia y disponibilidad juntas. Lo que estás decidiendo es cómo comportarte en un
+      modo de falla puntual.</p>
+
+    <p><b>Qué significa la C.</b> Conviene ser preciso acá porque se confunde siempre. La C de
+      CAP es linearizabilidad: toda lectura ve la escritura más reciente, como si existiera una
+      sola copia del dato. La C de ACID es que se cumplan las restricciones que declaraste, que
+      es una cosa completamente distinta. Mezclarlas es un error que el entrevistador registra.</p>
+
+    <p><b>CP contra AP, con ejemplos.</b> Un sistema CP prefiere dejar de servir antes que
+      devolver un dato posiblemente viejo o divergente. Es lo que hace un sistema basado en
+      quorum cuando pierde el quorum: se vuelve indisponible a propósito. Etcd, ZooKeeper y un
+      replica set de Mongo que no logra elegir primario se comportan así, y para datos de
+      configuración y coordinación eso es lo correcto. Un sistema AP sigue respondiendo con lo
+      que tiene y reconcilia después, con vector clocks, last-write-wins o CRDTs. Cassandra y los
+      sistemas estilo Dynamo van por acá, y el ejemplo clásico es el carrito de compras que
+      acepta escrituras durante la partición y después mergea: preferís un carrito con un ítem
+      raro antes que un checkout roto.</p>
+
+    <p><b>Lo que agrega PACELC.</b> CAP describe un modo de falla que es raro. PACELC nombra
+      además el de todos los días: si hay partición, elegís entre disponibilidad y consistencia,
+      y si no la hay, elegís entre latencia y consistencia. Con la red perfectamente sana,
+      esperar a que más réplicas confirmen te da consistencia más fuerte y latencia más alta, y
+      eso lo decidís en cada escritura. Un número concreto: sobre un replica set de Mongo de un
+      solo nodo, o sea sin ningún salto entre máquinas, medí un insert con w uno y sin journal en
+      470 microsegundos, y el mismo insert con majority en 5.683. Doce veces, y todavía no pagué
+      ninguna ida y vuelta entre datacenters.</p>
+
+    <p><b>El espectro y las garantías de sesión.</b> Consistencia eventual promete solo que las
+      réplicas convergen si las escrituras paran. No dice cuándo, ni qué ves mientras tanto, ni
+      te impide ver el tiempo ir para atrás. Lo interesante está en el medio. Read-your-writes es
+      la que el usuario nota al instante cuando falta: postea un comentario, recarga, no está, y
+      no lo interpreta como lag sino como que le perdiste el dato. Monotonic reads es no ver el
+      tiempo hacia atrás, que es lo que hace parpadear una lista cuando dos requests caen en
+      réplicas distintas. Y consistencia causal preserva el orden de las operaciones relacionadas
+      para todos los observadores, que es el modelo más fuerte que sigue siendo disponible
+      durante una partición y para la mayoría de las aplicaciones alcanza.</p>
+
+    <p><b>Cómo se resuelve en la práctica.</b> Las implementaciones son simples. Pinnear la
+      sesión del usuario a una réplica te da monotonic reads gratis. Leer del primario durante
+      unos segundos después de que ese usuario escribió resuelve read-your-writes de forma
+      grosera pero efectiva. Y la versión limpia es una sesión causalmente consistente, donde el
+      driver lleva un cluster time y no lee de una réplica que no alcanzó tu propia escritura.
+      Aparte de eso, diseñar la interfaz: un optimistic update esconde el lag de la única persona
+      que lo iba a notar, aunque no lo usaría para nada que el usuario pueda encadenar, porque
+      revertir una navegación no se puede.</p>
+
+    <p><b>Es por operación.</b> Cerraría con esto, que es lo que convierte la teoría en algo
+      operable: no es una propiedad de la base, es una decisión por operación. Cassandra tiene
+      consistency levels por query, Mongo tiene read y write concern, DynamoDB tiene lecturas
+      fuertes y eventuales. Consistencia fuerte para un pago y eventual para un contador de
+      vistas, en la misma aplicación, elegida según lo que el negocio tolera para ese dato
+      específico.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"CAP dice que elegís dos de tres"</td>
+          <td>"Durante una partición elegís entre responder o ser correcto. Partition tolerance
+            no se elige"</td>
+        </tr>
+        <tr>
+          <td>"Mongo es CP y Cassandra es AP"</td>
+          <td>"Los dos son configurables por operación. El default de Mongo tiende a CP y el de
+            Cassandra a AP"</td>
+        </tr>
+        <tr>
+          <td>"Consistencia eventual significa que se pone al día rápido"</td>
+          <td>"Solo promete converger si las escrituras paran. No acota el tiempo ni lo que leés
+            mientras tanto"</td>
+        </tr>
+        <tr>
+          <td>"Usamos consistencia fuerte para estar seguros"</td>
+          <td>"Fuerte para el saldo, eventual para el contador. Lo elijo por operación según lo
+            que el negocio tolera"</td>
+        </tr>
+        <tr>
+          <td>"Con <code>w: majority</code> el dato está a salvo"</td>
+          <td>"<code>w</code> es cuántos nodos, <code>j</code> es si llegó al disco. Son ejes
+            distintos y necesito los dos"</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://www.infoq.com/articles/cap-twelve-years-later-how-the-rules-have-changed/">Eric
+      Brewer · CAP Twelve Years Later: How the "Rules" Have Changed</a>. Elegí esta y no un
+      resumen porque es el autor del teorema desarmando personalmente la lectura de "elegí dos",
+      y citar que el propio Brewer la desautorizó es un argumento que cierra la discusión en una
+      entrevista.</p>
+    <p>Para el espectro completo de modelos de consistencia, el capítulo 5 de
+      <em>Designing Data-Intensive Applications</em> (Replication), y sobre todo el 9
+      (Consistency and Consensus), donde Kleppmann explica por qué linearizabilidad es cara y por
+      qué causal suele alcanzar. El paper de Abadi sobre
+      <a href="https://www.cs.umd.edu/~abadi/papers/abadi-pacelc.pdf">PACELC</a> son ocho páginas
+      y se lee en una sentada.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Pedime el ejercicio de clasificar datos.</strong> Te tiro diez campos de un
+      producto real (saldo de cuenta, cantidad de likes, estado de un pedido, último login,
+      permisos de un usuario, stock disponible) y para cada uno decís qué consistencia necesita y
+      qué se rompe si elegís mal. Ahí es donde esta lección deja de ser teoría, porque el error
+      típico no es no saber los modelos: es no poder mapear un dato concreto al modelo que le
+      corresponde.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0401-familias-nosql-y-criterio.html">&larr; Lección 0401</a>
+    <a class="primary" href="0403-embeber-referenciar-transacciones.html">Siguiente: modelar documentos &rarr;</a>
+    <a href="../reference/nosql.html">Referencia: NoSQL</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>

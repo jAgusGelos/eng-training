@@ -1,0 +1,442 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 07.1 · Módulos y el contenedor de DI</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 07.1 · NestJS</p>
+    <h1>Módulos y el contenedor de DI</h1>
+    <p class="standfirst">Nest no implementa HTTP. Lo que aporta es un contenedor que arma el
+      grafo de dependencias en el arranque, y una frontera de módulo que decide quién ve qué.
+      Entender el mecanismo convierte el error de arranque más común en un diagnóstico de cinco
+      segundos.</p>
+    <div class="meta-row">
+      <span>16 minutos</span>
+      <span>Corpus: <code>nestjs-01</code>, <code>nestjs-02</code>, <code>nestjs-06</code></span>
+      <span>Medido en Nest 11.1.28 sobre Node v25.1.0</span>
+    </div>
+  </header>
+
+  <h2 id="el-hueco">El error que arreglás a prueba y error</h2>
+
+  <p>Esto lo viste cien veces:</p>
+
+  <pre><code>Nest can't resolve dependencies of the OrdersService (?).
+Please make sure that the argument PaymentsService at index [0]
+is available in the OrdersModule context.</code></pre>
+
+  <p>Y lo arreglás igual siempre: agregás cosas a <code>imports</code>, agregás cosas a
+    <code>exports</code>, probás, hasta que arranca. Funciona, y no es conocimiento.</p>
+
+  <p>Nest usa este tema como pregunta de entrevista porque el mecanismo es simple, se puede
+    explicar en dos minutos, y quien lo sabe deja de adivinar. Además hay una segunda versión de
+    ese mismo error, casi idéntica en el texto, que significa algo completamente distinto y se
+    arregla en otro lado. Distinguir las dos de un vistazo es la habilidad concreta de esta
+    lección.</p>
+
+  <aside class="side">Nest es el framework que usás en el trabajo. Eso juega en contra en
+    entrevista: cuando usás algo todos los días, tenés el <strong>procedimiento</strong>
+    automatizado y el <strong>modelo</strong> nunca lo verbalizaste. Esta lección es para
+    verbalizarlo.</aside>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer nada, decilo en voz alta: los tipos de TypeScript se borran
+      al compilar. Entonces, ¿cómo hace Nest para mirar
+      <code>constructor(private repo: OrdersRepository)</code> y saber qué tiene que inyectar?</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>Si dijiste "lee el código", "usa el nombre del parámetro" o "usa reflexión", el intento
+        igual sirvió: recuperar algo antes de estudiarlo mejora la retención aunque falles. La
+        respuesta real es un detalle del compilador y está tres párrafos más abajo.</p>
+    </div>
+  </div>
+
+  <h2 id="que-aporta">Qué aporta Nest, y qué no</h2>
+
+  <p>Nest no es un servidor HTTP. Abajo hay Express por defecto, o Fastify si lo elegís, y Nest
+    es una capa arquitectónica encima. Lo que pone son tres cosas: un sistema de módulos, un
+    contenedor de inversión de control, y un pipeline de request consistente.</p>
+
+  <p>El problema que resuelve no es técnico, es de escala humana. Express te da libertad total,
+    y libertad total en un equipo de ocho personas significa ocho formas de organizar el mismo
+    código, lógica de negocio adentro de los handlers de ruta, y a los dos años nadie encuentra
+    nada. Nest impone estructura suficiente para que cualquiera abra un repo Nest que no conoce y
+    sepa dónde están las cosas. Es el mismo argumento de Spring y de Rails.</p>
+
+  <div class="callout note">
+    <span class="label">La contra, dicha antes de que te la digan</span>
+    <p>Para una API de cinco endpoints, Fastify pelado es menos código, arranca más rápido y no
+      tiene nada que aprender. Nest se paga cuando el código y el equipo crecen: cuando necesitás
+      testabilidad por inyección, cross-cutting concerns consistentes y una estructura que no
+      dependa de la disciplina personal de cada uno.</p>
+    <p>Decir esto en una entrevista vale más que elogiar el framework. El que solo sabe defender
+      su stack no está evaluando, está justificando.</p>
+  </div>
+
+  <h2 id="mecanismo">El mecanismo, que es un detalle del compilador</h2>
+
+  <p>Con <code>emitDecoratorMetadata</code> prendido, TypeScript emite los tipos de los
+    parámetros del constructor de las clases decoradas en una metadata de runtime llamada
+    <code>design:paramtypes</code>. <code>reflect-metadata</code> la expone. Nest la lee, agarra
+    la referencia de clase, y la busca en el registro de providers del módulo.</p>
+
+  <p>La clase <strong>es</strong> el token. No hay matching por nombre ni convención: es
+    identidad de objeto.</p>
+
+  <p>Esto no lo estoy contando de memoria. Este es el resultado de imprimir la metadata real:</p>
+
+  <pre class="full"><code><span class="c">// clases del ejemplo:
+//   @Injectable() class ConDecorador { constructor(repo: Repo, cfg: Config, cantidad: number) }
+//   @Injectable() class ConInterface { constructor(repo: Repo, gw: Gateway)   // interface
+//   @Injectable() class ConToken     { constructor(repo: Repo, @Inject(GATEWAY) gw: Gateway) }
+//              class SinDecorador   { constructor(repo: Repo) }</span>
+
+Reflect.getMetadata('design:paramtypes', X)
+
+ConDecorador   ["Repo","Config","Number"]
+ConInterface   ["Repo","Object"]     <span class="c">&lt;- la interface se convirtió en Object</span>
+ConToken       ["Repo","Object"]
+SinDecorador   []                    <span class="c">&lt;- sin decorador no se emite NADA</span>
+
+tokens que Nest realmente busca en ConToken:
+  index 0 -&gt; de design:paramtypes -&gt; Repo
+  index 1 -&gt; de @Inject          -&gt; Symbol(GATEWAY)</code></pre>
+
+  <p>De esas cuatro líneas salen todas las reglas que parecen arbitrarias.</p>
+
+  <dl>
+    <dt>No podés inyectar una interface</dt>
+    <dd>Se borra al compilar y la metadata queda en <code>Object</code>. No hay valor que buscar.
+      Para depender de una abstracción registrás el provider bajo un token de tipo string o
+      symbol y lo pedís con <code>@Inject</code>.</dd>
+
+    <dt>Sin decorador no hay metadata</dt>
+    <dd><code>SinDecorador</code> emitió un array vacío. TypeScript solo emite
+      <code>design:paramtypes</code> para clases que tienen <em>al menos un</em> decorador. Por eso
+      una clase que no recibe nada inyectado igual necesita <code>@Injectable()</code> si otra la
+      va a inyectar a ella: no por el registro, sino para que el compilador emita la metadata.</dd>
+
+    <dt>Los tipos primitivos también aparecen</dt>
+    <dd><code>Number</code> está ahí en la metadata, y Nest va a buscar un provider registrado
+      bajo el token <code>Number</code>, que no existe. Por eso un parámetro primitivo en el
+      constructor de un provider siempre necesita <code>@Inject</code> con un token propio.</dd>
+  </dl>
+
+  <div class="callout trap">
+    <span class="label">Prefiero symbols antes que strings como token</span>
+    <p>Dos módulos que usan el string <code>'CONFIG'</code> colisionan en silencio y el último
+      que se registra gana. Un typo en un string te da un error de resolución en el arranque que
+      es molesto de rastrear porque el mensaje habla de un token que vos creés que existe.</p>
+    <p>Un symbol exportado desde un archivo no puede colisionar ni escribirse mal, porque lo
+      chequea el compilador. El costo es un import más. Lo pago.</p>
+  </div>
+
+  <h2 id="modulo">El módulo es una frontera, no una carpeta</h2>
+
+  <p>Un módulo declara cuatro listas y solo una de ellas es su interfaz pública:</p>
+
+  <pre><code>@Module({
+  imports: [TypeOrmModule.forFeature([Order]), PaymentsModule],
+  controllers: [OrdersController],
+  providers: [OrdersService, OrdersRepository],
+  exports: [OrdersService],        <span class="c">// la API pública del módulo</span>
+})
+export class OrdersModule {}</code></pre>
+
+  <p><code>OrdersRepository</code> es un provider y no está exportado. Otro módulo puede usar
+    <code>OrdersService</code> y no puede llegar al repositorio, ni siquiera importándolo a mano:
+    el contenedor se lo va a negar. La encapsulación la hace cumplir el framework, no la buena
+    voluntad del equipo.</p>
+
+  <p>Ese es el punto que se pierde cuando se exporta todo por costumbre. Un módulo que exporta
+    sus siete providers es una carpeta con un decorador arriba.</p>
+
+  <div class="callout key">
+    <span class="label">El otro lado del mismo mecanismo</span>
+    <p>Como el grafo se arma entero en el bootstrap, un provider que falta hace que la aplicación
+      <strong>no arranque</strong>, en vez de romper en el primer request que lo necesita. Suena
+      a molestia y es una propiedad operativa buena: un deploy que no levanta lo revierte el
+      orquestador solo. Uno que levanta y falla en un endpoint lo descubre un usuario.</p>
+  </div>
+
+  <h2 id="dos-errores">Los dos errores de arranque, y cómo distinguirlos</h2>
+
+  <p>Levanté las dos situaciones en una app real para copiar los mensajes exactos. Son de
+    Nest 11.1.28 y son literales.</p>
+
+  <p><strong>Caso 1</strong>, un provider que existe pero cuyo módulo no lo exporta:</p>
+
+  <pre><code>Nest can't resolve dependencies of the Consumidor (?). Please make
+sure that the argument <span class="hl">Secreto</span> at index [0] is available in the
+ModuloB module.</code></pre>
+
+  <p><strong>Caso 2</strong>, dos clases en archivos separados que se importan entre sí:</p>
+
+  <pre class="full"><code>Nest can't resolve dependencies of the Orders (?). Please make sure
+that <span class="hl">the argument at index [0]</span> is available in the current module.
+
+Potential solutions:
+- The dependency at index [0] appears to be undefined at runtime
+- This commonly occurs when using 'import type' instead of 'import'
+  for injectable classes</code></pre>
+
+  <p>La diferencia está en una sola cosa: <strong>si el mensaje nombra el token, el token se
+    resolvió</strong> y lo que falta es visibilidad, o sea un <code>export</code>. Si dice "the
+    argument at index [0]" sin nombre, es porque en la metadata ese índice vale
+    <code>undefined</code>, y eso pasa por un ciclo de imports o por un <code>import type</code>
+    que el compilador borró.</p>
+
+  <p>Hay una tercera cara del ciclo que ni siquiera llega a Nest. Si las dos clases están en el
+    <em>mismo archivo</em>, el error es de JavaScript puro:</p>
+
+  <pre><code>ReferenceError: Cannot access 'Orders' before initialization
+    at __metadata("design:paramtypes", [Orders])</code></pre>
+
+  <p>El <code>__metadata</code> emitido para la primera clase evalúa la referencia a la segunda
+    antes de que exista. Misma causa, tres mensajes distintos según dónde pusiste las clases.</p>
+
+  <h2 id="arbol">Practicá el diagnóstico</h2>
+
+  <p>Este árbol es el criterio, no los ejemplos. En una entrevista te van a pegar un mensaje de
+    error que no viste y lo que tiene que estar automatizado es la pregunta que hacés primero.</p>
+
+  <div class="dtree full" data-ndtree="nest-di-error"></div>
+
+  <h2 id="ciclos">Qué hacer con un ciclo, más allá de forwardRef</h2>
+
+  <p><code>forwardRef(() =&gt; Otro)</code> envuelve la referencia en una función para que se
+    evalúe después. Lo verifiqué: con forwardRef en los <strong>dos</strong> constructores, la
+    misma app que tiraba el error de <code>undefined</code> bootea y la inyección queda bien
+    hecha en ambos lados. Si el ciclo es entre módulos, va también en los <code>imports</code>.</p>
+
+  <p>Que funcione no lo convierte en la respuesta. La doc oficial avisa algo que conviene citar:
+    <em>"The order of instantiation is indeterminate"</em>, y agrega que un ciclo que involucra
+    providers con <code>Scope.REQUEST</code> puede terminar en dependencias <code>undefined</code>.
+    Estás difiriendo un problema, no resolviéndolo.</p>
+
+  <p>Las tres salidas de diseño, en el orden en que las probaría:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Salida</th><th>Cuándo</th><th>Lo que te cuesta</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Extraer un tercero</strong></td>
+          <td>Cuando los dos módulos comparten una responsabilidad que ninguno nombró</td>
+          <td>Un módulo más. Suele ser el que tenía que haber existido desde el principio</td>
+        </tr>
+        <tr>
+          <td><strong>Invertir con un evento</strong></td>
+          <td>Cuando una de las dos direcciones es "avisar", no "pedir"</td>
+          <td>Se pierde el rastro en tiempo de compilación: renombrás el evento y no escucha nadie</td>
+        </tr>
+        <tr>
+          <td><strong>Fusionar los módulos</strong></td>
+          <td>Cuando se necesitan en las dos direcciones todo el tiempo</td>
+          <td>Nada, si el corte estaba mal desde el principio. Es la respuesta honesta más veces
+            de las que se admite</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Si vas por eventos, mitigá el costo: un mapa de eventos tipado, para que payloads y nombres
+    los chequee el compilador, y los nombres en un solo archivo de constantes. Sin eso, el
+    desacople que ganás lo pagás en errores silenciosos.</p>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">¿De dónde saca Nest los tokens de un constructor?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="emitDecoratorMetadata hace que TypeScript emita design:paramtypes con los tipos del constructor, y reflect-metadata la expone en runtime.">
+        De la metadata que emite el compilador</button>
+      <button class="opt"
+        data-explain="El nombre del parámetro no sobrevive a la minificación y Nest nunca lo mira.">
+        Del nombre de cada parámetro del constructor</button>
+      <button class="opt"
+        data-explain="Nest no lee tu código fuente: en runtime solo tiene el JavaScript emitido y su metadata.">
+        De un análisis estático del código fuente</button>
+      <button class="opt"
+        data-explain="El orden del array de providers no participa: la resolución es por token, no posicional.">
+        Del orden en que declarás los providers</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Regla de bolsillo: token con nombre significa problema de visibilidad, token sin nombre significa problema de carga.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">El error dice <code>the argument at index [0]</code>, sin nombrar la clase.
+      ¿Qué es lo primero que revisás?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Sin nombre significa que la metadata trajo undefined, y eso lo produce un ciclo de imports o un import type.">
+        Hay un ciclo: el token llegó como undefined</button>
+      <button class="opt"
+        data-explain="Cuando falta el export, Nest sí nombra el token, porque la referencia se resolvió bien.">
+        El módulo de esa clase no la exporta</button>
+      <button class="opt"
+        data-explain="Sin @Injectable el error habla de la clase consumidora, no de un argumento anónimo.">
+        Falta el decorador @Injectable sobre esa misma clase</button>
+      <button class="opt"
+        data-explain="Un scope mal elegido produce lentitud o instancias de más, nunca un token indefinido.">
+        El provider está declarado con el scope equivocado</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">¿Por qué no se puede inyectar una interface?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Lo verifiqué imprimiendo la metadata: un parámetro tipado con una interface aparece como Object, así que no hay token que buscar.">
+        Porque en runtime la metadata dice solo Object</button>
+      <button class="opt"
+        data-explain="Nest acepta cualquier token, incluidos strings y symbols: el problema no es el decorador.">
+        Porque Nest solo acepta clases con @Injectable arriba</button>
+      <button class="opt"
+        data-explain="Que no tengan constructor es cierto y no es la causa: la causa es que no existen en runtime.">
+        Porque las interfaces no pueden tener un constructor</button>
+      <button class="opt"
+        data-explain="El contenedor resuelve en el bootstrap, o sea después de compilar, no antes.">
+        Porque el contenedor resuelve todo antes de compilar</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <p>Los seis títulos en negrita son el índice. Teniendo esos en orden, el contenido de cada uno
+    ya lo sabés decir.</p>
+
+  <ol class="beat-index">
+    <li>Qué es Nest y qué no</li>
+    <li>Las tres piezas</li>
+    <li>Cómo resuelve el contenedor</li>
+    <li>Lo que se deduce de eso</li>
+    <li>El módulo como frontera</li>
+    <li>Los ciclos</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Qué es Nest y qué no.</b> Nest no implementa HTTP. Abajo tiene Express por defecto, o
+      Fastify si lo elegís, y lo que aporta es una capa arquitectónica encima: estructura,
+      inyección de dependencias y un pipeline de request consistente para cualquier transporte.
+      El problema que resuelve es de equipo más que técnico. Express te da libertad total, y eso
+      termina en cada desarrollador organizando distinto y lógica de negocio adentro de los route
+      handlers. Nest impone estructura suficiente para que cualquiera abra un repo que no conoce
+      y sepa dónde están las cosas. Es el argumento de Spring y de Rails, y en un equipo que
+      crece esa consistencia vale más que la flexibilidad que resignás.</p>
+
+    <p><b>Las tres piezas.</b> El módulo es la unidad de organización: declara sus controllers,
+      sus providers, qué importa de otros módulos y, lo que importa de verdad, qué exporta. Los
+      controllers son finos, solo mapean transporte a una llamada y le dan forma a la respuesta.
+      Los providers son cualquier cosa inyectable: services, repositorios, factories, clientes
+      externos. Y el contenedor arma todo el grafo en el bootstrap y cachea las instancias como
+      singletons.</p>
+
+    <p><b>Cómo resuelve el contenedor.</b> Acá está el mecanismo que se pregunta. Los tipos de
+      TypeScript se borran al compilar, así que la pregunta es cómo mira un constructor que pide
+      un <code>UsersService</code> y sabe qué darle. Con <code>emitDecoratorMetadata</code>
+      prendido, el compilador emite los tipos de los parámetros de las clases decoradas en una
+      metadata llamada <code>design:paramtypes</code>, y <code>reflect-metadata</code> la expone
+      en runtime. Nest lee ese array y busca cada entrada en el registro de providers del módulo.
+      O sea que la clase misma es el token, y la resolución es identidad de objeto, no matching
+      por nombre.</p>
+
+    <p><b>Lo que se deduce de eso.</b> Tres cosas que parecen arbitrarias y salen del mismo
+      hecho. No podés inyectar una interface, porque en la metadata aparece como
+      <code>Object</code>: para depender de una abstracción registrás el provider bajo un symbol
+      y lo pedís con <code>@Inject</code>. Una clase sin ningún decorador no emite metadata
+      ninguna, así que <code>@Injectable</code> hace falta aunque el provider no reciba nada. Y
+      los providers son singletons por defecto, o sea que guardar estado del request en un
+      service es una fuga de datos de un usuario al response de otro.</p>
+
+    <p><b>El módulo como frontera.</b> La resolución respeta los límites del módulo: un provider
+      es visible si está declarado en el mismo módulo, o si lo exporta un módulo que este
+      importa. De ahí sale el error clásico, y conviene saber leerlo. Si el mensaje nombra el
+      token, el token se resolvió y lo que falta es el <code>export</code>. Si dice "the argument
+      at index cero" sin nombre, es que la metadata trajo <code>undefined</code>, y eso es un
+      ciclo de imports o un <code>import type</code> que el compilador borró. Son dos problemas
+      distintos con un mensaje casi igual.</p>
+
+    <p><b>Los ciclos.</b> Cuando A necesita B y B necesita A, el contenedor no puede construir
+      ninguno primero. El parche es <code>forwardRef</code> en los dos lados, que difiere la
+      evaluación de la referencia, y funciona. Lo trato como temporal porque oscurece el grafo
+      real y la propia doc avisa que el orden de instanciación queda indeterminado. Un ciclo casi
+      siempre significa que hay un concepto que ninguno de los dos módulos nombró: lo extraigo a
+      un tercero, o invierto una de las direcciones con un evento cuando esa dirección en
+      realidad era "avisar" y no "pedir". Y a veces la respuesta honesta es que los dos módulos
+      son uno solo y el corte estaba mal.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"Nest usa reflexión para saber qué inyectar"</td>
+          <td>Suena a magia y no dice nada. Es <strong>metadata que emite el compilador</strong>
+            con <code>emitDecoratorMetadata</code>, leída con <code>reflect-metadata</code>.</td>
+        </tr>
+        <tr>
+          <td>"El error de dependencias se arregla con <code>forwardRef</code>"</td>
+          <td>Solo el que trae el token sin nombre. El que <strong>nombra</strong> el token se
+            arregla con un <code>export</code>, y forwardRef ahí no hace nada.</td>
+        </tr>
+        <tr>
+          <td>"Nest es un framework de Node"</td>
+          <td>Es una capa <strong>sobre</strong> Express o Fastify. No implementa HTTP. Decirlo
+            así muestra que sabés dónde termina uno y empieza el otro.</td>
+        </tr>
+        <tr>
+          <td>Enumerar módulos, controllers y providers y parar ahí</td>
+          <td>Esa lista la dice cualquiera que leyó el getting started. Lo que se evalúa es el
+            <strong>export como interfaz pública</strong> y el mecanismo del token.</td>
+        </tr>
+        <tr>
+          <td>"Uso DI porque es buena práctica"</td>
+          <td>El pago concreto es <strong>testabilidad</strong>: como nada construye sus propias
+            dependencias, un test sustituye cualquiera con el mismo cableado que producción.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://docs.nestjs.com/fundamentals/custom-providers">NestJS · Custom
+      providers</a>, en particular la sección <em>DI fundamentals</em>. Elegí esta y no la página
+      de <em>Providers</em> porque es la única de la doc oficial que explica el paso de
+      <em>token</em> a <em>instancia</em> en vez de mostrar solo cómo se escribe un service.</p>
+    <p>Y para el detalle del compilador, que la doc de Nest da por sabido, el
+      <a href="https://www.typescriptlang.org/tsconfig/#emitDecoratorMetadata">tsconfig de
+      TypeScript sobre <code>emitDecoratorMetadata</code></a>. Son diez líneas y son las que
+      explican todo lo demás.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Traeme un error de arranque de verdad.</strong> Si tenés un
+      <code>Nest can't resolve dependencies</code> del laburo, pegámelo y lo diagnosticamos con
+      el árbol. También podés pedirme que te tome esta pregunta en inglés como si fuera la
+      entrevista, y te evalúo con la rúbrica del curso.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a class="primary" href="0702-providers-custom-y-scopes.html">Siguiente: providers custom y scopes &rarr;</a>
+    <a href="../reference/nestjs.html">Referencia: NestJS</a>
+    <a href="../MISSION.md">Misión</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/nestjs-dtree.js"></script>

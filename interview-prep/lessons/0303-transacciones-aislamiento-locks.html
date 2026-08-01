@@ -1,0 +1,517 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0303 · Transacciones, aislamiento y locks</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/sql-txn.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0303 · SQL</p>
+    <h1>Transacciones, aislamiento y locks</h1>
+    <p class="standfirst">ACID se recita en treinta segundos y no dice nada. Lo que se evalúa es
+      si sabés qué <strong>no</strong> garantiza cada letra, qué anomalía queda viva en el nivel
+      de aislamiento que usás todos los días, y por qué un deadlock no se arregla con un lock más
+      grande.</p>
+    <div class="meta-row">
+      <span>20 minutos</span>
+      <span>Corpus: <code>sql-06</code>, <code>sql-07</code>, <code>sql-08</code></span>
+      <span>Todo provocado de verdad con dos sesiones sobre PostgreSQL 16.13</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">Por qué esta lección</h2>
+
+  <p>Esta es la familia de preguntas donde más gente contesta bien de memoria y mal de fondo.
+    "Atomicidad es todo o nada, consistencia es que la base queda consistente, aislamiento es que
+    las transacciones no se ven entre sí, durabilidad es que sobrevive a un crash." Cuatro frases,
+    tres de las cuales son imprecisas, y la segunda es directamente engañosa.</p>
+
+  <p>Todo lo que sigue está provocado con dos sesiones de <code>psql</code> conectadas al mismo
+    servidor y sincronizadas a mano. Los mensajes de error que vas a ver son los que tiró
+    Postgres, con su código y todo. Si algo dice un número, se midió acá.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Cuatro preguntas cortas antes de leer. En voz alta.</p>
+    <ol class="tight">
+      <li>La "C" de ACID. ¿Qué garantiza exactamente?</li>
+      <li>¿En qué nivel de aislamiento corre tu app hoy, y qué anomalía te quedó habilitada?</li>
+      <li>¿Qué cosa concreta hace que un <code>SELECT</code> trivial de una tabla tarde ocho
+        segundos sin que nadie haya escrito nada?</li>
+      <li>Una sesión quedó <code>idle in transaction</code>. ¿Bloatea la tabla?</li>
+    </ol>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <ol class="tight">
+        <li>Que se cumplen las constraints <strong>declaradas</strong>. Nada más que eso. Tus
+          reglas de negocio no están incluidas.</li>
+        <li>Casi seguro Read Committed, y te quedan vivas la lectura no repetible, los phantoms y
+          el write skew. Con Repeatable Read te queda vivo el write skew igual, y eso lo vas a
+          ver medido más abajo.</li>
+        <li>Una migración esperando un <code>ACCESS EXCLUSIVE</code> con un reporte lento
+          adelante. La cola de locks es ordenada, así que tu <code>SELECT</code> se forma detrás
+          de la migración. Medido acá: 8.005 ms.</li>
+        <li><strong>Depende</strong>, y la respuesta corta que circula es incorrecta. Lo medí en
+          cuatro variantes y solo tres de las cuatro bloatean.</li>
+      </ol>
+    </div>
+  </div>
+
+  <h2 id="acid">ACID: lo que cada letra no garantiza</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Letra</th><th>Garantiza</th><th>No garantiza</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>Atomicity</strong></td>
+          <td>Todas las sentencias de la transacción se aplican, o ninguna.</td>
+          <td>Que el resultado tenga sentido. Un débito de 500 sobre un saldo de 100 commitea
+            perfecto si nadie declaró la constraint.</td>
+        </tr>
+        <tr>
+          <td><strong>Consistency</strong></td>
+          <td>Que sigan valiendo las constraints <em>declaradas</em>: foreign keys, checks,
+            unique, not null.</td>
+          <td>Tus invariantes de negocio. Es la letra más sobrevendida de las cuatro: si no
+            declaraste la regla, ACID no te promete nada sobre ella.</td>
+        </tr>
+        <tr>
+          <td><strong>Isolation</strong></td>
+          <td>Que no veas trabajo parcial de otra transacción, <em>hasta el nivel que
+            configuraste</em>.</td>
+          <td>Serializabilidad. El default de Postgres, Oracle y SQL Server no es Serializable,
+            así que quedan anomalías habilitadas y hay que saber cuáles.</td>
+        </tr>
+        <tr>
+          <td><strong>Durability</strong></td>
+          <td>Que un commit confirmado sobreviva a un crash, vía write-ahead log y
+            <code>fsync</code>.</td>
+          <td>Nada, si el disco miente sobre haber hecho flush, o si bajaste
+            <code>synchronous_commit</code>. La durabilidad es tan fuerte como el eslabón más
+            flojo abajo tuyo.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout key">
+    <span class="label">La frase que vale la pena decir</span>
+    <p>"La C es la más débil de las cuatro. Solo garantiza las constraints declaradas. Si mi
+      regla es que un saldo nunca sea negativo y no escribí el <code>CHECK</code>, ACID no me
+      protege. Ese invariante o vive en el esquema, o vive en mi cabeza."</p>
+  </div>
+
+  <h2 id="aislamiento">Los niveles de aislamiento, provocados</h2>
+
+  <p>La tabla teórica la sabe todo el mundo y se olvida a los dos días. Lo que se te va a quedar
+    es haber visto la anomalía pasar. Recorré los cuatro escenarios paso a paso.</p>
+
+  <div class="sqltx full" data-sqltx="aislamiento"></div>
+
+  <p>Resumido, con lo que efectivamente pasó en esta máquina:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Nivel</th><th>Lectura sucia</th><th>No repetible</th><th>Phantom</th>
+          <th>Write skew</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Read Uncommitted</strong></td>
+          <td colspan="4">En Postgres no existe: pedirlo te da Read Committed.</td>
+        </tr>
+        <tr>
+          <td><strong>Read Committed</strong> <em>(default)</em></td>
+          <td>previene</td><td>pasa</td><td>pasa</td><td>pasa</td>
+        </tr>
+        <tr>
+          <td><strong>Repeatable Read</strong></td>
+          <td>previene</td><td>previene</td>
+          <td>previene <em>(más fuerte que el estándar)</em></td><td>pasa</td>
+        </tr>
+        <tr>
+          <td><strong>Serializable</strong></td>
+          <td>previene</td><td>previene</td><td>previene</td>
+          <td>previene, abortando con <code>40001</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Dos casillas de esa tabla son las que se preguntan. La de los phantoms en Repeatable Read,
+    porque el estándar SQL permite que pasen y Postgres igual los previene: su Repeatable Read
+    está implementado como un snapshot verdadero, no con locks de rango. Y la del write skew en
+    Repeatable Read, que es la que casi todo el mundo marca mal.</p>
+
+  <div class="callout trap">
+    <span class="label">La diferencia con MySQL que vale mencionar</span>
+    <p>InnoDB usa Repeatable Read como default, no Read Committed, y previene phantoms con
+      <em>gap locks</em> y <em>next-key locks</em>, o sea tomando locks sobre rangos que Postgres
+      no toma. Consecuencia práctica: <strong>el mismo código de aplicación puede deadlockear en
+      MySQL y no en Postgres</strong>. Si alguna vez migraste entre los dos y aparecieron
+      deadlocks de la nada, esta es la explicación.</p>
+  </div>
+
+  <h2 id="mvcc">MVCC: lo que compra y lo que cuesta</h2>
+
+  <p>Postgres no sobreescribe una fila cuando la actualizás: escribe una versión nueva y deja la
+    vieja marcada como muerta. De ahí sale la propiedad más valiosa del motor, que conviene poder
+    decir tal cual: <strong>los que escriben no bloquean a los que leen, y los que leen no
+    bloquean a los que escriben</strong>.</p>
+
+  <p>El costo es basura acumulada. Las versiones viejas las limpia el vacuum, y el vacuum solo
+    puede borrar una versión si <strong>ninguna transacción activa la podría llegar a
+    necesitar</strong>. Todo el mundo repite que una sesión olvidada en <code>idle in
+    transaction</code> te bloatea la tabla. Lo probé en cuatro variantes: cinco
+    <code>UPDATE</code> completos sobre una tabla de 200.000 filas, con un <code>VACUUM</code>
+    después de cada uno, mientras otra sesión hacía cada una de estas cosas.</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Lo que hacía la otra sesión</th><th>Tamaño final</th></tr></thead>
+      <tbody>
+        <tr><td><code>BEGIN;</code> en Read Committed, sin escribir nada</td>
+          <td><strong>23 MB</strong> (no creció)</td></tr>
+        <tr><td><code>BEGIN;</code> en Read Committed, después de un <code>INSERT</code></td>
+          <td>69 MB</td></tr>
+        <tr><td><code>BEGIN;</code> en Repeatable Read</td><td>69 MB</td></tr>
+        <tr><td>una query larga corriendo (<code>pg_sleep</code>)</td><td>69 MB</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout note">
+    <span class="label">Acá me equivocaba yo también</span>
+    <p>Esperaba que las cuatro bloatearan. La primera no creció ni un byte: se quedó en 23 MB
+      mientras las otras tres llegaron a 69, subiendo unos 11 MB por cada update completo.</p>
+    <p>El motivo es que en <strong>Read Committed el snapshot se libera al terminar cada
+      sentencia</strong>. Una sesión que abrió transacción y quedó quieta sin escribir no retiene
+      nada, así que el vacuum trabaja tranquilo. Lo que sí retiene el horizonte es tener un
+      snapshot abierto (Repeatable Read o Serializable), tener un XID asignado por haber escrito,
+      o tener una query larga en curso.</p>
+    <p>Esto no vuelve inofensivo al <code>idle in transaction</code>: el caso peligroso de verdad,
+      el de la transacción que ya escribió y está esperando la respuesta de un tercero, es
+      el segundo renglón de la tabla. Pero la frase "cualquier sesión idle bloatea la
+      tabla" es más fuerte que la realidad, y la versión precisa se dice igual de rápido:
+      <strong>lo que frena al vacuum es retener un snapshot o un XID</strong>.</p>
+  </div>
+
+  <p>De ahí sale la regla que sí se aplica en code review: <strong>una transacción nunca contiene
+    una llamada de red</strong>. Envolver el request a la pasarela de pagos adentro del
+    <code>BEGIN</code> significa que un tercero lento te está reteniendo locks de fila y frenando
+    el vacuum durante todo lo que tarde en contestar. En el diff se ve razonable, y es la causa de
+    incidentes más constante que vi.</p>
+
+  <h2 id="deadlock">Deadlocks</h2>
+
+  <p>Un deadlock es un ciclo en el grafo de esperas: T1 tiene A y quiere B, T2 tiene B y quiere A.
+    Postgres mantiene ese grafo, detecta el ciclo y mata a una para que la otra siga. Por eso da
+    un error y no un cuelgue.</p>
+
+  <div class="sqltx full" data-sqltx="deadlock"></div>
+
+  <p>Cuatro cosas para tener a mano sobre esto:</p>
+
+  <dl>
+    <dt>El código de error es <code>40P01</code></dt>
+    <dd>Distinto de <code>40001</code>, que es el de fallo de serialización. Los dos se
+      reintentan, y por eso muchos frameworks los tratan igual, pero no son lo mismo: uno es un
+      ciclo de locks, el otro es el detector optimista de Serializable.</dd>
+
+    <dt>La detección tarda al menos <code>deadlock_timeout</code></dt>
+    <dd>Un segundo por defecto. Postgres no revisa el grafo en cada espera, porque sería carísimo
+      y casi todas las esperas se resuelven solas. Recién cuando alguien esperó ese tiempo, mira.</dd>
+
+    <dt>De dónde salen los locks de fila</dt>
+    <dd><code>UPDATE</code>, <code>DELETE</code> y <code>SELECT … FOR UPDATE</code>. Las lecturas
+      normales, bajo MVCC, no toman ninguno. Así que un deadlock en un sistema OLTP casi siempre
+      involucra escrituras, o alguien usando <code>FOR UPDATE</code> más ancho de lo que
+      necesitaba.</dd>
+
+    <dt>El log del servidor tiene lo que el cliente no</dt>
+    <dd>El mensaje que recibe la app dice qué procesos se trabaron. El log del servidor agrega
+      <strong>las dos sentencias exactas</strong> que formaron el ciclo. Es la diferencia entre
+      poder arreglarlo y no.</dd>
+  </dl>
+
+  <h2 id="ddl">El otro lock, el que se lleva puesta la tabla entera</h2>
+
+  <p>Este experimento es el que más impresiona y el que menos gente puede explicar. Tres sesiones:
+    un reporte lento que abre transacción sobre <code>accounts</code>, una migración con
+    <code>ALTER TABLE</code>, y un <code>SELECT count(*)</code> trivial que llega después.</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Sesión</th><th>Qué hace</th><th>Cuánto tardó</th></tr></thead>
+      <tbody>
+        <tr><td>A</td><td><code>BEGIN; SELECT …; pg_sleep(6);</code></td><td>6 s, lo esperado</td></tr>
+        <tr><td>B</td><td><code>ALTER TABLE accounts ADD COLUMN nota text;</code></td>
+          <td>9.005 ms esperando el lock</td></tr>
+        <tr><td>C</td><td><code>SELECT count(*) FROM accounts;</code></td>
+          <td><strong>8.005 ms</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>La sesión C hace un <code>count</code> sobre una tabla de tres filas. Normalmente tarda
+    0,7 ms. Tardó ocho segundos, y no porque la tabla estuviera ocupada: porque
+    <strong>la cola de locks es ordenada</strong>. El <code>ALTER TABLE</code> pidió un
+    <code>ACCESS EXCLUSIVE</code> y quedó esperando; C llegó después y no puede saltarse a B en la
+    fila. Un reporte lento más una migración, y la tabla entera queda parada para todo el mundo.</p>
+
+  <p>La defensa es una línea:</p>
+
+  <pre><code>SET lock_timeout = '2s';
+ALTER TABLE accounts ADD COLUMN nota text;</code></pre>
+
+  <p>Repetido con eso puesto, la migración muere sola a los 2.000 ms con
+    <code>ERROR: canceling statement due to lock timeout</code>, y el <code>SELECT</code> inocente
+    pasó de esperar 8.005 ms a esperar <strong>1.000 ms</strong>. La migración fracasa, que es lo
+    que querés: la reintentás en un momento mejor, en vez de tirar abajo el servicio.</p>
+
+  <h2 id="colas">Colas de trabajo: <code>SKIP LOCKED</code></h2>
+
+  <p>Dos workers levantando trabajos de una tabla <code>jobs</code>. Cada uno pide tres
+    pendientes. Medido:</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Query del worker</th><th>Worker 1</th><th>Worker 2</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><code>… LIMIT 3 FOR UPDATE</code></td>
+          <td>ids 1, 2, 3</td>
+          <td>esperó <strong>3.003 ms</strong> y después se llevó <strong>los mismos</strong>
+            ids 1, 2, 3</td>
+        </tr>
+        <tr>
+          <td><code>… LIMIT 3 FOR UPDATE SKIP LOCKED</code></td>
+          <td>ids 1, 2, 3</td>
+          <td>ids 4, 5, 6, al instante</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>La primera fila tiene dos problemas y el segundo es peor que el primero. Que el worker 2
+    esperara tres segundos es un problema de throughput: con diez workers tenés diez procesos
+    haciendo cola por la misma primera fila, que es lo que se llama un <em>lock convoy</em>. Que
+    después se llevara <strong>los mismos ids</strong> es un problema de corrección: en Read
+    Committed, cuando el lock se libera, la query reevalúa la condición, y como
+    <code>state</code> seguía en <code>'ready'</code> se los quedó igual. Doble procesamiento.</p>
+
+  <p><code>SKIP LOCKED</code> resuelve las dos: cada worker se lleva las filas que nadie tiene
+    tomadas y saltea las que están en disputa.</p>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz
+    data-note="Verificado con dos sesiones: en Repeatable Read el resultado fue idéntico al de Read Committed, cero médicos de guardia. Solo Serializable lo frenó, abortando con 40001.">
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Dos transacciones leen "hay 2 médicos de guardia" y cada una saca a uno
+      distinto. ¿Qué nivel de aislamiento lo previene?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El write skew toca filas distintas, así que ningún lock lo detecta: hace falta el detector de dependencias de Serializable.">
+        Solamente el nivel Serializable lo previene</button>
+      <button class="opt"
+        data-explain="Repeatable Read te da un snapshot estable y aun así deja pasar el write skew: medido acá.">
+        Alcanza con subir a Repeatable Read</button>
+      <button class="opt"
+        data-explain="Read Committed es el nivel donde la anomalía aparece con más facilidad.">
+        Read Committed ya lo previene solo</button>
+      <button class="opt"
+        data-explain="Un UNIQUE no puede expresar un invariante sobre el conjunto de filas activas.">
+        Una constraint UNIQUE lo resuelve mejor</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Tu app deadlockea transfiriendo plata entre cuentas. ¿Cuál es el arreglo
+      correcto?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Tomar los locks siempre en el mismo orden elimina el ciclo, y con él la clase entera de deadlock.">
+        Ordenar los ids antes de bloquearlos</button>
+      <button class="opt"
+        data-explain="Un lock de tabla elimina el deadlock serializando todo, y te cuesta muchísimo más throughput.">
+        Tomar un lock de tabla entera</button>
+      <button class="opt"
+        data-explain="Serializable cambia el error 40P01 por el 40001; el ciclo de locks sigue existiendo.">
+        Subir el aislamiento a nivel Serializable</button>
+      <button class="opt"
+        data-explain="Bajar el timeout hace que falle antes, no que deje de haber ciclo.">
+        Bajar el parámetro deadlock_timeout del servidor</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Medido con tres sesiones: el SELECT trivial pasó de 0,7 ms a 8.005 ms. Con lock_timeout = 2s en la migración, bajó a 1.000 ms.">
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">Un <code>SELECT</code> que siempre tarda menos de un milisegundo empieza a
+      tardar ocho segundos. Nadie escribió nada. ¿Qué mirás primero?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Un ALTER TABLE esperando ACCESS EXCLUSIVE hace cola, y todo lo que llega después queda detrás suyo.">
+        Si hay una migración esperando lock</button>
+      <button class="opt"
+        data-explain="Un plan que cambió da lentitud sostenida, no un salto de mil veces sin escrituras.">
+        Si cambió el plan de ejecución</button>
+      <button class="opt"
+        data-explain="Las estadísticas viejas también dan lentitud gradual, no un bloqueo de ocho segundos.">
+        Si las estadísticas quedaron muy viejas</button>
+      <button class="opt"
+        data-explain="El cache frío explica milisegundos de diferencia, jamás ocho segundos enteros.">
+        Si el cache quedó totalmente frío</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>ACID, con la letra débil marcada</li>
+    <li>MVCC, que es cómo lo implementa Postgres</li>
+    <li>El costo de MVCC</li>
+    <li>Los niveles y qué anomalía deja cada uno</li>
+    <li>Write skew, que es el que hay que saber nombrar</li>
+    <li>Deadlocks y el arreglo real</li>
+    <li>El lock que nadie ve venir</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>ACID, con la letra débil marcada.</b> Atomicidad es todo o nada. Durabilidad es que un
+      commit confirmado sobrevive a un crash, vía write-ahead log y fsync. Aislamiento es que no
+      ves el trabajo parcial de otra transacción, y ya vuelvo sobre eso porque tiene letra chica.
+      Y consistencia es la que la gente sobrevende: solo garantiza que se cumplen las constraints
+      <strong>declaradas</strong>, o sea foreign keys, checks, unique, not null. Si mi regla de
+      negocio es que un saldo no puede quedar negativo y no escribí el <code>CHECK</code>, ACID no
+      me promete nada. Ese invariante o vive en el esquema o no existe.</p>
+
+    <p><b>MVCC, que es cómo lo implementa Postgres.</b> En vez de sobreescribir una fila, escribe
+      una versión nueva y deja la vieja. Eso le da la propiedad grande: los que escriben no
+      bloquean a los que leen, y los que leen no bloquean a los que escriben. Comparado con un
+      sistema basado en locks de lectura, es una diferencia de throughput enorme.</p>
+
+    <p><b>El costo de MVCC.</b> Las versiones viejas se acumulan y las tiene que limpiar el
+      vacuum, y el vacuum solo puede borrar lo que ninguna transacción activa podría llegar a
+      necesitar. Lo medí con cinco updates completos sobre una tabla de doscientas mil filas: si
+      del otro lado hay una transacción con un snapshot abierto, o que ya escribió y por eso
+      tiene un XID asignado, o una query larga corriendo, la tabla pasó de veintitrés a sesenta y
+      nueve megas. Algo que me sorprendió midiéndolo: una sesión que abrió transacción en Read
+      Committed y quedó quieta sin escribir <em>no</em> bloatea nada, porque en ese nivel el
+      snapshot se libera al terminar cada sentencia. De ahí sale la regla que aplico en code
+      review: transacciones cortas, y nunca una llamada de red adentro de una transacción.</p>
+
+    <p><b>Los niveles y qué anomalía deja cada uno.</b> Read Uncommitted permite lecturas sucias
+      y en Postgres directamente no existe. Read Committed es el default y da un snapshot nuevo
+      por cada sentencia, así que deja pasar lecturas no repetibles y phantoms. Repeatable Read
+      te congela el snapshot para toda la transacción y frena las dos cosas. Ahí hay un detalle
+      que vale la pena mencionar: el estándar solo le exige a Serializable frenar los phantoms,
+      pero como el Repeatable Read de Postgres está implementado con un snapshot verdadero, los
+      frena igual. Es más fuerte que lo que su nombre promete.</p>
+
+    <p><b>Write skew, que es el que hay que saber nombrar.</b> Dos transacciones leen el mismo
+      conjunto, cada una verifica un invariante, y cada una escribe una fila distinta basándose
+      en lo que leyó. El ejemplo canónico son dos médicos de guardia que se sacan al mismo tiempo
+      porque cada uno vio que el otro seguía. Lo probé con dos sesiones: en Read Committed queda
+      cero médicos, y en Repeatable Read también, que es lo que sorprende. Como tocan filas
+      distintas, no hay conflicto de escritura que lo detecte. Solo Serializable lo frena, y lo
+      hace de forma optimista: deja correr las dos y aborta una en el commit con el error cuatro
+      cero cero cero uno. El precio es que la aplicación tiene que reintentar. Serializable sin
+      reintentos no es más correcto, es una app que tira errores bajo carga.</p>
+
+    <p><b>Deadlocks y el arreglo real.</b> Un deadlock es un ciclo en el grafo de esperas.
+      Postgres lo detecta y mata una de las dos, por eso da error y no cuelgue, con el código
+      cuarenta P cero uno. La detección arranca recién después del <code>deadlock_timeout</code>,
+      que por defecto es un segundo. El arreglo no es un lock más grande: es
+      <strong>orden determinístico de adquisición</strong>. Ordenás los ids antes de bloquearlos,
+      con un <code>SELECT … ORDER BY id FOR UPDATE</code>, y las dos transferencias piden primero
+      el id más chico, así que una hace cola en vez de cerrar el ciclo. Eso elimina la clase
+      entera. Después, transacciones cortas para reducir la ventana, y reintentos idempotentes
+      con backoff, porque un deadlock es una condición recuperable y no una catástrofe.</p>
+
+    <p><b>El lock que nadie ve venir.</b> El DDL. Un <code>ALTER TABLE</code> necesita
+      <code>ACCESS EXCLUSIVE</code>, o sea que espera a que terminen todas las transacciones
+      abiertas sobre esa tabla. Y como la cola de locks es ordenada, todo lo que llega después se
+      forma detrás de la migración. Lo medí con tres sesiones: un reporte lento adelante, la
+      migración esperando, y un <code>SELECT count(*)</code> sobre tres filas que tardó ocho
+      segundos. Por eso toda migración lleva <code>SET lock_timeout</code> arriba: repetido con
+      dos segundos, la migración falla sola y el <code>SELECT</code> inocente esperó uno en vez de
+      ocho. Falla la migración, no el servicio.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"Consistencia es que la base queda consistente."</td>
+          <td>"Consistencia es que se cumplen las constraints declaradas. Mis invariantes de
+            negocio no entran salvo que los declare."</td>
+        </tr>
+        <tr>
+          <td>"Repeatable Read te protege de todo menos de los phantoms."</td>
+          <td>"En Postgres frena los phantoms también. Lo que deja pasar es el write skew, y para
+            eso hace falta Serializable."</td>
+        </tr>
+        <tr>
+          <td>"Usaría Serializable y listo."</td>
+          <td>"Usaría Serializable con lógica de reintento sobre el error <code>40001</code>. Sin
+            reintentos es una app que tira errores bajo carga."</td>
+        </tr>
+        <tr>
+          <td>"Para evitar deadlocks tomo un lock más grande."</td>
+          <td>"Ordeno la adquisición de locks. Un lock más grande elimina el ciclo serializando
+            todo, y cuesta mucho más throughput que el reintento ocasional."</td>
+        </tr>
+        <tr>
+          <td>"Una sesión idle in transaction bloatea la tabla."</td>
+          <td>"Lo que frena al vacuum es retener un snapshot o un XID. Una sesión idle en Read
+            Committed que no escribió, medido, no bloatea."</td>
+        </tr>
+        <tr>
+          <td>"Los <code>ALTER TABLE</code> son rápidos."</td>
+          <td>"Un <code>ALTER TABLE</code> pide <code>ACCESS EXCLUSIVE</code> y hace cola. Con un
+            reporte lento adelante te para la tabla entera. Siempre con
+            <code>lock_timeout</code>."</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://www.postgresql.org/docs/16/transaction-iso.html">PostgreSQL · Transaction
+      Isolation</a>. Elijo esta y no un blog porque el tema está lleno de artículos que copian la
+      tabla del estándar SQL sin aclarar en qué se aparta cada motor, y las dos casillas
+      interesantes (phantoms en Repeatable Read, write skew) son donde Postgres se
+      aparta. La doc es explícita sobre eso, incluido el ejemplo de write skew.</p>
+    <p>Si querés el modelo mental completo, el capítulo 7 de <em>Designing Data-Intensive
+      Applications</em> de Kleppmann es el mejor texto que existe sobre esto, y explica el write
+      skew mejor que ninguna documentación.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Pedime que te haga de entrevistador con un caso.</strong> Te describo un
+      requerimiento (reservar el último asiento, no pasarse del cupo, dos usuarios editando el
+      mismo documento) y vos elegís nivel de aislamiento o estrategia de locking y lo justificás.
+      Es la forma en que aparece de verdad la pregunta a nivel staff: no "explicame los niveles",
+      sino "¿cómo garantizás este invariante bajo concurrencia?".</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0302-algoritmos-de-join.html">&larr; Lección 0302: joins</a>
+    <a class="primary" href="0304-agregacion-ventanas-null.html">Siguiente: agregación, ventanas y NULL &rarr;</a>
+    <a href="../reference/sql.html">Referencia: SQL</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/sql-txn.js"></script>

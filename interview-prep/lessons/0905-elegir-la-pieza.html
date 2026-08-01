@@ -1,0 +1,350 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0905 · Elegir la pieza y armar el flujo</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0905 · AWS</p>
+    <h1>Elegir la pieza y armar el flujo</h1>
+    <p class="standfirst">"SQS, SNS o EventBridge" es la pregunta de mensajería más pedida de todas,
+      y se contesta con tres criterios y una frase por servicio. La parte que decide la entrevista
+      viene después: cómo se combinan, y el bug que aparece cuando escribís en la base y publicás
+      el evento.</p>
+    <div class="meta-row">
+      <span>20 minutos</span>
+      <span>Sin corpus previo: tema nuevo</span>
+      <span>Requiere: <a href="0903-sqs-operarla.html">0903</a> y
+        <a href="0904-eventbridge-enrutar.html">0904</a></span>
+    </div>
+  </header>
+
+  <h2 id="gancho">Tres criterios, no una lista de features</h2>
+
+  <p>La comparación de features la sabe recitar cualquiera y no discrimina nada. Lo que ordena la
+    respuesta son tres preguntas: <strong>¿el receptor es uno o son varios?</strong>,
+    <strong>¿hace falta que el mensaje espere?</strong> y <strong>¿quién decide a quién le
+    llega?</strong>. Con eso los tres servicios se separan solos y el resto son detalles.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th></th><th>SQS</th><th>SNS</th><th>EventBridge</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Modelo</td><td>Pull: el consumidor va a buscar</td><td>Push: el mensaje sale a
+          todos los suscriptos</td><td>Push con reglas: se enruta por contenido</td></tr>
+        <tr><td>Persiste</td><td><strong>Sí</strong>, hasta 14 días</td><td>No</td><td>No, salvo
+          que actives archive</td></tr>
+        <tr><td>Receptores</td><td>Uno lógico (los consumidores compiten)</td><td>Muchos, todos
+          reciben lo mismo</td><td>Muchos, cada uno filtra lo suyo</td></tr>
+        <tr><td>Filtrado</td><td>Ninguno</td><td>Por atributos del mensaje</td><td>Por
+          <strong>contenido</strong> del evento</td></tr>
+        <tr><td>Orden</td><td>FIFO por <code>MessageGroupId</code></td><td>FIFO en topics
+          FIFO</td><td><strong>Ninguno</strong></td></tr>
+        <tr><td>Backpressure</td><td><strong>Sí</strong>, esa es su razón de ser</td><td>No</td>
+          <td>No</td></tr>
+        <tr><td>Lo que solo hace él</td><td>Buffer con reintento propio y DLQ</td><td>Fan-out
+          barato, y salidas a email, SMS y push</td><td>Archive y replay, y ~30 integraciones
+          nativas</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>La fila de receptores es la que más se malinterpreta. Varios consumidores leyendo de la misma
+    cola SQS <strong>no</strong> es fan-out: se reparten los mensajes, cada uno procesa una parte.
+    Si necesitás que tres servicios distintos reaccionen al mismo hecho, hace falta una cola por
+    servicio, alimentada por SNS o por EventBridge.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer. Tu servicio guarda la orden en Postgres y después publica
+      <code>OrderPlaced</code> en EventBridge. El commit sale bien y el <code>PutEvents</code>
+      falla. ¿Qué quedó roto, y cómo lo arreglás sin transacciones distribuidas?</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>Tiene nombre propio, aparece en cuanto un sistema tiene una base y un bus, y la solución
+        estándar es una tabla más. Está al final de la lección.</p>
+    </div>
+  </div>
+
+  <h2 id="arbol">Elegí sobre un caso</h2>
+
+  <div class="dtree" data-dtree><script type="application/json">
+{ "title": "¿Qué pieza de mensajería?", "start": "q1", "nodes": {
+  "q1": { "q": "¿Cuántos servicios distintos tienen que reaccionar al mismo hecho?", "opts": [
+      { "label": "Uno solo", "hint": "una unidad de trabajo, un consumidor lógico", "to": "q2" },
+      { "label": "Varios", "hint": "cada uno hace algo distinto", "to": "q3" } ] },
+  "q2": { "q": "¿El consumidor puede quedarse atrás del productor?", "opts": [
+      { "label": "Sí, o no lo sé", "hint": "picos, base con capacidad fija", "to": "v-sqs" },
+      { "label": "No, es una llamada que espera respuesta", "to": "v-sync" } ] },
+  "q3": { "q": "¿Quién decide qué recibe cada consumidor?", "opts": [
+      { "label": "El productor, mandando a todos", "hint": "todos reciben lo mismo", "to": "q4" },
+      { "label": "Cada consumidor, filtrando por contenido", "to": "v-eb" } ] },
+  "q4": { "q": "¿Los receptores incluyen email, SMS o push a móviles?", "opts": [
+      { "label": "Sí", "to": "v-sns" },
+      { "label": "No, son servicios propios", "to": "v-sns-sqs" } ] },
+  "v-sqs": { "verdict": "SQS", "tone": "good", "title": "Una cola, y listo",
+    "html": "<p>Un consumidor lógico más necesidad de amortiguar es el caso canónico de SQS. Redrive policy con DLQ, visibility timeout calculado contra el peor caso, y consumidor idempotente. No sumes un bus si no hay nada que enrutar.</p>" },
+  "v-sync": { "verdict": "Ninguna", "tone": "warn", "title": "Si esperás respuesta, no es mensajería",
+    "html": "<p>Una cola no responde. Si quien llama necesita el resultado para seguir, eso es una llamada sincrónica: HTTP o gRPC, con timeout y circuit breaker. Meter una cola ahí te obliga a inventar un canal de vuelta, que es peor que la llamada directa.</p>" },
+  "v-eb": { "verdict": "EventBridge", "tone": "good", "title": "Bus con reglas, y cola por consumidor",
+    "html": "<p>Que cada consumidor declare qué le interesa es exactamente lo que hacen las reglas por contenido. Publicás el evento una vez y cada regla entrega a la cola de su consumidor. Sumar un consumidor nuevo no toca al productor.</p>" },
+  "v-sns": { "verdict": "SNS", "tone": "good", "title": "SNS, por los destinos que solo él tiene",
+    "html": "<p>Email, SMS y push a móviles son salidas nativas de SNS y de ningún otro. Si además hay servicios propios escuchando, se les cuelga una cola SQS a cada uno del mismo topic.</p>" },
+  "v-sns-sqs": { "verdict": "SNS + SQS", "tone": "good", "title": "Fan-out clásico",
+    "html": "<p>Un topic, una cola por consumidor. Cada servicio tiene su buffer, su reintento y su DLQ, y uno lento no frena a los otros. EventBridge hace lo mismo y además filtra por contenido y archiva; SNS sale más barato y tiene menos latencia. Si el ruteo es simple, SNS alcanza.</p>" } } }
+</script></div>
+
+  <h2 id="dual-write">El bug del dual write</h2>
+
+  <pre><code>await db.query('INSERT INTO ordenes ...');   <span class="c">// ✅ commiteó</span>
+await eventBridge.putEvents({ ... });        <span class="c">// ❌ timeout</span>
+
+<span class="c">// la orden existe y nadie se enteró.</span>
+<span class="c">// ningún reintento arriba arregla esto: el commit ya pasó.</span></code></pre>
+
+  <p>Dos sistemas, dos escrituras, sin transacción que las abarque. Da igual el orden en que las
+    pongas: si publicás primero y después falla el commit, avisaste de algo que no ocurrió. Es el
+    <strong>dual write problem</strong>, y aparece en cuanto un sistema tiene una base y un bus.</p>
+
+  <p>La solución estándar es el <strong>outbox pattern</strong>: en la misma transacción que
+    escribe la orden, insertás una fila en una tabla <code>outbox</code>. Como es la misma
+    transacción, o quedan las dos o no queda ninguna. Después un proceso aparte lee esa tabla y
+    publica al bus, marcando lo publicado.</p>
+
+  <pre><code>BEGIN;
+  INSERT INTO ordenes  (id, total) VALUES ('A-1', 1500);
+  INSERT INTO outbox   (id, tipo, payload, publicado)
+         VALUES (gen_random_uuid(), 'OrderPlaced', '{"orderId":"A-1"}', false);
+COMMIT;                       <span class="c">// atómico: las dos o ninguna</span>
+
+<span class="c">// aparte: un poller (o CDC sobre el WAL) lee outbox y publica</span></code></pre>
+
+  <p>El precio: la publicación pasa a ser at-least-once, porque el publicador puede morirse después
+    de publicar y antes de marcar. O sea que la idempotencia del consumidor de la
+    <a href="0903-sqs-operarla.html">lección 0903</a> deja de ser una precaución y pasa a ser parte
+    del diseño. Este mismo patrón aparece en la
+    <a href="0407-especializados-dynamo-grafo-vector-busqueda.html">lección 0407</a> del lado de
+    NoSQL, donde el disparador es DynamoDB Streams en vez de un poller sobre Postgres.</p>
+
+  <h2 id="diseno">El diseño de referencia</h2>
+
+  <pre><code>API (ECS)              EventBridge            colas               procesadores
+   │                        │                    │
+   ├─ escribe orden ──┐     │                    │
+   │   + fila outbox  │     │                    │
+   │  (una transacción)     │                    │
+   │                  ▼     │                    │
+   └─ publisher ──────────&gt; bus ──regla A──&gt; cola A ──&gt; Lambda facturación ──&gt; DLQ A
+                            ├───regla B──&gt; cola B ──&gt; Lambda notificaciones ─&gt; DLQ B
+                            └───archive (replay de cualquier rango)</code></pre>
+
+  <p>Por qué cada pieza está donde está: la API vive en ECS porque tiene carga pareja y es
+    I/O-bound, que es la cuenta de la <a href="0901-serverless-contra-servidor.html">lección
+    0901</a>. El outbox resuelve el dual write. El bus decide quién se entera y desacopla al
+    productor de la lista de consumidores. Las colas dan buffering y reintento propio por
+    consumidor, así que uno lento no frena a los otros. Los procesadores son Lambda porque el
+    trabajo es esporádico y paralelizable. Y cada consumidor tiene su DLQ, porque un DLQ compartido
+    mezcla fallas de dominios distintos y hace imposible el replay selectivo.</p>
+
+  <div class="callout key">
+    <span class="label">La pregunta que sigue casi siempre</span>
+    <p>"¿Y cómo garantizás que el pago no se procese dos veces?" La respuesta corta es que
+      <strong>no se garantiza en el transporte</strong>: los tres servicios entregan al menos una
+      vez y el outbox agrega su propia posibilidad de duplicado. Se garantiza en el borde de
+      escritura, con una clave de idempotencia del negocio y una escritura condicional atómica.</p>
+    <p>Decir "uso FIFO y ya está exactly-once" es la trampa: la ventana de deduplicación de FIFO
+      dura cinco minutos y no cubre un reintento posterior ni un duplicado generado aguas arriba.
+      El exactly-once que existe en la práctica es at-least-once más idempotencia.</p>
+  </div>
+
+  <h2 id="quiz">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Tres servicios distintos tienen que reaccionar cuando se crea una orden. Ponés una
+      cola SQS y los tres consumen de ella. ¿Qué pasa?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Los consumidores de una misma cola compiten: cada mensaje lo procesa uno solo. Para fan-out hace falta una cola por servicio, alimentada por SNS o EventBridge.">
+        Se reparten los mensajes: cada uno procesa algunos</button>
+      <button class="opt"
+        data-explain="Eso sería fan-out, y SQS no lo hace: el mensaje se entrega a un consumidor y se borra al confirmarse.">
+        Los tres reciben una copia de cada mensaje</button>
+      <button class="opt"
+        data-explain="SQS admite múltiples consumidores concurrentes sin problema; el tema es cómo se reparte el trabajo.">
+        SQS rechaza al segundo y al tercer consumidor</button>
+      <button class="opt"
+        data-explain="El orden de suscripción no define nada acá: todos compiten por los mismos mensajes.">
+        Solo consume el primero que se haya suscrito</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Da igual el orden de las dos escrituras: publicar primero y fallar el commit avisa de algo que no pasó.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Commiteás la orden en Postgres y después falla el <code>PutEvents</code>.
+      ¿Qué patrón lo resuelve?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Outbox: la fila del evento se inserta en la misma transacción que la orden, y un proceso aparte la publica después. Atómico donde importa.">
+        Outbox, insertando el evento en la misma transacción</button>
+      <button class="opt"
+        data-explain="Reintentar no alcanza: si el proceso se muere después del commit, no queda nadie que reintente.">
+        Reintentar el PutEvents con un backoff exponencial mayor</button>
+      <button class="opt"
+        data-explain="Two-phase commit no está disponible entre Postgres y EventBridge, y sumaría un coordinador frágil.">
+        Un commit en dos fases entre ambos sistemas</button>
+      <button class="opt"
+        data-explain="Cambiar el orden solo invierte el problema: publicás un evento de algo que después no se guardó.">
+        Publicar el evento antes de abrir la transacción</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">¿Cuál de estas responsabilidades es de SQS y no de EventBridge?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El buffering es lo propio de la cola: EventBridge entrega al ritmo que le llegan los eventos y no amortigua nada.">
+        Absorber el pico cuando el consumidor va lento</button>
+      <button class="opt"
+        data-explain="El filtrado por contenido del evento es de EventBridge; SQS no filtra nada.">
+        Decidir qué consumidor recibe cada evento que entra</button>
+      <button class="opt"
+        data-explain="Archive y replay son exclusivos de EventBridge: SQS retiene lo no consumido, no reproduce lo consumido.">
+        Reproducir eventos ya entregados de un rango pasado</button>
+      <button class="opt"
+        data-explain="Las integraciones nativas con servicios de AWS y SaaS son de EventBridge.">
+        Integrar de forma nativa con servicios de terceros</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <h3>"¿SQS, SNS o EventBridge? Y diseñame el flujo de una orden."</h3>
+
+  <ol class="beat-index">
+    <li>Los separo con tres preguntas</li>
+    <li>Uno por uno, en una línea</li>
+    <li>El error de fan-out más común</li>
+    <li>Cómo armo el flujo</li>
+    <li>El dual write y el outbox</li>
+    <li>Dónde pongo la idempotencia</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Los separo con tres preguntas.</b> Si el receptor es uno o son varios, si el mensaje
+      necesita esperar a que alguien esté listo, y quién decide a quién le llega. Con esas tres la
+      elección sale sola, y me evita recitar una tabla de features que no dice nada sobre el
+      problema que tengo adelante.</p>
+
+    <p><b>Uno por uno, en una línea.</b> SQS es una cola con persistencia: el consumidor va a
+      buscar el mensaje a su ritmo y el mensaje espera, hasta catorce días. SNS es pub/sub push:
+      publicás una vez y todos los suscriptos reciben, incluyendo destinos que ningún otro tiene,
+      como email, SMS y push a móviles. EventBridge es un router por contenido: cada regla declara
+      qué le interesa y el evento se entrega a los targets que matchean, con archive y replay
+      encima.</p>
+
+    <p><b>El error de fan-out más común.</b> Poner tres consumidores distintos sobre la misma cola
+      SQS creyendo que cada uno recibe todo. No es así: compiten y se reparten los mensajes. Para
+      que tres servicios reaccionen al mismo hecho hace falta una cola por servicio, alimentada por
+      un topic de SNS o por reglas de EventBridge. Así cada consumidor tiene su propio buffer, su
+      reintento y su DLQ, y uno lento no frena a los otros.</p>
+
+    <p><b>Cómo armo el flujo.</b> La API en contenedores, porque tiene carga pareja y es I/O-bound.
+      El evento sale a un bus de EventBridge, que decide quién se entera. Cada consumidor tiene su
+      cola SQS delante, porque el bus no hace backpressure y entrega al ritmo del productor. Y el
+      procesamiento en Lambda, que para trabajo esporádico y paralelizable es donde el pago por uso
+      rinde. Cada consumidor con su DLQ propio, nunca uno compartido, porque si mezclás dominios no
+      podés hacer un replay selectivo.</p>
+
+    <p><b>El dual write y el outbox.</b> El punto más frágil de todo esto es que el servicio
+      escribe en la base y publica al bus, que son dos sistemas sin transacción común. Si commitea
+      y después falla el publish, la orden existe y nadie se enteró. Lo resuelvo con outbox: en la
+      misma transacción que escribe la orden inserto una fila en una tabla de outbox, así que o
+      quedan las dos o ninguna, y un proceso aparte lee esa tabla y publica. El costo es que la
+      publicación pasa a ser at-least-once, porque el publicador puede morirse después de publicar
+      y antes de marcar la fila.</p>
+
+    <p><b>Dónde pongo la idempotencia.</b> En el consumidor, siempre, y no en el transporte. Los
+      tres servicios entregan al menos una vez y el outbox agrega su propia chance de duplicado,
+      así que el exactly-once real es at-least-once más una guardia. Uso una clave del negocio, el
+      id de la orden y no el del mensaje, con una escritura condicional atómica antes de cualquier
+      efecto de lado. Y si me proponen FIFO como solución al duplicado, aclaro que su ventana de
+      deduplicación dura cinco minutos y no cubre un reintento posterior.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"Pongo varios consumidores en la cola y hago fan-out"</td>
+          <td>Compiten y se reparten. Fan-out es una cola por consumidor, detrás de SNS o
+            EventBridge.</td>
+        </tr>
+        <tr>
+          <td>"SNS y EventBridge son lo mismo"</td>
+          <td>SNS filtra por atributos y llega a email, SMS y push. EventBridge filtra por
+            contenido y archiva.</td>
+        </tr>
+        <tr>
+          <td>"Guardo en la base y publico el evento"</td>
+          <td>Eso es un dual write. Va outbox en la misma transacción, con un publicador
+            aparte.</td>
+        </tr>
+        <tr>
+          <td>"Con FIFO consigo exactly-once"</td>
+          <td>Ventana de dedup de cinco minutos. El exactly-once real es at-least-once más
+            idempotencia.</td>
+        </tr>
+        <tr>
+          <td>"Un DLQ para todo el sistema"</td>
+          <td>Uno por consumidor. Mezclar dominios impide el replay selectivo y arruina la
+            alarma.</td>
+        </tr>
+        <tr>
+          <td>"Meto una cola entre los dos servicios" (cuando se espera respuesta)</td>
+          <td>Si quien llama necesita el resultado, es una llamada sincrónica. Una cola no
+            responde.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://docs.aws.amazon.com/decision-guides/latest/sns-or-sqs-or-eventbridge/sns-or-sqs-or-eventbridge.html">AWS
+      · Amazon SQS, Amazon SNS, or Amazon EventBridge?</a>. Es la comparación oficial y la que más
+      se parece a lo que se pregunta en entrevista, con la salvedad ya anotada en la
+      <a href="0904-eventbridge-enrutar.html">lección 0904</a>: se contradice a sí misma sobre las
+      garantías de entrega de EventBridge, y hay que leerla con esa advertencia puesta.</p>
+    <p>Para el outbox, la referencia canónica sigue siendo el catálogo de patrones de Chris
+      Richardson,
+      <a href="https://microservices.io/patterns/data/transactional-outbox.html">Transactional
+      outbox</a>, que es anterior a AWS y explica el problema sin atarlo a un proveedor.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Soy tu profesor en esta sesión.</strong> Esta es la que más se parece a una pregunta
+      de system design real: pedime que te tome "diseñá el procesamiento de órdenes de un
+      e-commerce" en inglés y te repregunto por duplicados, por orden y por qué pasa si un
+      consumidor está caído seis horas. O seguimos por lo que quedó afuera: cuándo Kinesis o Kafka
+      en vez de SQS, y qué cambia cuando el volumen es de streaming.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0904-eventbridge-enrutar.html">&larr; Lección 0904: EventBridge</a>
+    <a class="primary" href="0906-ecs-lo-minimo.html">Siguiente: ECS &rarr;</a>
+    <a href="../reference/aws.html">Referencia: AWS</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/decision-tree.js"></script>

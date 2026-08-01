@@ -1,0 +1,446 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 0205 · Modelar el dominio con el sistema de tipos</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/typescript-lab.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 0205 · TypeScript</p>
+    <h1>Modelar el dominio: que lo ilegal no se pueda escribir</h1>
+    <p class="standfirst">Cuatro herramientas que sirven para lo mismo: que los estados que no
+      querías permitir sean imposibles de construir en vez de estar prohibidos por convención.
+      Uniones discriminadas, <code>as const</code>, <code>satisfies</code> y branded types.</p>
+    <div class="meta-row">
+      <span>17 minutos</span>
+      <span>Corpus: <code>typescript-07</code>, <code>typescript-12</code>,
+        <code>typescript-13</code>, <code>typescript-18</code></span>
+      <span>Requiere la <a href="0201-tipado-estructural-varianza.html">0201</a></span>
+      <span>tsc 7.0.2 · --strict</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">El problema</h2>
+
+  <p>Estás cargando datos, así que escribís un objeto con <code>cargando</code>, <code>datos</code>
+    y <code>error</code>, los tres opcionales. Parece razonable. Contá cuántos estados permite ese
+    tipo: tres campos opcionales son <strong>ocho combinaciones</strong>, y la mayoría son
+    disparates.</p>
+
+  <pre><code>type Estado = { cargando?: boolean; datos?: string; error?: Error };
+
+const imposible: Estado = {
+  cargando: true,
+  datos: 'ya llegó',
+  error: new Error('y también falló'),
+};</code></pre>
+
+  <pre><code><span class="c">$ tsc --noEmit --strict h1-flags.ts</span>
+<span class="ok">(sin errores)</span></code></pre>
+
+  <p>Cargando y con error a la vez, con datos adentro. No lo quisiste permitir, pero el tipo lo
+    permite, así que cada consumidor tiene que defenderse de eso, y tarde o temprano alguno de
+    esos estados ocurre porque nada lo impide. El spinner que no para nunca sale de acá:
+    <code>cargando</code> quedó en <code>true</code> mientras el camino de error retornó
+    antes.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer: ya sabés qué es una unión discriminada. Decí en voz alta
+      <strong>por qué</strong> es mejor que los flags, sin usar la palabra "limpio" ni "prolijo".
+      Buscá un argumento que se pueda contar con números.</p>
+    <button class="reveal-btn">Ya contesté</button>
+    <div class="hidden-body">
+      <p>El argumento es aritmético: tres campos opcionales permiten ocho estados y vos querías
+        cuatro. Cada estado de más es un bug esperando a que alguien lo escriba. Una unión
+        discriminada enumera los cuatro que existen de verdad, y a cada uno le da solo los datos que ese estado carga, así que las combinaciones ilegales no quedan desalentadas: no
+        se pueden construir.</p>
+      <p>Y el segundo argumento, que es el que suele faltar: como cada variante está etiquetada, el
+        compilador angosta solo al chequear la etiqueta. O sea que además de prevenir el estado
+        imposible, te da acceso tipado a los campos correctos en cada rama sin castear.</p>
+    </div>
+  </div>
+
+  <h2 id="du">Uniones discriminadas</h2>
+
+  <p>Una unión de tipos objeto que comparten una propiedad cuyo tipo es un literal distinto en cada
+    miembro. Esa propiedad es el <strong>discriminante</strong>, o tag. Chequearla en un
+    <code>if</code> o un <code>switch</code> angosta el objeto entero a un miembro exacto:</p>
+
+  <div class="tslab full" data-tslab>
+    <script type="application/json">
+    {
+      "title": "La unión discriminada en el compilador",
+      "version": "tsc 7.0.2 · --strict",
+      "cases": [
+        {
+          "label": "el narrowing es automático",
+          "code": "type Estado =\n  | { estado: 'idle' }\n  | { estado: 'cargando' }\n  | { estado: 'listo'; datos: string }\n  | { estado: 'error'; error: Error };\n\nfunction render(e: Estado): string {\n  switch (e.estado) {\n    case 'idle':     return '';\n    case 'cargando': return e.datos;\n    case 'listo':    return e.datos;\n    case 'error':    return e.error.message;\n  }\n}",
+          "out": "h2-du.ts(10,31): error TS2339: Property 'datos' does not exist on type '{ estado: \"cargando\"; }'.",
+          "status": "error",
+          "note": "La línea 11 lee <code>e.datos</code> sin problema y la 10 no compila. Es estructuralmente imposible renderizar los datos de algo que todavía está cargando, que es el bug que la versión con flags produce seguido. Fijate también que el <code>switch</code> no necesita <code>default</code> ni <code>return</code> final: el compilador ya sabe que cubriste todo."
+        },
+        {
+          "label": "el tag que se ensancha",
+          "code": "type Estado =\n  | { estado: 'idle' }\n  | { estado: 'listo'; datos: string };\n\nconst accion = { estado: 'listo', datos: 'x' };\nconst e: Estado = accion;",
+          "out": "h3-widening.ts(6,7): error TS2322: Type '{ estado: string; datos: string; }' is not assignable to type 'Estado'.\n  Type '{ estado: string; datos: string; }' is not assignable to type '{ estado: \"listo\"; datos: string; }'.\n    Types of property 'estado' are incompatible.\n      Type 'string' is not assignable to type '\"listo\"'.",
+          "status": "error",
+          "note": "El detalle que hace perder una hora. Sin anotación ni <code>as const</code>, la propiedad <code>estado</code> se infiere como <code>string</code>, no como el literal <code>'listo'</code>, y ahí se cae todo: <strong>el discriminante tiene que seguir siendo un tipo literal o el narrowing deja de funcionar</strong>."
+        },
+        {
+          "label": "as const lo arregla",
+          "code": "type Estado =\n  | { estado: 'idle' }\n  | { estado: 'listo'; datos: string };\n\nconst accion = { estado: 'listo', datos: 'x' } as const;\nconst e: Estado = accion;",
+          "out": "(sin errores)",
+          "status": "ok",
+          "note": "Tres caracteres. Por eso los action creators de un reducer llevan <code>as const</code> o un tipo de retorno anotado: sin eso, cada rama del <code>switch</code> ve la unión completa y ninguno de los campos específicos."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <p>Y la pieza que lo cierra es el <code>assertNever</code> de la
+    <a href="0202-any-unknown-never-narrowing.html">0202</a> en el <code>default</code>: agregar
+    una variante nueva pasa a ser un error de compilación en cada consumidor, con la lista completa
+    de lugares a tocar.</p>
+
+  <div class="callout key">
+    <span class="label">Dónde aparece este patrón</span>
+    <p>En todos lados donde el estado es un <em>modo</em> y no una bolsa de campos: acciones de un
+      reducer, resultados de API, mensajes de WebSocket, eventos de dominio, salida de un parser,
+      estado de un pago. Cuando lo empezás a ver, los objetos de estado con flags booleanos pasan
+      a resultar obviamente mal modelados.</p>
+  </div>
+
+  <h2 id="asconst">La inferencia se ensancha, y a veces no querés</h2>
+
+  <p>TypeScript asume que si algo puede cambiar más adelante, conviene tiparlo ancho. Un
+    <code>let</code> con <code>'GET'</code> adentro se infiere <code>string</code>, no
+    <code>'GET'</code>. Lo mismo adentro de un objeto: una propiedad con un <code>3</code> se
+    infiere <code>number</code>, porque los objetos son mutables. Es útil casi siempre y destruye lo que necesitás en dos casos: el discriminante que acabás de ver, y derivar una
+    unión a partir de una lista de valores.</p>
+
+  <pre><code>const ROLES = ['admin', 'editor', 'lector'] as const;
+type Rol = (typeof ROLES)[number];   <span class="c">// 'admin' | 'editor' | 'lector'</span>
+
+const r: Rol = 'admin';
+const malo: Rol = 'root';
+ROLES.push('nuevo');</code></pre>
+
+  <pre><code><span class="c">h5-roles.ts(5,7): error TS2322: Type '"root"' is not assignable to type</span>
+<span class="c">  '"admin" | "editor" | "lector"'.</span>
+<span class="c">h5-roles.ts(6,7): error TS2339: Property 'push' does not exist on type</span>
+<span class="c">  'readonly ["admin", "editor", "lector"]'.</span></code></pre>
+
+  <p>Ese patrón conviene memorizarlo, porque es el reemplazo moderno de los enums y entra en dos
+    líneas. Definís los valores una vez como un array real que podés iterar, validar o renderizar
+    en un dropdown, y derivás el tipo indexando con <code>number</code>. La lista y el tipo son
+    <strong>físicamente la misma definición</strong>, así que no pueden desincronizarse.</p>
+
+  <aside class="side">Una aclaración que importa: el <code>readonly</code> que agrega
+    <code>as const</code> es solo de compilación. En runtime no hay nada congelado, podés mutar el
+    objeto desde JavaScript o a través de un <code>any</code> sin una queja. Para inmutabilidad
+    real sigue haciendo falta <code>Object.freeze</code>. Son dos mitades de la misma idea.</aside>
+
+  <h2 id="satisfies">Validar sin perder precisión</h2>
+
+  <p>Antes de que existiera <code>satisfies</code> (TypeScript 4.9) tenías dos opciones malas para
+    un objeto de configuración. Anotarlo con un tipo te daba validación y le ponía al variable el
+    tipo de la anotación, con lo cual perdías todo el detalle. Castearlo con <code>as</code> te
+    conservaba el detalle y salteaba la validación entera. Una te daba chequeo sin precisión, la
+    otra precisión sin chequeo.</p>
+
+  <div class="tslab full" data-tslab>
+    <script type="application/json">
+    {
+      "title": "Anotación contra satisfies",
+      "version": "tsc 7.0.2 · --strict",
+      "cases": [
+        {
+          "label": "anotación",
+          "code": "type Config = Record<string, string | number>;\n\nconst a: Config = { puerto: 3000, host: 'x' };\na.puerto.toFixed();\na.puertoMalEscrito;",
+          "out": "h6-anotacion.ts(4,10): error TS2339: Property 'toFixed' does not exist on type 'string | number'.\n  Property 'toFixed' does not exist on type 'string'.",
+          "status": "error",
+          "note": "El objeto quedó tipado <code>Config</code>, así que <code>puerto</code> es <code>string | number</code> y no podés llamarle <code>toFixed</code> aunque estés viendo el 3000 ahí mismo. Y peor: la línea 5, con la clave mal escrita, <strong>no da error</strong>, porque <code>Config</code> tiene un index signature de string y acepta cualquier clave."
+        },
+        {
+          "label": "satisfies",
+          "code": "type Config = Record<string, string | number>;\n\nconst b = { puerto: 3000, host: 'x' } satisfies Config;\nb.puerto.toFixed();\nb.puertoMalEscrito;",
+          "out": "h7-satisfies.ts(5,3): error TS2339: Property 'puertoMalEscrito' does not exist on type '{ puerto: number; host: string; }'.",
+          "status": "error",
+          "note": "Mismo objeto, chequeado contra el mismo tipo. Pero la variable conserva el tipo que el compilador infirió, así que <code>puerto</code> es <code>number</code> y <code>toFixed</code> anda, y la clave inventada ahora sí es un error. Validación y precisión juntas."
+        },
+        {
+          "label": "as const satisfies",
+          "code": "type Pagina = 'home' | 'perfil';\n\nconst rutas = { home: '/', perfil: '/perfil' } as const satisfies Record<Pagina, string>;\nconst home: '/' = rutas.home;\n\nconst incompletas = { home: '/' } satisfies Record<Pagina, string>;",
+          "out": "h8-rutas.ts(6,35): error TS2741: Property 'perfil' is missing in type '{ home: string; }' but required in type 'Record<Pagina, string>'.",
+          "status": "error",
+          "note": "La combinación más fuerte, y la que uso en tablas de rutas, tokens de tema y mapas de permisos. Exige que estén todas las claves de la unión (línea 6), y al leer una devuelve su literal exacto: <code>rutas.home</code> es <code>'/'</code>, no <code>string</code>."
+        }
+      ]
+    }
+    </script>
+  </div>
+
+  <div class="callout trap">
+    <span class="label">El nombre invita a la confusión</span>
+    <p><code>satisfies</code> es puramente un chequeo de compilación sobre un literal que
+      escribiste vos en el código fuente. No hace absolutamente nada por un dato que llega de un
+      fetch, de un archivo de config o de una variable de entorno en runtime. Esos siguen
+      necesitando un parse de schema, que es la 0206.</p>
+  </div>
+
+  <h2 id="brands">Branded types: recuperar el nominal</h2>
+
+  <p>En la <a href="0201-tipado-estructural-varianza.html">0201</a> vimos que <code>UserId</code> y
+    <code>OrderId</code>, si los dos son alias de <code>string</code>, son el mismo tipo. Un
+    <strong>brand</strong> lo arregla intersectando el primitivo con un objeto que tiene una
+    propiedad que no existe en runtime, un fantasma. Ahora los dos tipos son estructuralmente
+    distintos y el compilador los puede diferenciar, y el valor sigue siendo un string pelado con
+    costo cero.</p>
+
+  <pre><code>declare const marca: unique symbol;
+type Brand&lt;T, B&gt; = T &amp; { readonly [marca]: B };
+
+type UserId = Brand&lt;string, 'UserId'&gt;;
+type OrderId = Brand&lt;string, 'OrderId'&gt;;
+type Email = Brand&lt;string, 'Email'&gt;;
+
+<span class="c">// el único lugar del codebase donde un string se convierte en Email</span>
+const aEmail = (s: string): Email =&gt; {
+  if (!s.includes('@')) throw new Error('email inválido');
+  return s as Email;
+};
+
+enviar('hola@ejemplo.com', usuario);        <span class="c">// string crudo</span>
+enviar(aEmail('hola@ejemplo.com'), pedido); <span class="c">// id equivocado</span></code></pre>
+
+  <pre><code><span class="c">h9-brand.ts(17,8): error TS2345: Argument of type 'string' is not assignable</span>
+<span class="c">  to parameter of type 'Email'.</span>
+<span class="c">h9-brand.ts(18,36): error TS2345: Argument of type 'OrderId' is not assignable</span>
+<span class="c">  to parameter of type 'UserId'.</span>
+<span class="c">    Types of property '[marca]' are incompatible.</span>
+<span class="c">      Type '"OrderId"' is not assignable to type '"UserId"'.</span></code></pre>
+
+  <p>Lo importante no es el truco, es la disciplina que habilita. Exponés <strong>una sola</strong>
+    función que produce el valor marcado, y esa función valida. El <code>as Email</code> de adentro
+    de <code>aEmail</code> es el único cast del codebase para ese tipo, y está inmediatamente
+    después del chequeo que lo hace verdadero. De ahí en más, tener un valor de ese tipo
+    <em>es la prueba</em> de que la validación corrió. Ese principio se llama
+    <em>parse, don't validate</em>.</p>
+
+  <div class="callout note">
+    <span class="label">Dos límites que medí, y que conviene decir antes de que te los pregunten</span>
+    <p>El brand <strong>no sobrevive a las operaciones de string</strong>:
+      <code>e.toUpperCase()</code> devuelve un <code>string</code> pelado y asignarlo a
+      <code>Email</code> es <code>error TS2322</code>. Tiene sentido (nadie garantizó que el
+      resultado siga siendo un email válido) y en la práctica es fricción real.</p>
+    <p>Y el que sí es un agujero: <code>const deJson: Email = JSON.parse('"a@b.com"')</code>
+      <strong>compila sin una queja</strong>, porque <code>JSON.parse</code> devuelve
+      <code>any</code> y <code>any</code> entra en cualquier lado. O sea que el brand se pierde
+      en silencio cruzando un borde de JSON. Lo cual es correcto conceptualmente, un dato de
+      afuera genuinamente no fue validado, y por eso el brand solo paga si en el
+      borde hay un parse de verdad.</p>
+    <p>Usá <code>unique symbol</code> como clave del brand y no un string literal. Con clave
+      string, dos brands definidos en módulos distintos con el mismo literal son el mismo tipo, y
+      ahí perdiste el punto sin enterarte.</p>
+  </div>
+
+  <div class="dtree full" data-ts-dtree="ts-modelado"></div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q"><code>{ cargando?: boolean; datos?: string; error?: Error }</code>.
+      ¿Cuántos estados permite ese tipo?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Tres campos opcionales dan dos a la tres combinaciones. Cada estado de más es un bug permitido.">
+        Ocho combinaciones, y vos querías cuatro</button>
+      <button class="opt"
+        data-explain="El tipo no distingue las que tienen sentido de las que no: permite todas.">
+        Cuatro, solo las que tienen sentido</button>
+      <button class="opt"
+        data-explain="Los campos son independientes entre sí, así que se combinan, no se excluyen.">
+        Tres, una por cada campo opcional</button>
+      <button class="opt"
+        data-explain="El runtime no valida nada acá: la pregunta es qué permite construir el tipo.">
+        Depende de qué valide el runtime</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Se arregla con as const en el objeto, o anotando el tipo de retorno del action creator. Sin eso, cada rama del switch ve la unión entera y ningún campo específico.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Un action creator devuelve <code>{ estado: 'listo', datos }</code> sin
+      <code>as const</code> y sin anotar el retorno. ¿Por qué se rompe el narrowing?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="La propiedad se infiere string en vez del literal 'listo', y el discriminante deja de discriminar.">
+        El tag se ensancha a string</button>
+      <button class="opt"
+        data-explain="Es al revés: sin as const nada queda readonly. Y readonly no afecta el narrowing.">
+        El objeto queda readonly de más</button>
+      <button class="opt"
+        data-explain="El campo datos se infiere bien: el que se ensancha y rompe todo es el discriminante.">
+        Los datos pierden su tipo original</button>
+      <button class="opt"
+        data-explain="Lo infiere, sí, pero lo infiere ancho: string en lugar del literal que hacía falta.">
+        No pasa nada: TypeScript lo infiere</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">¿Qué te da <code>const b = {…} satisfies Config</code> que no te da
+      <code>const a: Config = {…}</code>?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Valida contra el tipo igual que la anotación, y deja la variable con el tipo preciso que se infirió.">
+        Chequea igual y conserva el tipo inferido</button>
+      <button class="opt"
+        data-explain="No chequea nada en runtime: es puramente compile-time, sobre un literal del código fuente.">
+        Chequea además los valores durante el runtime</button>
+      <button class="opt"
+        data-explain="Es al revés: con satisfies una clave que el tipo no declara sí da error.">
+        Permite claves que el tipo no declara</button>
+      <button class="opt"
+        data-explain="El readonly lo agrega as const, y aun así es solo de compilación, no congela nada.">
+        Congela el objeto en runtime como Object.freeze</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <p>Para <em>"¿qué es una unión discriminada y por qué se dice que es el patrón más valioso de
+    TypeScript?"</em>.</p>
+
+  <ol class="beat-index">
+    <li>El problema que resuelve</li>
+    <li>Qué es</li>
+    <li>Estados ilegales irrepresentables</li>
+    <li>El narrowing sale gratis</li>
+    <li>La exhaustividad lo cierra</li>
+    <li>El detalle que lo rompe</li>
+    <li>El costo</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>El problema que resuelve.</b> Estás cargando datos y escribís un objeto con
+      <code>cargando</code>, <code>datos</code> y <code>error</code>, los tres opcionales. Parece
+      razonable, y el argumento en contra es aritmético: tres campos opcionales permiten ocho
+      combinaciones y vos querías cuatro. Las otras cuatro son disparates que el tipo habilita,
+      así que cada consumidor tiene que defenderse de ellas y tarde o temprano alguna ocurre
+      porque nada la impide. El spinner que no para nunca sale de ahí: <code>cargando</code> quedó
+      en true mientras el camino de error retornó antes.</p>
+
+    <p><b>Qué es.</b> Una unión de tipos objeto que comparten una propiedad cuyo tipo es un literal
+      distinto en cada miembro. Esa propiedad es el discriminante, o tag. Enumerás los estados que
+      existen de verdad, idle, cargando, listo, error, y a cada uno le das exactamente los datos
+      que ese estado carga: listo tiene datos, error tiene un error, cargando no tiene ninguno de
+      los dos.</p>
+
+    <p><b>Estados ilegales irrepresentables.</b> Ese es el valor y conviene decirlo con esas
+      palabras. No es que estén desalentados por convención ni que se cacen en el code review: son
+      imposibles de construir. Toda una categoría de bug deja de existir, y de paso dejás de
+      escribir chequeos defensivos para situaciones que ya no pueden pasar.</p>
+
+    <p><b>El narrowing sale gratis.</b> Como cada variante está etiquetada, chequear el tag en un
+      <code>if</code> o un <code>switch</code> angosta el objeto entero a un miembro. Adentro del
+      caso listo, y solo ahí, existe <code>datos</code> y está tipado. Si intentás leerlo en la
+      rama de cargando es error de compilación. O sea que es estructuralmente imposible renderizar
+      los datos de algo que todavía no llegó, que es el bug que la versión con flags produce
+      seguido. Y el <code>switch</code> ni siquiera necesita un return final, porque el compilador
+      ya sabe que cubriste todos los casos.</p>
+
+    <p><b>La exhaustividad lo cierra.</b> Le agrego un <code>assertNever</code> en el
+      <code>default</code>. Hoy todos los casos están manejados, así que ahí el valor es
+      <code>never</code> y compila. El día que alguien agrega una variante a la unión, esa línea
+      falla en todos los lugares que consumen el tipo, y el compilador te entrega la lista completa
+      de lo que hay que actualizar, en vez de que la descubras en producción tres semanas
+      después.</p>
+
+    <p><b>El detalle que lo rompe.</b> El discriminante tiene que seguir siendo un tipo literal. Si
+      se ensancha a <code>string</code>, cosa que pasa cuando construís el objeto sin
+      <code>as const</code> y sin anotar el tipo de retorno, el narrowing deja de funcionar en
+      silencio y cada rama del switch ve la unión completa sin ninguno de los campos específicos.
+      Es el motivo por el que los action creators de un reducer llevan <code>as const</code>, y es
+      una hora perdida la primera vez que te pasa.</p>
+
+    <p><b>El costo.</b> Es más verboso que unos campos opcionales, y las respuestas de API casi
+      nunca llegan con esta forma, así que necesitás un adapter que mapee el formato de la red a tu
+      unión. En mi experiencia ese adapter es donde querés la complejidad: es una
+      función, testeada una vez, en vez de cada consumidor defendiéndose de combinaciones
+      imposibles para siempre. Y si el objeto que estás modelando no tiene modos excluyentes sino
+      que es una config literal, la herramienta no es esta: es <code>as const satisfies</code>, que
+      te chequea contra el contrato sin ensanchar los literales.</p>
+  </div>
+
+  <h2 id="norepetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"Las uniones discriminadas quedan más limpias"</td>
+          <td>"Tres opcionales permiten ocho estados y querías cuatro. Los cuatro de más son bugs
+            que el tipo habilita"</td>
+        </tr>
+        <tr>
+          <td>"El discriminante puede ser cualquier campo común"</td>
+          <td>"Tiene que ser un tipo literal distinto por variante. Si se ensancha a
+            <code>string</code>, el narrowing se corta en silencio"</td>
+        </tr>
+        <tr>
+          <td>"<code>as const</code> hace el objeto inmutable"</td>
+          <td>"Lo hace <code>readonly</code> en compilación. En runtime no congela nada: para eso
+            está <code>Object.freeze</code>"</td>
+        </tr>
+        <tr>
+          <td>"<code>satisfies</code> valida el objeto"</td>
+          <td>"Lo valida en compilación, contra un literal escrito en el código. Un dato de runtime
+            necesita un parse igual"</td>
+        </tr>
+        <tr>
+          <td>"Con branded types tus ids quedan seguros"</td>
+          <td>"Quedan seguros si hay un solo constructor que valida. El brand se pierde cruzando
+            JSON, y ahí <code>any</code> lo deja pasar sin avisar"</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://www.typescriptlang.org/docs/handbook/2/narrowing.html#discriminated-unions">TypeScript
+      Handbook · Discriminated Unions</a>, que es una sección del capítulo de Narrowing. Está ahí y
+      no en un capítulo propio por una razón que vale la pena entender: la unión discriminada no es
+      una feature aparte, es la forma de escribir tipos que hace que el narrowing que ya existe
+      trabaje para vos.</p>
+    <p>Para <code>satisfies</code>, el
+      <a href="https://www.typescriptlang.org/docs/handbook/release-notes/typescript-4-9.html">release
+      note de TypeScript 4.9</a>, que trae la motivación con el ejemplo de la paleta de colores,
+      bastante mejor que cualquier explicación de segunda mano.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Traeme un tipo con flags.</strong> Si tenés en el trabajo un objeto de estado con
+      dos o tres booleanos, pasámelo y lo convertimos juntos a unión discriminada, contando primero
+      cuántos estados permite hoy y cuántos querías. Ese conteo es el argumento que vas a usar en
+      la entrevista, y sale mejor con un caso propio que con el ejemplo de manual.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0204-genericos-condicionales-mapped.html">&larr; Lección 0204</a>
+    <a class="primary" href="0206-borde-runtime.html">Siguiente: el borde con el runtime &rarr;</a>
+    <a href="../reference/typescript.html">Referencia: TypeScript</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/typescript-lab.js"></script>
+<script src="../assets/typescript-dtree.js"></script>

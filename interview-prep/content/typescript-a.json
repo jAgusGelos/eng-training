@@ -1,0 +1,465 @@
+{
+  "topic": "typescript",
+  "questions": [
+    {
+      "n": 1,
+      "id": "typescript-01",
+      "tag": "Structural typing",
+      "question": "TypeScript uses structural typing. What does that mean in practice, and where does it bite you?",
+      "intuition": {
+        "line": "TypeScript does not care what you called it: only what shape it has.",
+        "say": "In Java or C sharp, types are nominal: two classes with identical fields are still different types, because they have different names. You must explicitly declare that you implement an interface. TypeScript works the opposite way, and it has to, because it is describing JavaScript. In JavaScript nobody declares anything: you pass an object literal to a function and it works if it has the right properties. So TypeScript checks shape, not name. If it has an x and a y that are numbers, it is a Point, regardless of where it came from or what it is called. This is called structural typing, and mostly it is wonderful: mocking in tests becomes trivial, and you can pass plain objects wherever a class is expected. But it has a sharp edge. If UserId and OrderId are both just strings, they are the same type as far as the compiler is concerned, and it will happily let you pass one where the other belongs. The compiler cannot protect you from a mistake it cannot see."
+      },
+      "headline": "Compatibility is decided by shape, not by name: if it has the right members, it is assignable.",
+      "points": [
+        {
+          "point": "Two unrelated types with the same members are interchangeable. No explicit 'implements' needed.",
+          "say": "Two types that were never related, declared in different files by different people, are mutually assignable if their members line up. There is no implements clause required. That is what makes TypeScript feel lightweight compared to nominally typed languages: you describe the shape you need and anything matching it fits."
+        },
+        {
+          "point": "It matches how JavaScript actually works and makes code far easier to test and mock.",
+          "say": "This is the right design decision for a language layered on JavaScript. It means a test can pass a plain object with the three properties the function actually uses, instead of constructing a full class instance or reaching for a mocking framework. Your fakes are just object literals, and the compiler verifies they are adequate."
+        },
+        {
+          "point": "Excess property checking only applies to fresh object literals: assign via a variable and it disappears.",
+          "say": "There is one exception that confuses everyone, so know it precisely. TypeScript performs excess property checking on fresh object literals: if you pass an inline object with a property the target type does not declare, you get an error, because it is almost certainly a typo. But assign that identical object to a variable first and pass the variable, and the check does not apply, because now it is not a fresh literal, and structurally it does satisfy the type. Same object, two different outcomes."
+        },
+        {
+          "point": "The bite: two domain types with identical shapes (UserId and OrderId as string) are freely swappable.",
+          "say": "Now the real bite, which is domain modelling. If UserId and OrderId are both type aliases for string, they are literally the same type. Passing an order id where a user id belongs compiles cleanly and fails at runtime, possibly in production, possibly by returning someone else's data. Same problem with Celsius and Fahrenheit, or with cents and dollars: the unit lives in your head, not in the type."
+        },
+        {
+          "point": "Fix with branded types: intersect with a unique phantom property to force nominal behaviour.",
+          "say": "The fix is branding: intersect the primitive with an object type containing a property that never actually exists at runtime. That makes the two types structurally different, so the compiler can finally tell them apart, and it costs nothing at runtime because the property is purely a compile-time fiction."
+        },
+        {
+          "point": "Private class fields do create nominal-ish behaviour: classes with private members are not interchangeable.",
+          "say": "One nuance worth knowing: classes with private or protected members do behave nominally. Two classes with identical private fields are not assignable to each other, because a private field's identity includes where it was declared. So if you want nominal behaviour and you are already using classes, private fields give it to you for free."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "interface Point { x: number; y: number }\nclass Vec { constructor(public x: number, public y: number) {} }\n\nconst p: Point = new Vec(1, 2); // OK, same shape\nconst q: Point = {x: 1, y: 2, z: 3}; // Error, excess property check\nconst raw = {x: 1, y: 2, z: 3};\nconst r: Point = raw; // OK! check does not apply\n\n// Branding for nominal safety\ntype UserId = string & {readonly __brand: 'UserId'};\nconst asUserId = (s: string) => s as UserId;",
+        "say": "Focus on lines four through seven, because that asymmetry is the thing to remember. The inline literal with an extra property is rejected: TypeScript assumes you made a mistake. The identical object passed through a variable is accepted, because structurally it does satisfy Point and the extra property is simply ignored. That is a deliberate design decision, not a bug: the literal check is a targeted heuristic for typos, not a general rule about extra properties."
+      },
+      "tradeoff": {
+        "point": "Trade-off: structural typing is flexible but loses domain intent. Brand only the IDs that actually get confused.",
+        "say": "The trade-off is flexibility against expressing intent, and calibration matters here. Branding every string in your codebase makes it ceremonial and noisy, and people start writing casts to get around it, which defeats the purpose entirely. I brand the handful of types where a mix-up would be expensive and silent, identifiers, money amounts, units of measure, sanitized strings, and leave everything else structural."
+      }
+    },
+    {
+      "n": 2,
+      "id": "typescript-02",
+      "tag": "any / unknown / never",
+      "question": "Explain the difference between any, unknown and never, and when each is correct.",
+      "intuition": {
+        "line": "any turns the checker off. unknown makes you prove it. never is the type nothing can be.",
+        "say": "These three sit at the edges of the type system and each answers a different question. Any says: I do not know what this is and I do not want to be checked. Every operation is allowed. It is an escape hatch, and the problem is that it is contagious: one any at an API boundary flows through your code and silently disables checking everywhere it goes. Unknown says: I do not know what this is either, but you are not touching it until you prove what it is. Same ignorance, opposite discipline. And never is stranger: it is the type with no values at all. Nothing can be a never. That sounds useless until you realize what it is for: it is how you express impossibility. A function that always throws returns never. A union that has been fully narrowed away is never. And that makes it the tool for exhaustiveness checking: if you can prove a value is never, you have proven you handled every case."
+      },
+      "headline": "any disables the checker, unknown demands you prove the type first, and never is the type with no values.",
+      "points": [
+        {
+          "point": "any opts out entirely: every operation is allowed and errors propagate silently through your codebase.",
+          "say": "Any switches off type checking for that value completely. Every property access, every call, every arithmetic operation is permitted. And the danger is not the value itself, it is the spread: anything derived from an any is also any, so a single one at a boundary can erase safety across an entire module without a single error to warn you."
+        },
+        {
+          "point": "unknown is the type-safe any: you can hold anything, but you must narrow before you use it.",
+          "say": "Unknown is the safe counterpart. Anything is assignable to it, so it accepts the same values as any. But you cannot do anything with an unknown until you narrow it: with typeof, with instanceof, with a type predicate, or with a schema parse. It has exactly the same ignorance and forces the check to actually happen instead of assuming it did."
+        },
+        {
+          "point": "Since TS 4.4, catch clause variables are unknown under useUnknownInCatchVariables: errors are not always Error.",
+          "say": "A concrete place this shows up: catch clauses. Under useUnknownInCatchVariables, the caught value is typed unknown rather than any, and that is correct, because JavaScript lets you throw anything: a string, a number, null. Assuming the caught value has a dot message is a very common source of a second error thrown while handling the first."
+        },
+        {
+          "point": "never has no values: the return type of a function that always throws or never terminates.",
+          "say": "Never is the empty type. No value has it. It is what TypeScript infers for a function that always throws or never returns, and it is what a union narrows to once you have eliminated every member. And because nothing can be assigned to it, an assignment to never is a compile-time proof that the code is unreachable."
+        },
+        {
+          "point": "never is the exhaustiveness tool: assign to never in the default branch and the compiler catches new union members.",
+          "say": "That gives you the exhaustiveness pattern, which is genuinely one of the most valuable things in TypeScript. In the default branch of a switch over a discriminated union, assign the value to never. Today every case is handled, so the value is never there and it compiles. The day someone adds a new variant to the union, that assignment fails, and it fails at every switch that handles the union, handing you the complete list of places you need to update."
+        },
+        {
+          "point": "never also filters in conditional types: a branch resolving to never disappears from a union.",
+          "say": "And at the type level, never is the identity element for unions: any branch of a distributed conditional type that resolves to never simply drops out of the result. That is the mechanism behind Exclude and most type-level filtering. Knowing that explains how those utility types work rather than just that they do."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "function assertNever(x: never): never {\n  throw new Error(`Unhandled: ${JSON.stringify(x)}`);\n}\n\ntype Shape = {k: 'circle'; r: number} | {k: 'rect'; w: number; h: number};\n\nfunction area(s: Shape): number {\n  switch (s.k) {\n    case 'circle': return Math.PI * s.r ** 2;\n    case 'rect':   return s.w * s.h;\n    default:       return assertNever(s);  // compile error if a variant is added\n  }\n}\n\nfunction parse(json: string): unknown { return JSON.parse(json); } // not any",
+        "say": "Two habits worth adopting from this. First, the assertNever helper: it turns adding a union member into a compile error at every consumer, so the type system does the impact analysis for you instead of you grepping. And second, the last line: JSON dot parse returns any by declaration, which means every piece of data coming off the network enters your program completely unchecked. Wrapping it to return unknown forces validation at exactly the boundary where the data actually arrives."
+      },
+      "tradeoff": {
+        "point": "Trade-off: unknown costs you a narrowing step everywhere. That cost is the point: pay it at the boundary, once.",
+        "say": "The trade-off is ergonomics: unknown makes you write narrowing code that any would let you skip. The discipline that keeps this pleasant is to validate once, at the system boundary, the HTTP response, the queue message, the config file, and have properly typed values everywhere inside. If you find yourself narrowing the same unknown in five places, the validation is in the wrong place; move it outward."
+      }
+    },
+    {
+      "n": 3,
+      "id": "typescript-03",
+      "tag": "type vs interface",
+      "question": "type vs interface: what are the real differences and which do you default to?",
+      "intuition": {
+        "line": "An interface is an open contract others can extend; a type alias is a closed name for any shape.",
+        "say": "The honest answer is that for describing an object, these two are ninety percent interchangeable, and arguments about which to use are mostly bikeshedding. But there are two real differences worth knowing. The first is that interfaces are open: declare the same interface twice and the declarations merge into one. That sounds like a bug and it is actually the feature that lets you add a property to Express's Request type, or to the global Window, without forking the library. A type alias declared twice is simply an error. The second difference is expressiveness: a type alias can name anything, a union, a tuple, a conditional type, a mapped type, while an interface can only describe object and function shapes. So the practical rule falls out on its own: interfaces for object contracts that someone might want to extend, type aliases for everything computed or non-object. Consistency within a codebase matters far more than which one you picked."
+      },
+      "headline": "interfaces are open and mergeable and only describe object shapes; type aliases are closed and can express anything.",
+      "points": [
+        {
+          "point": "interface supports declaration merging: two declarations with the same name combine. type errors on redeclare.",
+          "say": "Declaration merging is the biggest real difference. Two interfaces with the same name in the same scope combine into a single type containing all members from both. A duplicate type alias is a compile error. That merging is a feature when you are extending someone else's types, and a hazard inside your own code when it happens by accident."
+        },
+        {
+          "point": "type can alias unions, tuples, primitives, template literals, conditionals and mapped types. interface cannot.",
+          "say": "Type aliases can name anything: a union of literals, a tuple, a primitive, a template literal type, a conditional type, a mapped type. Interfaces can only describe objects and functions. So anything computed at the type level has to be a type alias: there is no choice to make there."
+        },
+        {
+          "point": "extends vs &: interface extends errors on conflicting members; intersections silently produce never.",
+          "say": "How they combine differs in a way that matters for debugging. Interface extends performs a compatibility check and errors immediately if a member conflicts. An intersection does not error: it quietly produces a property typed never, which is impossible to satisfy. So you get no error at the definition and a baffling error at the use site, sometimes much later."
+        },
+        {
+          "point": "Interfaces are lazily resolved, so they can be recursive and generally give better error messages.",
+          "say": "Interfaces are resolved lazily by the compiler, which has two practical consequences. Recursive definitions are natural. And error messages and editor tooltips tend to show you the interface name rather than a fully expanded structural blob, which makes errors dramatically easier to read on large types."
+        },
+        {
+          "point": "Performance: for large object types, interfaces cache better than repeated intersections of aliases.",
+          "say": "There is also a compile performance angle that shows up on big codebases. Interfaces cache well across checks, whereas long chains of intersected type aliases have to be re-resolved repeatedly. On a large project that is measurable in editor responsiveness, which is the kind of thing you only notice when it is bad."
+        },
+        {
+          "point": "My default: interface for public object contracts, type for unions, utilities and anything computed.",
+          "say": "So my default: interfaces for object shapes that form a public contract, especially ones a consumer might want to augment. Type aliases for unions, function types, tuples, and anything computed. And more important than the rule itself: pick one convention and apply it consistently, because a codebase where both appear at random for the same purpose is harder to read than either choice alone."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "interface Cfg { url: string }\ninterface Cfg { retries: number } // merges -> {url, retries}\n\ntype A = {x: number} & {x: string}; // x: never, silently impossible\ninterface B extends A {} // conflicts surface as errors here\n\ntype Status = 'idle' | 'loading' | 'done'; // must be a type alias\ntype Handler = (e: Event) => void;\ntype Pair<T> = readonly [T, T];\n\n// Augmenting a library type, only interfaces allow this\ndeclare module 'express' {\n interface Request { user?: {id: string} }\n}",
+        "say": "The last block is the strongest practical argument for interfaces, and it is worth remembering because it comes up in every Express or Fastify codebase. Your auth middleware attaches a user to the request, but the library's Request type knows nothing about it. Because Request is an interface, you can reopen it and add the property, and now req dot user is typed everywhere. You cannot do that with a type alias: there is no mechanism, and you would be stuck casting in every handler."
+      },
+      "tradeoff": {
+        "point": "Trade-off: merging is a footgun in app code, an accidental same-name interface silently widens a type.",
+        "say": "The flip side of merging is that it is a footgun inside your own application. Two interfaces with the same name in one module silently combine instead of raising an error, so a copy-paste mistake or a bad merge widens a type with no warning at all. That is precisely why many teams use type aliases for internal domain models, they want the duplicate declaration to be an error, and reserve interfaces for public contracts where extensibility is actually desirable."
+      }
+    },
+    {
+      "n": 4,
+      "id": "typescript-04",
+      "tag": "Generics",
+      "question": "Explain generics and constraints. How do you design a generic API that infers well?",
+      "intuition": {
+        "line": "A generic is a wire that carries type information from the input to the output.",
+        "say": "People think generics are about reuse: write one function that works for many types. That is true but it misses the point. The real purpose is preserving information. Consider a function that takes something and returns it. If you type it as any to any, it works for every type and destroys everything the compiler knew: the caller passes a User and gets back an any. If you type it generically, the type flows through and the caller gets a User back. The generic is a wire connecting the input type to the output type. That framing gives you the design rule immediately: a type parameter earns its place when it connects two or more positions in the signature. If it appears exactly once, it is connecting nothing and should just be the constraint. And the second design goal is that inference should do the work: a well-designed generic API is one where callers never write the type argument at all."
+      },
+      "headline": "Generics let types flow through a function; the design goal is that callers never have to write the type argument.",
+      "points": [
+        {
+          "point": "A type parameter is a variable at the type level: it relates inputs to outputs instead of erasing them.",
+          "say": "A type parameter is a variable that holds a type. When you call the function, the compiler figures out what it should be and substitutes it throughout the signature. That substitution is what preserves the caller's specific type instead of flattening it to something generic."
+        },
+        {
+          "point": "Constraints with extends limit what can be passed while keeping the specific type.",
+          "say": "A constraint written with extends restricts what may be passed, while still remembering the exact type that was passed. That distinction is important: T extends HasLength means you can safely read a length property inside the function, and the caller still gets their precise type back rather than the constraint. You get safety inside without losing information outside."
+        },
+        {
+          "point": "keyof plus a constraint gives type-safe property access: K extends keyof T.",
+          "say": "The canonical pairing is K extends keyof T. That gives you a property accessor where passing a valid key returns exactly that property's type, and passing an invalid key is a compile error with a helpful message listing the valid ones. It is the pattern behind get, pick, pluck, and most object utilities."
+        },
+        {
+          "point": "Inference flows from arguments. If a type parameter appears only in the return type, it cannot be inferred.",
+          "say": "Inference flows from the arguments you pass. So a common design mistake is a type parameter that appears only in the return position: there is nothing to infer it from, so it silently falls back to its constraint or to unknown, and every caller has to annotate manually. If your generic function requires callers to specify the type argument, that is usually a signature problem, not a user problem."
+        },
+        {
+          "point": "Rule of thumb: a type parameter used only once is usually unnecessary, replace it with the constraint.",
+          "say": "The rule I apply in code review: count the occurrences of each type parameter in the signature. If one appears exactly once, delete it and use the constraint directly: it was providing no connection and only adding noise. Generics earn their complexity by linking positions together."
+        },
+        {
+          "point": "Default type parameters and NoInfer let you steer inference without forcing annotations on callers.",
+          "say": "Two tools for steering inference. Default type parameters handle the common case so callers write nothing. And NoInfer, added in TypeScript five point four, excludes a position from the inference process, so if you have a value and a fallback, you can make the type come from the value only, instead of the compiler widening to accommodate both."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "// Bad: T appears once, it buys nothing\nfunction log<T>(x: T): void {}\n\n// Good: relates argument to result\nfunction pluck<T, K extends keyof T>(items: T[], key: K): T[K][] {\n return items.map((i) => i[key]);\n}\n\nconst names = pluck(users, 'name'); // string[], no annotation needed\npluck(users, 'nope'); // Error: not a key of User\n\n// Steering inference away from the wrong position\nfunction withDefault<T>(value: T, fallback: NoInfer<T>): T { return value?? fallback; }",
+        "say": "Compare the two functions. In log, T appears once, so it tells the compiler nothing that unknown would not: it is pure ceremony. In pluck, T connects the array to the key and to the result, so the compiler can prove that pulling name off an array of users gives you an array of strings, and that nope is not a valid key. And notice the call site: no type arguments written. That is the goal: the types work and the caller never has to think about them."
+      },
+      "tradeoff": {
+        "point": "Trade-off: over-generic APIs produce unreadable errors. Optimize for the error message, not the cleverness.",
+        "say": "The trade-off to voice is error quality, and it is underrated. A deeply generic API produces error messages that run to dozens of lines of nested type expressions, and a developer facing that will usually just add an any and move on, which means your clever types achieved nothing. When I design a generic API, I deliberately write a wrong call and look at what the editor says. If the error is unreadable, the design is wrong regardless of how elegant the signature looks."
+      }
+    },
+    {
+      "n": 5,
+      "id": "typescript-05",
+      "tag": "Conditional types",
+      "question": "Explain conditional types and infer. What does 'distributive' mean?",
+      "intuition": {
+        "line": "An if-statement that runs in the type system, at compile time.",
+        "say": "TypeScript's type system is itself a programming language: it has conditionals, recursion, and a form of pattern matching. A conditional type is the if-statement: T extends U question mark X colon Y. It asks, is T assignable to U, and picks a branch. The infer keyword is the pattern matching: it lets you capture part of a type you matched, which is how ReturnType pulls the return type out of a function, or how you unwrap the value inside a Promise. And then there is one behaviour that surprises everyone the first time. If the thing you are testing is a bare type parameter and you hand it a union, the conditional does not evaluate once on the whole union: it evaluates separately on each member and unions the results back together. It maps instead of testing. That is called distribution, it is usually what you want, and when it is not, the fix is a strange-looking trick with square brackets that is worth memorizing."
+      },
+      "headline": "A conditional type is a type-level if; when the checked type is a naked type parameter, it distributes over unions.",
+      "points": [
+        {
+          "point": "Syntax: T extends U? X: Y, an assignability test evaluated by the compiler.",
+          "say": "The syntax reads like a ternary and means: if T is assignable to U, the result is X, otherwise Y. It is evaluated entirely at compile time, and it is the foundation for most of the utility types shipped with the language."
+        },
+        {
+          "point": "infer introduces a type variable in the true branch: how you extract a return type or element type.",
+          "say": "The infer keyword declares a new type variable inside the extends clause, capturing whatever matched that position so you can use it in the true branch. That is how you say: if T looks like a function returning something, give me that something. It is pattern matching, and it is what makes ReturnType, Parameters and Awaited possible."
+        },
+        {
+          "point": "Distribution: if T is a naked type parameter, T extends U applies to each union member separately.",
+          "say": "Distribution is the subtle part. When the checked type is a naked type parameter, not wrapped in anything, and you instantiate it with a union, the conditional is applied to each member independently and the results are combined back into a union. So it behaves like a map over the union rather than a single test on the whole thing."
+        },
+        {
+          "point": "Wrap in a tuple, [T] extends [U], to turn distribution off and test the union as one unit.",
+          "say": "To turn distribution off, wrap both sides in a one-element tuple. It looks like a hack and it is the officially sanctioned way to do it. That makes the compiler evaluate the union as a single unit, which is what you want whenever the question is about the whole union rather than each member."
+        },
+        {
+          "point": "Exclude, Extract, NonNullable and ReturnType are all built from these two features.",
+          "say": "Exclude, Extract, NonNullable, Parameters and ReturnType are all just conditional types: most of them relying on distribution. Being able to write Exclude from memory, and explain why it works, is a very common interview checkpoint and it takes one line."
+        },
+        {
+          "point": "Careful: distribution over never yields never, because never is the empty union.",
+          "say": "One gotcha that will bite you when writing type-level helpers: a distributive conditional applied to never produces never, because never is the empty union and distributing over an empty set gives you an empty set. It looks like your conditional is broken. The tuple-wrapping trick is also the fix for that case."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "type Exclude<T, U> = T extends U ? never : T;          // distributes\ntype Unwrap<T> = T extends Promise<infer V> ? V : T;\ntype ElementOf<T> = T extends readonly (infer E)[] ? E : never;\n\ntype A = Exclude<'a' | 'b' | 'c', 'a'>;   // 'b' | 'c'\n\n// distribution ON vs OFF\ntype IsString<T> = T extends string ? true : false;\ntype X = IsString<string | number>;        // boolean  (true | false)\ntype IsStrict<T> = [T] extends [string] ? true : false;\ntype Y = IsStrict<string | number>;        // false",
+        "say": "Compare X and Y at the bottom, because that comparison is the whole lesson. IsString distributes: it asks the question separately of string and of number, gets true and false, and unions them into boolean. That is almost never what you intended: you wanted a yes or no about the union as a whole. IsStrict wraps both sides in tuples, which disables distribution, evaluates the whole union at once, and correctly answers false. Same logic, one pair of brackets, completely different answer."
+      },
+      "tradeoff": {
+        "point": "Trade-off: deep conditional types slow the compiler and blow the recursion limit. Prefer a simpler model.",
+        "say": "The trade-off is real compile cost. Deeply recursive conditional types slow down type checking noticeably across the whole project, and they can hit the instantiation depth limit and simply fail. My rule of thumb: if a type needs fifty lines of conditionals to express, that is usually a signal that the underlying data model should be simpler, not that the types should be more clever. Type-level programming is powerful and it is also a place where cleverness has an ongoing cost that everyone on the team pays in editor lag."
+      }
+    },
+    {
+      "n": 6,
+      "id": "typescript-06",
+      "tag": "Mapped types",
+      "question": "What are mapped types, and how do modifiers and key remapping work?",
+      "intuition": {
+        "line": "A for-loop over the properties of a type, producing a new type.",
+        "say": "If a conditional type is the if-statement of the type system, a mapped type is the for-loop. It iterates over the keys of an existing type and produces a new property for each one. That is it. And once you see that, the whole standard library stops being magic: Partial is a mapped type that adds a question mark to every property. Readonly adds the readonly modifier. Pick iterates over a subset of keys. Record builds properties from a union. All of them are three lines. The reason this matters in real code is that it lets you derive types instead of duplicating them. Define your entity once, then derive the create input by removing the server-generated fields, and the update input as a partial of that. Add a field to the entity, and all three stay correct automatically. Without mapped types you maintain three parallel definitions and they drift apart the first time someone is in a hurry."
+      },
+      "headline": "A mapped type transforms every property of a type: the mechanism behind Partial, Readonly, Pick and Record.",
+      "points": [
+        {
+          "point": "Syntax: {[K in keyof T]: F<T[K]>}, iterate the keys, transform the values.",
+          "say": "The syntax says: for each key K in the keys of T, produce a property whose type is some function of the original. That single construct implements Partial, Required, Readonly, Pick and Record in the standard library, and you can read all of their definitions once you know it."
+        },
+        {
+          "point": "Modifiers: add with + or remove with - for readonly and optional. -? makes everything required.",
+          "say": "You can add or remove the readonly and optional modifiers using plus and minus. Minus question mark strips optionality, which is exactly how Required is defined. Minus readonly strips immutability, which is how Mutable helpers work. Those two operators are the difference between a mapped type that copies modifiers and one that changes them."
+        },
+        {
+          "point": "Key remapping with `as` lets you rename or filter keys: including dropping them by mapping to never.",
+          "say": "Since TypeScript four point one you can remap keys with an as clause, which lets you rename them: adding a get prefix, for instance. And it doubles as a filter, because a key mapped to never is removed from the result entirely. That is how you write a type that strips all the function-valued properties off a class."
+        },
+        {
+          "point": "Combined with template literal types you can generate getter names or event names from properties.",
+          "say": "Combined with template literal types, this generates whole API surfaces from a data shape. From a state object you can derive the exact set of setter names, or from an entity derive its event names, and the compiler checks every one of them. Add a field and the derived API updates automatically: it cannot go out of sync because it is computed."
+        },
+        {
+          "point": "Homomorphic mapped types (over keyof T) preserve modifiers, arrays and tuples. Non-homomorphic ones do not.",
+          "say": "One subtlety with a scary name: a mapped type written directly over keyof T is homomorphic, meaning it preserves the original modifiers and maps arrays to arrays and tuples to tuples. Break that exact shape, for instance by mapping over a computed key set, and a tuple flattens into an object with numeric keys, which produces a confusing bug far from where you wrote it."
+        },
+        {
+          "point": "Use them to derive types instead of duplicating them: one source of truth for a model.",
+          "say": "The practical value is deriving rather than duplicating. Entity, then create input, then update input, then API response: all computed from one definition. When someone adds a field, every derived type is already correct, and the compiler tells you every place that now needs to handle it."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "type Partial<T>  = {[K in keyof T]+?: T[K]};\ntype Required<T> = {[K in keyof T]-?: T[K]};\ntype Mutable<T>  = {-readonly [K in keyof T]: T[K]};\n\n// Key remapping: build setters from a state shape\ntype Setters<T> = {\n  [K in keyof T as `set${Capitalize<string & K>}`]: (v: T[K]) => void;\n};\ntype S = Setters<{name: string; age: number}>;\n// { setName: (v: string) => void; setAge: (v: number) => void }\n\n// Filtering: drop function-valued keys\ntype DataOnly<T> = {[K in keyof T as T[K] extends Function ? never : K]: T[K]};",
+        "say": "The top three are the standard library definitions, and seeing them written out is usually the moment mapped types click. Setters is the pattern worth stealing: the API surface is generated from the data shape, so it physically cannot drift. And DataOnly demonstrates filtering: mapping a key to never removes it, which is how you strip methods off a class type to get just its data, useful for serialization boundaries."
+      },
+      "tradeoff": {
+        "point": "Trade-off: derived types are DRY but the editor shows a computed blob instead of a readable name.",
+        "say": "The trade-off is legibility, and it is a genuine one. Heavily derived types keep you from repeating yourself, but hovering over a value in the editor shows a fully expanded structural blob rather than a meaningful name, and errors become harder to read. Sometimes writing the twelve-line explicit type is kinder to the next person, including you in six months. I derive when the shapes genuinely track each other, and write them out when they are conceptually independent."
+      }
+    },
+    {
+      "n": 7,
+      "id": "typescript-07",
+      "tag": "Discriminated unions",
+      "question": "What is a discriminated union and why is it the most valuable pattern in TypeScript?",
+      "intuition": {
+        "line": "Instead of one object with optional fields, list the states that can actually exist.",
+        "say": "Here is the problem this solves. You are loading data, so you write an object with isLoading, data and error, all optional. Seems reasonable. But count the states that type allows: three optional fields means eight combinations, and most of them are nonsense, loading and error at the same time, data present while still loading, everything empty forever. You did not mean to allow those, but the type does, so every consumer has to defend against them, and eventually one of them will actually occur because nothing prevents it. A discriminated union flips this around. You enumerate the states that genuinely exist, idle, loading, success, error, and give each one exactly the data that state carries. Success has data. Error has an error. Loading has neither. Now the illegal combinations are not just discouraged, they are unrepresentable: there is no way to construct one. And because each variant is tagged, the compiler narrows automatically when you check the tag. This is the single highest-leverage pattern in TypeScript."
+      },
+      "headline": "A union of object types sharing a literal tag: the compiler narrows on the tag and can prove you handled every case.",
+      "points": [
+        {
+          "point": "Each member has a common property with a distinct literal type: the discriminant.",
+          "say": "The structure is a union of object types that all share one property whose type is a distinct literal: the discriminant or tag. Checking that property in an if or a switch narrows the whole object to exactly one member, and the compiler then knows precisely which other fields exist."
+        },
+        {
+          "point": "It makes illegal states unrepresentable: loading with data, or error with no message, cannot be constructed.",
+          "say": "The reason it is so valuable is that it makes illegal states unrepresentable. Not discouraged by convention, not caught in review: impossible to construct. A whole category of bug simply stops existing, and you stop writing defensive checks for situations that can no longer happen."
+        },
+        {
+          "point": "Compare to boolean flags: three booleans give eight states, and you only wanted three.",
+          "say": "The argument to make in an interview is the arithmetic. Three independent booleans give you eight states and you meant three. Every extra state is a bug waiting to be written: most commonly the spinner that never stops, because isLoading stayed true while the error path returned early."
+        },
+        {
+          "point": "Exhaustiveness via never in the default branch turns 'new variant added' into a compile error.",
+          "say": "Pair it with the assertNever helper in the default branch of your switch. Then adding a new state to the union becomes a compile error at every place that consumes it. The compiler hands you the complete to-do list instead of you discovering the missing case in production three weeks later."
+        },
+        {
+          "point": "Works in React reducers, API results, WebSocket messages, and domain events: anywhere state is a mode.",
+          "say": "It applies anywhere state is really a mode rather than a bag of fields: React reducer actions, API results, WebSocket message handling, domain events, parser output, payment status. Once you start seeing it, boolean-flag state objects begin to look obviously wrong."
+        },
+        {
+          "point": "The discriminant must be a literal type: widening to string breaks narrowing entirely.",
+          "say": "One implementation detail that will waste an hour if you do not know it: the discriminant must stay a literal type. If it widens to plain string, usually because an object was built without as const or without a type annotation: narrowing silently stops working, and every branch sees the full union with none of the specific fields available."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "type State<T> =\n  | {status: 'idle'}\n  | {status: 'loading'}\n  | {status: 'success'; data: T}\n  | {status: 'error'; error: Error};\n\nfunction render(s: State<User>) {\n  switch (s.status) {\n    case 'idle':    return null;\n    case 'loading': return <Spinner />;\n    case 'success': return <Profile user={s.data} />;   // s.data exists here\n    case 'error':   return <Alert msg={s.error.message} />;\n    default:        return assertNever(s);\n  }\n}",
+        "say": "The line to focus on is the success case. Inside that branch, and only inside it, s dot data exists and is typed User. If you try to read s dot data in the loading branch, it is a compile error: the compiler knows that state has no data. That is the whole value proposition: it is structurally impossible to render a profile for a user that has not loaded, which is exactly the bug the boolean-flags version produces regularly."
+      },
+      "tradeoff": {
+        "point": "Trade-off: more verbose than optional fields, and mapping to/from a flat API response needs an adapter.",
+        "say": "The trade-off is verbosity plus boundary work. It is more lines than a few optional fields, and API responses rarely arrive in this shape, so you need an adapter that maps the wire format into your union. In my experience that adapter is exactly where you want the complexity: it is one function, tested once, instead of every consumer defending against impossible combinations forever."
+      }
+    },
+    {
+      "n": 8,
+      "id": "typescript-08",
+      "tag": "Narrowing",
+      "question": "How does type narrowing work? Explain type predicates and assertion functions.",
+      "intuition": {
+        "line": "The compiler follows your if-statements and updates what it believes inside each branch.",
+        "say": "Narrowing is the feature that makes TypeScript feel intelligent rather than bureaucratic. You have a value that might be a string or null. Inside an if that checks it is not null, the compiler knows it is a string: you do not have to tell it, and you do not have to cast. It builds a control flow graph of your function and tracks what each variable could be at every point. This works beautifully for the built-in checks: typeof, instanceof, the in operator, comparing against a literal. But the moment you extract that check into a helper function, the compiler loses the thread. It sees a function returning boolean, and a boolean tells it nothing about what the value is. That is the gap type predicates fill: they let you write a function whose return type says not just true or false, but what a true result proves. And the catch, which matters, is that the compiler takes your word for it without checking."
+      },
+      "headline": "The compiler builds a control-flow graph and refines types along each branch; predicates let you extend that to your own checks.",
+      "points": [
+        {
+          "point": "Built-in narrowing: typeof, instanceof, in, truthiness, equality, and Array.isArray.",
+          "say": "TypeScript narrows automatically on typeof checks, instanceof, the in operator for checking property existence, plain truthiness, equality against literals, and Array dot isArray. It analyses control flow, so the type genuinely is narrower inside the branch, including after an early return that eliminated a case."
+        },
+        {
+          "point": "A type predicate, arg is Type, tells the compiler what a boolean-returning function proved.",
+          "say": "When you extract a check into a function, write the return type as arg is Type instead of boolean. That is a type predicate, and it tells the compiler what a true result establishes, so narrowing works at the call site exactly as if you had written the check inline."
+        },
+        {
+          "point": "Predicates are unchecked promises: the compiler trusts you. A wrong predicate is a silent lie.",
+          "say": "And here is the critical caveat: the compiler does not verify that your predicate body actually checks what it claims. You could write a predicate that returns true unconditionally and it would compile. So a predicate is an assertion, exactly as dangerous as a cast, and worse in one way: it looks like validation, so reviewers trust it."
+        },
+        {
+          "point": "Assertion functions, asserts x is T, narrow by throwing instead of returning a boolean.",
+          "say": "Assertion functions are the throwing variant, written asserts x is T. Instead of returning a boolean you check and throw, and after the call the value is narrowed for the rest of the scope. That is how invariant helpers work, and it reads much better than wrapping everything in an if."
+        },
+        {
+          "point": "TS 5.5 infers predicates automatically for simple functions: a returned boolean check often just works now.",
+          "say": "One modern update worth knowing: since TypeScript five point five, the compiler infers type predicates for simple functions whose body is a straightforward check. So the classic filter Boolean problem often just works now without an explicit annotation. I would still write it explicitly on public APIs, because being explicit documents the contract."
+        },
+        {
+          "point": "Narrowing is lost across closures and awaits: the compiler must assume the value could have changed.",
+          "say": "And narrowing has limits worth knowing so they do not confuse you. It is discarded inside callbacks and after an await, because the compiler cannot prove the value did not change in between: something else could have run. The usual workaround is to assign the narrowed value to a const first, which the compiler knows cannot change."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "function isUser(v: unknown): v is User {\n return typeof v === 'object' && v!== null && 'id' in v && typeof (v as User).id === 'string';\n}\n\nfunction assertDefined<T>(v: T, msg?: string): asserts v is NonNullable<T> {\n if (v == null) throw new Error(msg?? 'expected a value');\n}\n\nconst maybe = users.find((u) => u.id === id);\nassertDefined(maybe, 'user not found');\nmaybe.name; // narrowed to User, no! and no cast\n\n// The classic: filtering out nulls\nconst clean = list.filter((x): x is string => x!== null);",
+        "say": "assertDefined is a helper I add to every codebase, and it is worth explaining why. The alternative is the non-null assertion operator, the exclamation mark, which tells the compiler to trust you and produces a completely useless crash if you were wrong. assertDefined narrows the type the same way and throws a real error with a message you wrote, at the exact line where the assumption failed. Same ergonomics, dramatically better failure mode."
+      },
+      "tradeoff": {
+        "point": "Trade-off: a hand-written predicate is a cast in disguise. For external data, use a schema validator instead.",
+        "say": "The trade-off to state clearly: a hand-written predicate is an unchecked assertion, and it drifts. You add a field to the type, nobody updates the predicate, and now it certifies objects that are missing it. For data crossing a system boundary I do not hand-write predicates at all: I use a schema library like Zod, where the validator and the type come from one definition and cannot possibly disagree."
+      }
+    },
+    {
+      "n": 9,
+      "id": "typescript-09",
+      "tag": "Variance",
+      "question": "Explain covariance and contravariance in TypeScript. Why are method parameters unsound?",
+      "intuition": {
+        "line": "A container of dogs is a container of animals: until someone puts a cat in it.",
+        "say": "Variance is about when a type containing another type is substitutable. Start with the intuitive case: if Dog is a subtype of Animal, an array of Dogs seems like it should be usable where an array of Animals is expected. Reading from it, that is perfectly safe: everything you pull out is a Dog, which is an Animal. That is covariance. Now the twist: what about writing? If I hand you my Dog array typed as an Animal array, you can legally push a Cat into it, because a Cat is an Animal. And now my Dog array contains a Cat, and the next line of my code calls bark and crashes. TypeScript allows this. Knowingly. It is documented unsoundness, chosen because forbidding it would make arrays painful to use. Understanding this, and being able to name a place where TypeScript is deliberately unsound, is a strong senior signal, because it shows you know the type system is a practical tool rather than a proof."
+      },
+      "headline": "Return types are covariant, function parameters are contravariant, and TypeScript deliberately makes method parameters bivariant for convenience.",
+      "points": [
+        {
+          "point": "Covariance: if Dog extends Animal, then Dog[] is usable where Animal[] is expected, same direction.",
+          "say": "Covariance means the subtype relationship flows in the same direction as the container. Dog is a subtype of Animal, so an array of Dog is accepted where an array of Animal is expected. Return types work the same way: a function returning Dog is usable where one returning Animal is expected, because the caller gets something at least as specific as promised."
+        },
+        {
+          "point": "Contravariance: a handler taking Animal can be used where one taking Dog is expected, opposite direction.",
+          "say": "Contravariance flows the opposite way and applies to function parameters. A function that accepts any Animal can safely stand in for one that accepts Dog, because it can handle everything the caller might pass and more. The reverse is unsafe: a function that only handles Dogs cannot stand in where a Cat might arrive."
+        },
+        {
+          "point": "strictFunctionTypes enforces contravariance, but only for function-type properties, not method shorthand.",
+          "say": "The strictFunctionTypes flag makes the compiler enforce proper contravariant checking on function parameters. And there is a critical exception: it applies only to properties declared with function-type syntax, not to methods declared with method shorthand. Methods remain bivariant, meaning both directions are allowed."
+        },
+        {
+          "point": "Methods are bivariant on purpose: Array<Dog> assignable to Array<Animal> requires it, push takes a parameter.",
+          "say": "That exception is deliberate and pragmatic, not an oversight. Array of Dog being assignable to Array of Animal is something everyone expects to work. But Array has a push method that takes a parameter, and strict contravariance would forbid the assignment on those grounds. TypeScript chose usability over soundness there, and the team has said so explicitly."
+        },
+        {
+          "point": "Mutable covariant containers are the classic unsoundness: you can push a Cat into an Animal[] that is really a Dog[].",
+          "say": "So the concrete hole is the mutable array. Assign a Dog array to an Animal array variable, push a Cat through that alias, and your Dog array now contains a Cat with no error anywhere in the process. Marking the array readonly closes it completely, because with no way to write, covariance is genuinely safe."
+        },
+        {
+          "point": "TS 4.7 added explicit in/out variance annotations on type parameters: mostly a compile-speed tool.",
+          "say": "TypeScript four point seven added explicit variance annotations, in and out, on type parameters. They are primarily a compiler performance feature for large libraries, you declare the variance so the checker does not have to infer it, but they also document intent, which is useful on complex generic types."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "class Animal {} class Dog extends Animal { bark() {} } class Cat extends Animal {}\n\n// Covariance hole with mutation\nconst dogs: Dog[] = [new Dog()];\nconst animals: Animal[] = dogs;   // allowed (covariant)\nanimals.push(new Cat());          // no error!\ndogs[1].bark();                   // runtime crash: Cat has no bark\n\n// readonly closes it\nconst safe: readonly Animal[] = dogs;   // cannot push\n\n// strictFunctionTypes: property vs method\ninterface A { fn: (x: Dog) => void }    // contravariant, checked\ninterface B { fn(x: Dog): void }        // bivariant, NOT checked",
+        "say": "This is the example to have ready, because it compiles with zero errors under the strictest settings and crashes at runtime. Every line is individually reasonable: the assignment is allowed by covariance, the push is allowed because a Cat is an Animal, and the bark call is allowed because dogs is typed as Dog array. And the last two lines show the other half: the identical signature written as a property is checked contravariantly, written as a method is not."
+      },
+      "tradeoff": {
+        "point": "Practical takeaway: default to readonly arrays in signatures, you get variance safety for free.",
+        "say": "The practical takeaway I would give: default to readonly array types in function parameters. You almost never want a function mutating an array you passed it, so you lose nothing, and you close the variance hole for free while documenting that the function only reads. It is one of those changes that costs nothing and eliminates a category of bug, which is the best kind."
+      }
+    },
+    {
+      "n": 10,
+      "id": "typescript-10",
+      "tag": "Utility types",
+      "question": "Which built-in utility types do you use most, and can you implement Pick and Omit from scratch?",
+      "intuition": {
+        "line": "They are not built into the compiler: they are ordinary type definitions you could have written.",
+        "say": "The utility types feel like language features, and they are not. Open the standard library definition file and they are three or four lines each, written in the same type-level language available to you. Pick is a mapped type. Exclude is a distributive conditional type. Omit is literally Pick composed with Exclude. Once you see that, two things happen. First, memorizing the list stops mattering, because you can derive any of them. Second, and more useful, you start writing your own when the built-in set does not fit, which happens often, because the built-ins are deliberately minimal. The real skill this question tests is not whether you know that Partial exists. It is whether you can compose them so that your entity, your create input, your update input and your API response all derive from a single definition and cannot drift apart."
+      },
+      "headline": "Utility types are just mapped and conditional types: knowing how they are built matters more than memorizing the list.",
+      "points": [
+        {
+          "point": "Partial, Required, Readonly, Pick, Omit, Record: the everyday six, all mapped types.",
+          "say": "The six you use daily are Partial, Required, Readonly, Pick, Omit and Record. All of them are mapped types, and all of them are short enough to write from memory once you understand the mapping syntax."
+        },
+        {
+          "point": "Exclude, Extract, NonNullable: union filters built on distributive conditional types.",
+          "say": "Then the union filters: Exclude removes members assignable to something, Extract keeps them, NonNullable strips null and undefined. These are distributive conditional types: they test each member of the union independently and the ones resolving to never drop out."
+        },
+        {
+          "point": "ReturnType, Parameters, Awaited, InstanceType: extraction via infer.",
+          "say": "The extraction family uses infer to pattern match: ReturnType, Parameters, ConstructorParameters, InstanceType, and Awaited, which recursively unwraps nested promises. Awaited is what makes async function return types behave correctly, and it handles the case of a promise of a promise properly."
+        },
+        {
+          "point": "Omit is loose: it does not check that the keys exist. Pick does. That asymmetry causes silent bugs.",
+          "say": "Here is an asymmetry worth knowing because it causes real bugs. Pick requires that the keys exist in the source type. Omit accepts any string at all. So if you rename a field, every Pick referencing the old name errors immediately and every Omit silently omits nothing: meaning the property you thought you removed is still in your type, and possibly in your API response. Many codebases define a strict version of Omit for exactly this reason."
+        },
+        {
+          "point": "Record<K, V> builds a map type; with a union key it demands every key be present.",
+          "say": "Record builds a mapping from keys to values, and it is especially valuable with a union key, because then it enforces exhaustiveness. Record of Status to Handler will not compile until you have provided a handler for every single status, so adding a status forces you to handle it."
+        },
+        {
+          "point": "Derive types from a single source: Entity → CreateInput → UpdateInput, rather than three hand-written types.",
+          "say": "And the composition skill is what actually matters. Define the entity once. Derive the create input by omitting the fields the server generates. Derive the update input as a partial of the create input. Add a field to the entity and all three are correct immediately, with no chance of one being forgotten."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "type Pick<T, K extends keyof T> = {[P in K]: T[P]};\ntype Exclude<T, U> = T extends U ? never : T;\ntype Omit<T, K extends keyof any> = Pick<T, Exclude<keyof T, K>>;\ntype ReturnType<T extends (...a: any) => any> = T extends (...a: any) => infer R ? R : never;\n\n// Strict Omit: errors when a key does not exist\ntype StrictOmit<T, K extends keyof T> = Omit<T, K>;\n\n// One source of truth\ntype User = {id: string; email: string; createdAt: Date; name: string};\ntype CreateUser = StrictOmit<User, 'id' | 'createdAt'>;\ntype UpdateUser = Partial<CreateUser>;",
+        "say": "Look at the definition of Omit on line three: it is Pick applied to the keys of T with K excluded. That is the whole implementation, and it also explains the looseness we just discussed: Exclude accepts any type, so nothing forces K to be a real key. The StrictOmit one-liner fixes it by constraining K to keyof T. And the bottom three lines are the pattern I use in every codebase: one entity, everything else derived."
+      },
+      "tradeoff": {
+        "point": "Trade-off: derived types couple everything to the entity. Sometimes the API contract should be independent by design.",
+        "say": "The trade-off is coupling, and it matters most at boundaries. Deriving your API types from your database entity means a schema change silently reshapes your public contract, which is exactly what you do not want on a versioned API that other teams consume. So my rule is: derive internally, where the coupling is intentional and helpful. At a public boundary, write the contract explicitly and map to it, so a database refactor cannot break your consumers by accident."
+      }
+    }
+  ]
+}

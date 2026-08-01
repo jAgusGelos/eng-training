@@ -1,0 +1,104 @@
+{
+  "course": "Senior Engineer Interview Prep",
+  "student": "Agus",
+  "language": "en-US",
+  "voice": "en-US-AndrewMultilingualNeural",
+  "topics": [
+    {
+      "slug": "javascript",
+      "title": "JavaScript",
+      "subtitle": "Senior interview questions",
+      "accent": "#F7DF1E",
+      "accentDark": "#8a7a00",
+      "order": 1,
+      "parts": [
+        "javascript-a",
+        "javascript-b"
+      ]
+    },
+    {
+      "slug": "typescript",
+      "title": "TypeScript",
+      "subtitle": "Senior interview questions",
+      "accent": "#3178C6",
+      "accentDark": "#1b4a80",
+      "order": 2,
+      "parts": [
+        "typescript-a",
+        "typescript-b"
+      ]
+    },
+    {
+      "slug": "sql",
+      "title": "SQL",
+      "subtitle": "Senior interview questions",
+      "accent": "#E97627",
+      "accentDark": "#8f4712",
+      "order": 3,
+      "parts": [
+        "sql-a",
+        "sql-b"
+      ]
+    },
+    {
+      "slug": "nosql",
+      "title": "NoSQL",
+      "subtitle": "Senior interview questions",
+      "accent": "#13AA52",
+      "accentDark": "#0a6a33",
+      "order": 4,
+      "parts": [
+        "nosql-a",
+        "nosql-b"
+      ]
+    },
+    {
+      "slug": "databases",
+      "title": "Databases",
+      "subtitle": "Senior interview questions",
+      "accent": "#9B5DE5",
+      "accentDark": "#5c3690",
+      "order": 5,
+      "parts": [
+        "databases-a",
+        "databases-b"
+      ]
+    },
+    {
+      "slug": "react",
+      "title": "React",
+      "subtitle": "Senior interview questions",
+      "accent": "#61DAFB",
+      "accentDark": "#1f7f99",
+      "order": 6,
+      "parts": [
+        "react-a",
+        "react-b"
+      ]
+    },
+    {
+      "slug": "nestjs",
+      "title": "NestJS",
+      "subtitle": "Senior interview questions",
+      "accent": "#E0234E",
+      "accentDark": "#8c132f",
+      "order": 7,
+      "parts": [
+        "nestjs-a",
+        "nestjs-b"
+      ]
+    },
+    {
+      "slug": "fundamentals",
+      "title": "Fundamentals & Systems",
+      "subtitle": "CS, security, web & infra: Silver.dev quiz coverage",
+      "accent": "#F59E0B",
+      "accentDark": "#92600a",
+      "order": 8,
+      "parts": [
+        "fundamentals-a",
+        "fundamentals-b"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,223 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Referencia · Glosario</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Referencia</p>
+    <h1>Glosario</h1>
+    <p class="standfirst">Los términos que aparecen en las lecciones, con el nombre en inglés
+      que vas a usar en la entrevista y la definición en una línea.</p>
+    <div class="meta-row">
+      <span>Vocabulario común de todo el curso</span>
+      <span>Pensada para imprimir</span>
+    </div>
+  </header>
+
+  <h2 id="event-loop">Event loop</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Término</th><th>Qué es</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Event loop</strong></td>
+          <td>El bucle que permite concurrencia con un solo hilo: delega el I/O y ejecuta los
+            callbacks cuando llegan los resultados.</td></tr>
+        <tr><td><strong>libuv</strong></td>
+          <td>La librería en C que implementa el event loop, las fases y el thread pool en Node.</td></tr>
+        <tr><td><strong>Tick</strong></td>
+          <td>Una vuelta completa del loop por sus seis fases. Ojo:
+            <code>process.nextTick</code> no corre "en el próximo tick".</td></tr>
+        <tr><td><strong>Macrotask</strong> (o <em>task</em>)</td>
+          <td>Unidad de trabajo de una cola de fase: <code>setTimeout</code>,
+            <code>setImmediate</code>, I/O, eventos. Se toma <strong>una por vez</strong>.</td></tr>
+        <tr><td><strong>Microtask</strong></td>
+          <td>Callback de promesa o <code>queueMicrotask</code>. La cola se drena
+            <strong>entera</strong> en cada checkpoint.</td></tr>
+        <tr><td><strong>Microtask checkpoint</strong></td>
+          <td>El momento en que se drenan las microtasks: cada vez que el call stack queda vacío.</td></tr>
+        <tr><td><strong>Starvation</strong></td>
+          <td>Cuando una cola de prioridad se re-llena sola y el loop nunca avanza de fase.</td></tr>
+        <tr><td><strong>Poll phase</strong></td>
+          <td>La fase donde llegan los eventos de I/O y donde el loop bloquea esperando.</td></tr>
+        <tr><td><strong>Thread pool</strong></td>
+          <td>Los 4 threads de libuv que atienden filesystem, DNS, crypto y zlib. La red
+            <strong>no</strong> los usa.</td></tr>
+        <tr><td><strong>Backpressure</strong></td>
+          <td>Limitar cuánto trabajo se dispara a la vez para no saturar el sistema de abajo.</td></tr>
+        <tr><td><strong>Stale closure</strong></td>
+          <td>Un callback que sigue viendo el valor viejo de una variable, porque lo capturó
+            cuando se creó.</td></tr>
+        <tr><td><strong>Concurrencia sin paralelismo</strong></td>
+          <td>Lo que hace JavaScript: avanza en muchas cosas alternando, pero ejecuta de a una.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="sql">SQL y planes</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Término</th><th>Qué es</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Query planner</strong></td>
+          <td>El componente que decide <em>cómo</em> ejecutar la query. Elige por costo estimado.</td></tr>
+        <tr><td><strong>Cardinalidad</strong></td>
+          <td>Cuántas filas devuelve un paso. Estimarla mal es la causa raíz de casi todo plan malo.</td></tr>
+        <tr><td><strong>Selectividad</strong></td>
+          <td>Qué proporción de filas deja pasar un filtro. Muy selectivo = deja pasar pocas.</td></tr>
+        <tr><td><strong>Sargable</strong></td>
+          <td>De <em>Search ARGument ABLE</em>: un predicado escrito de forma que el índice se
+            pueda usar.</td></tr>
+        <tr><td><strong>Índice de cobertura</strong> (<em>covering index</em>)</td>
+          <td>Índice que contiene todas las columnas que la query necesita, así se resuelve sin
+            tocar la tabla.</td></tr>
+        <tr><td><strong>Prefijo izquierdo</strong></td>
+          <td>Un índice sobre <code>(a,b,c)</code> sirve para <code>a</code>, <code>a,b</code> y
+            <code>a,b,c</code>, no para <code>b</code> solo.</td></tr>
+        <tr><td><strong>Buffers</strong></td>
+          <td>Bloques de 8 KB leídos. <code>hit</code> = estaba en memoria,
+            <code>read</code> = fue a disco.</td></tr>
+        <tr><td><strong>Loops</strong></td>
+          <td>Cuántas veces se ejecutó un nodo. El tiempo y las filas mostradas son promedios
+            por ejecución.</td></tr>
+        <tr><td><strong>Rows Removed by Filter</strong></td>
+          <td>Filas leídas y descartadas. Si es mucho mayor que las devueltas, estás leyendo de más.</td></tr>
+        <tr><td><strong>work_mem</strong></td>
+          <td>Memoria por operación de sort o hash. Si no alcanza, se va a disco
+            (<em>external merge</em>, <em>batches</em>).</td></tr>
+        <tr><td><strong>Visibility map</strong></td>
+          <td>Estructura que marca qué páginas son visibles para todos. Habilita el
+            <code>Index Only Scan</code>; lo mantiene <code>VACUUM</code>.</td></tr>
+        <tr><td><strong>Estadísticas extendidas</strong></td>
+          <td><code>CREATE STATISTICS</code>: le enseña al planner que dos columnas están
+            correlacionadas.</td></tr>
+        <tr><td><strong>N+1</strong></td>
+          <td>Una query por cada fila del resultado anterior. Se arregla con <code>IN</code>,
+            join o eager loading.</td></tr>
+        <tr><td><strong>Keyset pagination</strong></td>
+          <td>Paginar con <code>WHERE id &gt; :ultimo</code> en vez de <code>OFFSET</code>.</td></tr>
+        <tr><td><strong>CTE</strong></td>
+          <td><em>Common Table Expression</em>, el <code>WITH</code>. Desde PG12 se inlinea si
+            no es recursiva y se usa una vez.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="react">React</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Término</th><th>Qué es</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Prop drilling</strong></td>
+          <td>Pasar un valor por capas de componentes que no lo usan, solo para que llegue abajo.</td></tr>
+        <tr><td><strong>Escape hatch</strong></td>
+          <td>Una API para salir del modelo declarativo cuando el mundo real es imperativo.
+            Los refs son el caso típico.</td></tr>
+        <tr><td><strong>State as a snapshot</strong></td>
+          <td>Cada render tiene su copia congelada del state; el closure ve la de <em>ese</em>
+            render.</td></tr>
+        <tr><td><strong>Referential identity</strong></td>
+          <td>Si un objeto es "el mismo" por referencia. Un objeto literal creado en el render
+            cambia de identidad siempre.</td></tr>
+        <tr><td><strong>Estado de servidor</strong></td>
+          <td>Datos que viven en la API y se cachean en el cliente. No es estado de UI: es caché.</td></tr>
+        <tr><td><strong>Componente compuesto</strong></td>
+          <td>Un componente que expone subcomponentes que se comunican por un context local
+            (<code>Tabs</code> y <code>Tab</code>).</td></tr>
+        <tr><td><strong>Rendering concurrente</strong></td>
+          <td>React puede pausar, reanudar o descartar un render. Por eso el render debe ser
+            puro y no leer refs.</td></tr>
+        <tr><td><strong>Lazy initialization</strong></td>
+          <td><code>if (!ref.current) ref.current = new Cosa()</code>: construir una sola vez,
+            no en cada render.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="mas">Términos de las lecciones por tema</h2>
+
+  <p>Los que trajeron las 47 lecciones nuevas. Para el vocabulario completo de cada tema, la
+    hoja de referencia correspondiente lo desarrolla.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Término</th><th>Qué es</th><th>Dónde</th></tr></thead>
+      <tbody>
+        <tr><td><strong>TDZ</strong> (temporal dead zone)</td>
+          <td>La ventana entre que un <code>let</code> o <code>const</code> entra en scope y su
+            declaración se ejecuta. Tocarlo ahí tira <code>ReferenceError</code>.</td>
+          <td><a href="../lessons/0101-closures-scope-fugas.html">0101</a></td></tr>
+        <tr><td><strong>Structural sharing</strong></td>
+          <td>Reusar los subárboles que no cambiaron al crear una copia "inmutable". Es lo que
+            hace barato comparar por referencia.</td>
+          <td><a href="../lessons/0103-igualdad-copias.html">0103</a></td></tr>
+        <tr><td><strong>Iterable</strong> contra <strong>iterator</strong></td>
+          <td>Dos protocolos distintos: iterable tiene <code>[Symbol.iterator]()</code>,
+            iterator tiene <code>next()</code>. Un generador es los dos.</td>
+          <td><a href="../lessons/0105-frecuencia-iteradores.html">0105</a></td></tr>
+        <tr><td><strong>Varianza</strong></td>
+          <td>Si <code>A</code> asignable a <code>B</code> implica que
+            <code>F&lt;A&gt;</code> sea asignable a <code>F&lt;B&gt;</code>. Se da vuelta en los
+            parámetros de función.</td>
+          <td><a href="../lessons/0201-tipado-estructural-varianza.html">0201</a></td></tr>
+        <tr><td><strong>Branded type</strong></td>
+          <td>Tipo nominal simulado con una marca fantasma, para que <code>UserId</code> y
+            <code>OrderId</code> dejen de ser intercambiables.</td>
+          <td><a href="../lessons/0205-modelar-dominio.html">0205</a></td></tr>
+        <tr><td><strong>Índice de cobertura no líder</strong></td>
+          <td>Una columna que está en el índice pero no encabeza: se evalúa adentro (aparece
+            como <code>Index Cond</code>) pero <strong>no acota</strong> por dónde entra.</td>
+          <td><a href="../lessons/0301-indices-estructura-y-costo.html">0301</a></td></tr>
+        <tr><td><strong>PACELC</strong></td>
+          <td>Extiende CAP: si hay Partición, elegís Availability o Consistency; y si no la hay
+            (Else), elegís Latency o Consistency.</td>
+          <td><a href="../lessons/0402-cap-pacelc-consistencia.html">0402</a></td></tr>
+        <tr><td><strong>Hot partition</strong></td>
+          <td>Un shard que recibe mucho más tráfico que el resto por una shard key mal elegida.
+            Anula el beneficio de haber repartido.</td>
+          <td><a href="../lessons/0405-sharding-replicacion-wide-column.html">0405</a></td></tr>
+        <tr><td><strong>Outbox</strong></td>
+          <td>Escribir el evento en la misma transacción que el dato y publicarlo después desde
+            esa tabla. Resuelve el dual write sin transacción distribuida.</td>
+          <td><a href="../lessons/0407-especializados-dynamo-grafo-vector-busqueda.html">0407</a></td></tr>
+        <tr><td><strong>LSM-tree</strong></td>
+          <td>Motor optimizado para escritura: acumula en memoria y compacta a disco por niveles.
+            El otro modelo es el B-tree.</td>
+          <td><a href="../lessons/0503-como-guarda-los-bytes.html">0503</a></td></tr>
+        <tr><td><strong>Saga</strong></td>
+          <td>Transacción larga partida en pasos locales, cada uno con su compensación. La
+            alternativa práctica al 2PC.</td>
+          <td><a href="../lessons/0505-mas-de-una-base.html">0505</a></td></tr>
+        <tr><td><strong>Scope de inyección</strong></td>
+          <td>Cuánto vive un provider: <code>DEFAULT</code> (singleton),
+            <code>REQUEST</code> (uno por request, y contagia hacia arriba),
+            <code>TRANSIENT</code>.</td>
+          <td><a href="../lessons/0702-providers-custom-y-scopes.html">0702</a></td></tr>
+        <tr><td><strong>INP</strong> (Interaction to Next Paint)</td>
+          <td>El Web Vital que reemplazó a FID. Mide el peor retardo de interacción de toda la
+            visita, no el primero.</td>
+          <td><a href="../lessons/0804-que-la-pagina-cargue-rapido.html">0804</a></td></tr>
+        <tr><td><strong>Prototype pollution</strong></td>
+          <td>Escribir en <code>Object.prototype</code> a través de un merge recursivo sin
+            guardas, y afectar a todos los objetos del proceso.</td>
+          <td><a href="../lessons/0805-seguridad-web.html">0805</a></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="event-loop.html">Event loop</a>
+    <a href="explain-analyze.html">EXPLAIN ANALYZE</a>
+    <a href="react-state-props-refs.html">React</a>
+    <a href="javascript.html">JavaScript</a>
+    <a href="sql.html">SQL</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>

@@ -1,0 +1,73 @@
+{
+  "tema": "sql",
+  "rango": "03xx",
+  "lecciones": [
+    {
+      "file": "lessons/0301-indices-estructura-y-costo.html",
+      "titulo": "Índices: la estructura y el costo",
+      "resumen": "Cómo es un B-tree por dentro con números medidos, qué cuesta un índice en escrituras y WAL, composición de columnas y covering index con INCLUDE.",
+      "minutos": 18,
+      "corpus": ["sql-01", "sql-10"]
+    },
+    {
+      "file": "lessons/0302-algoritmos-de-join.html",
+      "titulo": "Los tres algoritmos de join",
+      "resumen": "Nested loop, hash join y merge join: cuándo elige cada uno el planner, cómo se ven en el plan, y por qué el nested loop forzado ganó la medición.",
+      "minutos": 16,
+      "corpus": ["sql-03"]
+    },
+    {
+      "file": "lessons/0303-transacciones-aislamiento-locks.html",
+      "titulo": "Transacciones, aislamiento y locks",
+      "resumen": "Qué NO garantiza cada letra de ACID, los niveles de aislamiento con las anomalías provocadas de verdad, deadlock real con su mensaje, y el DDL que frena la tabla entera.",
+      "minutos": 20,
+      "corpus": ["sql-06", "sql-07", "sql-08"]
+    },
+    {
+      "file": "lessons/0304-agregacion-ventanas-null.html",
+      "titulo": "Agregación, ventanas y NULL",
+      "resumen": "Window functions contra GROUP BY, la trampa del frame RANGE, CTEs y recursivas, IN contra EXISTS contra JOIN, y la semántica de NULL con el bug de NOT IN.",
+      "minutos": 18,
+      "corpus": ["sql-04", "sql-05", "sql-11", "sql-12", "sql-13"]
+    },
+    {
+      "file": "lessons/0305-sql-a-escala.html",
+      "titulo": "SQL a escala",
+      "resumen": "N+1 como problema de latencia, paginación keyset, upserts concurrentes, vistas materializadas, particionado y migraciones sin downtime, todo con el costo medido.",
+      "minutos": 20,
+      "corpus": ["sql-09", "sql-14", "sql-15", "sql-16", "sql-18", "sql-19", "sql-20"]
+    }
+  ],
+  "referencia": "reference/sql.html",
+  "componentes_nuevos": [
+    {
+      "archivos": ["assets/sql-btree.css", "assets/sql-btree.js"],
+      "marcado": "<div class=\"sqlbt\" data-sqlbt=\"orders-created-at\"></div>",
+      "que_hace": "Dibuja los tres niveles reales de un B-tree de 2.000.000 de filas (medidos con pageinspect) y marca qué páginas toca cada tipo de predicado: igualdad, rango, función encima de la columna, y orden descendente.",
+      "usado_en": ["lessons/0301-indices-estructura-y-costo.html"],
+      "sirve_a_otros_temas": "Sí, a databases (05xx) si toca índices. Es genérico salvo por los números concretos, que están en el propio archivo."
+    },
+    {
+      "archivos": ["assets/sql-txn.css", "assets/sql-txn.js"],
+      "marcado": "<div class=\"sqltx\" data-sqltx=\"aislamiento\"></div> y data-sqltx=\"deadlock\"",
+      "que_hace": "Línea de tiempo de dos transacciones concurrentes, paso a paso, con la salida literal de cada sesión de psql incluidos los errores con su SQLSTATE. Seis escenarios: write skew en los tres niveles, lectura no repetible, deadlock, y deadlock evitado con orden determinístico.",
+      "usado_en": ["lessons/0303-transacciones-aislamiento-locks.html"],
+      "sirve_a_otros_temas": "Sí, a databases (05xx) y a nosql (04xx) para mostrar anomalías de concurrencia. El componente es genérico, los escenarios son datos."
+    },
+    {
+      "archivos": ["assets/sql-dtree.js"],
+      "marcado": "<div class=\"dtree\" data-sql-dtree=\"agrupar\"></div>, data-sql-dtree=\"in-exists-join\", data-sql-dtree=\"dashboard-lento\"",
+      "que_hace": "Tres árboles de decisión del tema. NO trae CSS propio: reusa las clases .dtree* que ya están en assets/course.css, y usa un atributo distinto (data-sql-dtree) para no chocar con assets/decision-tree.js, que tiene sus árboles hardcodeados y no se puede tocar.",
+      "usado_en": ["lessons/0304-agregacion-ventanas-null.html", "lessons/0305-sql-a-escala.html"],
+      "sirve_a_otros_temas": "El mecanismo sí. Ver la nota para el orquestador."
+    },
+    {
+      "archivos": ["assets/sql-plans.js"],
+      "marcado": "<div class=\"pex\" data-pex=\"join-hash\"></div>, join-nested-forzado, join-merge, join-nested-chico",
+      "que_hace": "Cuatro planes reales de join para el visor compartido. NO modifica assets/plan-explorer.js: se carga después y le agrega entradas a window.PlanExplorer.plans, que es el mismo objeto que el visor lee al montar en DOMContentLoaded.",
+      "usado_en": ["lessons/0302-algoritmos-de-join.html"],
+      "sirve_a_otros_temas": "El patrón de extensión sí, y es la forma limpia de que varias sesiones agreguen planes sin pisarse."
+    }
+  ],
+  "notas_para_el_orquestador": "Cuatro cosas. (1) assets/decision-tree.js tiene los árboles hardcodeados adentro del IIFE y no exporta nada, así que no se le pueden agregar árboles desde afuera; tuve que duplicar el ~40% de su lógica de montaje en assets/sql-dtree.js con el atributo data-sql-dtree. La solución limpia es exponer window.DecisionTree = { trees: TREES } en decision-tree.js, igual que plan-explorer.js ya hace con window.PlanExplorer; si lo hacés, sql-dtree.js se reduce a un archivo de datos y el atributo puede unificarse en data-dtree. No lo toqué porque es un asset compartido. (2) assets/sql-plans.js sí usa ese patrón de extensión sobre plan-explorer.js y funciona sin tocarlo: sirve como referencia para las otras siete sesiones. (3) La navegación: 0301 apunta hacia atrás a lessons/0004-orden-logico-sql.html porque es la lección SQL previa, y 0305 apunta hacia adelante a reference/sql.html porque cierra el rango; ajustá los docnav cuando armes el orden final del índice. (4) reference/explain-analyze.html ya cubre cómo leer un plan y reference/sql.html la enlaza en vez de repetirla; conviene que el índice las presente juntas."
+}

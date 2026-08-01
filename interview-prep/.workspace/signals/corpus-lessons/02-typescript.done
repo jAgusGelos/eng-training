@@ -1,0 +1,17 @@
+status: ok
+finished_at: 2026-07-31T01:22:11-03:00
+outputs:
+  - lessons/0201-tipado-estructural-varianza.html
+  - lessons/0202-any-unknown-never-narrowing.html
+  - lessons/0203-type-interface-derivar.html
+  - lessons/0204-genericos-condicionales-mapped.html
+  - lessons/0205-modelar-dominio.html
+  - lessons/0206-borde-runtime.html
+  - reference/typescript.html
+  - research/manifest-typescript.json
+  - research/resources-typescript.md
+  - learning-records/typescript-0001-armar-el-tema.md
+  - assets/typescript-lab.css
+  - assets/typescript-lab.js
+  - assets/typescript-dtree.js
+notes: 6 lecciones (no 5, para respetar los 12-20 min por leccion; explicado en el learning record y en el manifest); 6 datos del corpus corregidos (narrowing tras await y llamada, filter(Boolean) post-5.5, enums numericos post-5.0, const enum con esbuild, interfaces contra intersecciones, augmentation sin import); 43 de 43 snippets compilables verificados byte a byte contra tsc 7.0.2; 3 assets nuevos con prefijo typescript-*, ningun asset compartido tocado; el orquestador tiene que sumar 6 tarjetas al index y decidir si promueve typescript-lab a componente compartido.

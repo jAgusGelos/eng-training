@@ -1,0 +1,465 @@
+{
+  "topic": "nosql",
+  "questions": [
+    {
+      "n": 11,
+      "id": "nosql-11",
+      "tag": "Redis structures",
+      "question": "What Redis data structures do you know beyond strings, and what problem does each solve?",
+      "intuition": {
+        "line": "Redis is not a cache with strings: it is a set of data structures you can share between processes.",
+        "say": "Most people meet Redis as a place to put JSON blobs with a T T L, and that undersells it enormously. Redis is better understood as the data structures you already know, hashes, sorted sets, sets, lists, living in a server that many processes can share. And that changes what you can build. A sorted set gives you a leaderboard, a priority queue, and a sliding window rate limiter, all from one structure, with the ordering maintained for you. A set gives you server-side unions and intersections, so audience overlap is one command instead of fetching two lists into your application. A HyperLogLog counts unique visitors in twelve kilobytes regardless of whether you counted a thousand or a billion. The skill here is recognizing that a problem you were about to solve with application code and a database table is already one Redis command, executed atomically because Redis runs commands on a single thread."
+      },
+      "headline": "Redis is a data structure server: picking the right structure replaces a lot of application code.",
+      "points": [
+        {
+          "point": "Hashes: store an object as fields, so you can read or update one field without fetching the whole thing.",
+          "say": "Hashes store an object as a set of fields, so you can read or update one field without fetching and rewriting the whole object. For a session or a profile that avoids the read-modify-write race you get when two requests both fetch a JSON string, change different fields, and write it back."
+        },
+        {
+          "point": "Sorted sets: score-ordered, O(log n) insert with range queries, leaderboards, priority queues, sliding windows.",
+          "say": "Sorted sets are the most powerful structure here. Every member has a score, the set stays ordered by it, and you get logarithmic inserts with efficient range queries by score or by rank. Leaderboards, delayed job queues scored by execution time, and sliding window rate limiters are all the same structure used three ways."
+        },
+        {
+          "point": "Sets: membership and set algebra, unions and intersections for tags, permissions, unique visitors.",
+          "say": "Sets give constant-time membership plus union, intersection and difference computed on the server. Tag filtering, permission checks, finding users in both of two cohorts: one command instead of transferring both lists to your application and comparing them there."
+        },
+        {
+          "point": "Lists: O(1) push/pop at both ends. Use BLPOP for a simple blocking queue.",
+          "say": "Lists are deques with constant-time operations at both ends, and BLPOP blocks until an item arrives, which gives you a basic work queue with no polling loop. For anything needing acknowledgement, retry or replay though, you want Streams rather than a list."
+        },
+        {
+          "point": "Streams: an append-only log with consumer groups, Kafka-lite with at-least-once delivery and replay.",
+          "say": "Streams are an append-only log with consumer groups, acknowledgements, and a pending entries list tracking messages delivered but not yet acked. That is Kafka-like semantics inside Redis, and it is often enough when you want durable consumption without operating Kafka."
+        },
+        {
+          "point": "HyperLogLog: count unique items in 12KB with ~0.8% error, regardless of cardinality.",
+          "say": "And HyperLogLog is worth naming because it genuinely impresses: it estimates cardinality using twelve kilobytes with under one percent error, whether you counted a thousand items or a billion. For unique visitor counts where approximate is fine, it replaces a set that would otherwise grow without bound."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "// sliding window rate limit: one sorted set per user\nconst now = Date.now();\nawait redis.multi().zremrangebyscore(key, 0, now - 60_000) // drop old.zadd(key, now, `${now}:${randomId}`).zcard(key) // count in window.expire(key, 60).exec();\n\n// leaderboard\nawait redis.zincrby('scores', 10, userId);\nawait redis.zrevrange('scores', 0, 9, 'WITHSCORES'); // top 10\nawait redis.zrevrank('scores', userId); // this user's rank\n\n// unique visitors, 12KB regardless of volume\nawait redis.pfadd('visitors:2026-07-28', userId);\nawait redis.pfcount('visitors:2026-07-28');",
+        "say": "The rate limiter is the one I would show in an interview. It is a genuine sliding window, not a fixed bucket: remove entries older than the window, add this request, count what remains. Four commands inside a MULTI so it is atomic, and the expire means the key cleans itself up. Building that against a relational database is far more code and far less accurate, and this is the kind of thing that makes Redis worth having."
+      },
+      "tradeoff": {
+        "point": "Trade-off: Redis is single-threaded for commands, one O(n) command like KEYS blocks every other client.",
+        "say": "The critical operational trade-off: Redis executes commands on a single thread. That gives you atomicity for free, which is why the rate limiter above is correct. And it means one expensive command blocks every other client. Running KEYS on a large database, or a range query over an enormous sorted set, stalls your entire cache. Use SCAN instead of KEYS, and watch the slowlog."
+      }
+    },
+    {
+      "n": 12,
+      "id": "nosql-12",
+      "tag": "Redis persistence",
+      "question": "How does Redis persistence work, and how do eviction policies behave when memory fills up?",
+      "intuition": {
+        "line": "Decide first whether this Redis is a cache or a datastore: the correct configuration is opposite in each case.",
+        "say": "Almost every Redis incident I have seen comes from one confusion: not deciding whether this instance is a cache or a database. If it is a cache, then running out of memory should mean evicting old entries: data loss is fine, that is what a cache is. If it is a datastore holding queue jobs or session state, running out of memory should mean refusing writes loudly, because silently dropping a job is far worse than an error. Those two are opposite configurations, and the default is the datastore one. So people deploy a cache with the default policy, memory fills, and Redis starts rejecting writes while sitting on gigabytes of stale data it was never allowed to evict. Same story for persistence: a cache does not need it, a datastore does. Answer the cache-or-datastore question first and every other setting follows from it."
+      },
+      "headline": "RDB snapshots are compact but lossy; AOF logs every write and replays it, and eviction policy decides what dies when memory is full.",
+      "points": [
+        {
+          "point": "RDB: a point-in-time fork-and-dump snapshot. Compact, fast to restore, but you lose everything since the last one.",
+          "say": "R D B takes a point-in-time snapshot by forking the process and writing a compact binary dump. Restores are fast and the file is small, which makes it good for backups. The cost is that if you snapshot every five minutes, a crash loses up to five minutes of writes."
+        },
+        {
+          "point": "AOF: append every write command to a log, replayed on restart. Durable, larger, slower to load.",
+          "say": "A O F appends every write command to a log that gets replayed on restart. With the default of flushing once per second you lose at most a second of data. Flushing on every write is fully durable and noticeably slower. The file is larger and startup takes longer, because it replays rather than loads."
+        },
+        {
+          "point": "Best practice is both: AOF for durability, RDB for fast restore and backups.",
+          "say": "The standard production setup enables both: A O F for durability during operation, R D B for fast restarts and for backups you can copy elsewhere. Redis seven's multi-part A O F actually uses an R D B as its base, so the two are increasingly one mechanism."
+        },
+        {
+          "point": "The fork is the hidden cost: a snapshot on a 20GB instance can spike memory and pause the process.",
+          "say": "The hidden cost is the fork. Copy-on-write means that during a snapshot, memory usage can grow toward double if the workload writes heavily, because every modified page gets copied. And the fork itself pauses the process briefly. On a large instance that pause is measurable, and it is a common cause of unexplained latency spikes that correlate suspiciously with your save schedule."
+        },
+        {
+          "point": "maxmemory-policy: noeviction returns errors; allkeys-lru evicts anything; volatile-* only evicts keys with a TTL.",
+          "say": "When memory fills, the maxmemory policy decides what happens. Noeviction, the default, starts returning errors on writes, which is right for a datastore and wrong for a cache. Allkeys-lru evicts the least recently used key regardless. The volatile variants only evict keys that have a T T L set."
+        },
+        {
+          "point": "The classic outage: using Redis as a cache with volatile-lru but forgetting TTLs, nothing is evictable, writes fail.",
+          "say": "And the classic outage: a cache configured with volatile-lru, where some code path wrote keys without a T T L. Redis has nothing eligible to evict, so it starts refusing writes while full of stale data. For a pure cache, allkeys-lru or allkeys-lfu is almost always correct, because it can always make room."
+        }
+      ],
+      "code": {
+        "lang": "bash",
+        "content": "# cache: evict anything, never refuse writes\nmaxmemory 4gb\nmaxmemory-policy allkeys-lru       # or allkeys-lfu for skewed access\n\n# datastore: never silently drop data\nmaxmemory-policy noeviction\nappendonly yes\nappendfsync everysec               # 1s worst-case loss\n\n# what to watch\nredis-cli INFO stats | grep evicted_keys\nredis-cli INFO memory | grep -E 'used_memory_human|maxmemory_human'\nredis-cli --latency                 # blocked-thread symptoms",
+        "say": "The two blocks at the top are the whole point: decide explicitly which one this instance is, because the correct configuration is opposite. And the failure mode of running one instance as both is nasty: losing cache entries also loses your queue jobs, and you find out when work silently stops happening. Separate instances for separate purposes is worth the small extra cost."
+      },
+      "tradeoff": {
+        "point": "Trade-off: Redis persistence is not a database guarantee. If losing data is unacceptable, it belongs somewhere else too.",
+        "say": "The trade-off to state honestly: Redis persistence reduces data loss without giving you a database's durability guarantees, especially with asynchronous replication, where a failover can lose writes that were already acknowledged. So if losing that data would be unacceptable, it needs to live in a durable store as well. Redis holds the fast copy, not the only copy."
+      }
+    },
+    {
+      "n": 13,
+      "id": "nosql-13",
+      "tag": "Caching patterns",
+      "question": "Walk me through caching strategies and the failure modes you have to design for.",
+      "intuition": {
+        "line": "Adding a cache is easy. What makes it hard is what happens the moment it expires under load.",
+        "say": "Every developer can write a cache: check Redis, on a miss read the database and store the result. That part takes five minutes. The engineering is in the failure modes, and they all show up at exactly the wrong time. A popular key expires, and instead of one request going to the database, ten thousand concurrent requests all miss simultaneously and hammer it at once: that is a stampede, and it is how a cache designed to protect your database ends up taking it down. Or you warmed a thousand keys at deploy time with identical T T Ls, so an hour later they all expire in the same second and you get a synchronized stampede across everything. Or someone requests a key that does not exist, over and over, and every single request goes to the database because there is nothing to cache. Each of those has a known fix, and knowing them without being prompted is what separates someone who has run a cache in production from someone who has read about one."
+      },
+      "headline": "Cache-aside is the default; the hard parts are invalidation, stampedes, and what happens when the cache goes down.",
+      "points": [
+        {
+          "point": "Cache-aside: app checks cache, on a miss reads the DB and populates it. Simple, and the cache can go stale.",
+          "say": "Cache aside, or lazy loading, is the default pattern: check the cache, on a miss read the database and store the result. It is simple, and the cache only holds what has actually been requested. The downside is that the first request after any eviction pays full cost, and the cache can drift from the source of truth."
+        },
+        {
+          "point": "Write-through writes both on every write (consistent, slower); write-behind queues the DB write (fast, riskier).",
+          "say": "Write-through updates the cache and the database together on every write, so the cache is never stale but writes are slower. Write-behind acknowledges immediately and flushes to the database asynchronously, which is fast and risks losing data if the cache dies before the flush."
+        },
+        {
+          "point": "Prefer deleting over updating the cache on write: a concurrent update can otherwise write a stale value back.",
+          "say": "On writes, delete the cache entry rather than updating it. Two concurrent writers updating the cache can interleave so that the older value is written last, and now your cache is permanently wrong with no way to notice. Deleting means the next read repopulates from the source of truth, which is self-correcting."
+        },
+        {
+          "point": "Cache stampede: a hot key expires and 10,000 requests hit the DB at once. Mitigate with a lock or early refresh.",
+          "say": "The stampede is the big one. A popular key expires and every concurrent request misses at the same instant, so they all hit the database simultaneously. You mitigate with a short-lived lock so exactly one request recomputes while the others wait or serve stale, or with probabilistic early expiration where each request has a small chance of refreshing before the actual expiry."
+        },
+        {
+          "point": "Add jitter to TTLs: identical TTLs set at deploy time expire together and create a synchronized stampede.",
+          "say": "Always add jitter to your T T Ls. If you populate a thousand keys during a deploy with an identical one-hour lifetime, they all expire in the same second an hour later and you get a synchronized thundering herd. Randomizing by ten or twenty percent spreads that out completely and costs one line."
+        },
+        {
+          "point": "Cache penetration: requests for keys that do not exist bypass the cache every time, cache the negative result.",
+          "say": "Penetration is the related problem: repeated requests for keys that do not exist miss the cache every time, so every one reaches the database. That is also an easy denial of service vector. Cache the negative result with a short T T L, or use a Bloom filter to reject impossible keys before touching the database at all."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "async function getUser(id: string): Promise<User | null> {\n const hit = await redis.get(`user:${id}`);\n if (hit) return hit === 'NULL'? null: JSON.parse(hit);\n\n // stampede guard: only one caller recomputes\n const lock = await redis.set(`lock:user:${id}`, '1', 'NX', 'PX', 5000);\n if (!lock) {\n await sleep(50);\n return getUser(id); // brief wait, then retry\n }\n try {\n const user = await db.users.findById(id);\n const ttl = 300 + Math.floor(Math.random() * 60); // jitter\n // cache the negative too, briefly, penetration guard\n await redis.setex(`user:${id}`, user? ttl: 30,\n user? JSON.stringify(user): 'NULL');\n return user;\n } finally {\n await redis.del(`lock:user:${id}`);\n }\n}",
+        "say": "This one function handles three failure modes and it is worth seeing them together. The NX lock means only the first caller recomputes and the rest briefly wait, no stampede. The random jitter on the T T L means these keys will not all expire together. And caching the null result for thirty seconds stops repeated requests for a nonexistent user from reaching the database every time. That is roughly the minimum I would want on any genuinely hot key."
+      },
+      "tradeoff": {
+        "point": "Trade-off: every cache is a second source of truth that can be wrong. Ask whether the DB query could just be made fast.",
+        "say": "The trade-off I would raise before adding any cache: every cache is a second source of truth that can be stale or wrong, plus a new dependency that can fail. So the first question is whether the underlying query could simply be made fast with an index or a rollup table. A cache that exists to hide a query nobody optimized is debt you pay every time the data is wrong and nobody can explain why."
+      }
+    },
+    {
+      "n": 14,
+      "id": "nosql-14",
+      "tag": "DynamoDB",
+      "question": "Explain DynamoDB's key model and the idea behind single-table design.",
+      "intuition": {
+        "line": "You can only ask questions the key was designed to answer, so the key design is the whole application.",
+        "say": "DynamoDB gives you predictable single-digit millisecond latency at essentially unlimited scale, and it charges you for that with an unusually rigid access model. You can look up by partition key, optionally with a condition on the sort key, and that is it. Anything else is a scan of the entire table, which is slow and expensive. So unlike a relational database where you design the data and then write queries, here you enumerate every query first and design a key that serves them. Single-table design takes that further: instead of one table per entity, you put everything in one table with generic key attributes, and use prefixed values so that related items share a partition. Then a customer and all their orders come back in one query, which is your join, achieved by physical co-location rather than by computation. It is genuinely powerful, and it is also rigid: a query pattern you did not anticipate can require a migration."
+      },
+      "headline": "Partition key decides placement, sort key decides ordering within it, and single-table design packs many entity types into one table to serve joins with one query.",
+      "points": [
+        {
+          "point": "Partition key is hashed to choose a physical partition; sort key orders items within that partition.",
+          "say": "The primary key has up to two parts. The partition key is hashed to decide which physical partition stores the item, which is how data is distributed. The sort key orders items within that partition, which is what makes range queries and prefix matching possible. Together they must be unique."
+        },
+        {
+          "point": "You can only Query by partition key (plus a sort key condition). Anything else is a Scan, which reads everything.",
+          "say": "You can only query efficiently by partition key, optionally with a condition on the sort key. Any other access is a scan, which reads the whole table and bills you for every item it touches. So the access patterns must be known before you design the table: that is the fundamental discipline and it is uncomfortable coming from SQL."
+        },
+        {
+          "point": "GSIs give alternative key schemas: effectively a separate replicated table, eventually consistent.",
+          "say": "Global secondary indexes let you query by a different key. Under the hood a G S I is a separate replicated copy of the data with its own keys and its own provisioned capacity, and it is eventually consistent, so you can write an item and read the index and not see it yet. That surprises people who expect index semantics from a relational database."
+        },
+        {
+          "point": "Single-table design: overload generic PK/SK attributes so one query returns several entity types together.",
+          "say": "Single-table design stores multiple entity types in one table using generic partition and sort key attributes with prefixed values. Because related items share a partition key, one query returns a customer and their orders together: the equivalent of a join, in a single request, at constant cost."
+        },
+        {
+          "point": "Hot partitions are the killer: one key taking disproportionate traffic throttles regardless of table capacity.",
+          "say": "The characteristic failure is a hot partition. Each partition has its own throughput ceiling, so one key receiving disproportionate traffic gets throttled even while the table as a whole is far below its provisioned capacity. That is confusing the first time: the metrics say you have headroom and requests are failing. Write sharding, appending a random suffix to the key, is the standard mitigation."
+        },
+        {
+          "point": "The honest take: single-table design is powerful and hard. It optimizes for known patterns and resists new ones.",
+          "say": "And the honest assessment, which A W S people now say publicly: single-table design is powerful and genuinely difficult, and it makes your data model rigid. Adding an access pattern you did not anticipate can require a new index or a migration of the whole table. For a small team with evolving requirements, that rigidity is often the wrong trade."
+        }
+      ],
+      "code": {
+        "lang": "js",
+        "content": "// one table, several entity types sharing a partition\n// PK              SK                    type\n// CUST#123        PROFILE               Customer\n// CUST#123        ORDER#2026-07-01#a1   Order\n// CUST#123        ORDER#2026-07-14#b2   Order\n// CUST#123        ADDRESS#home          Address\n\n// customer + their orders in ONE query\nawait ddb.query({\n  KeyConditionExpression: 'PK = :pk AND begins_with(SK, :sk)',\n  ExpressionAttributeValues: {':pk': 'CUST#123', ':sk': 'ORDER#'},\n});\n\n// hot partition fix: spread writes across N logical shards\nconst pk = `EVENT#${day}#${Math.floor(Math.random() * 10)}`;",
+        "say": "The sort key design is where the craft lives. Prefixing with the entity type means begins-with gives you just the orders. And embedding the date in the sort key means they come back in chronological order for free, so recent orders are a range query rather than a filter. Every one of those decisions had to be made before any data was written, which is the part that feels alien coming from SQL."
+      },
+      "tradeoff": {
+        "point": "Trade-off: DynamoDB gives predictable latency at any scale, in exchange for a data model you can barely change.",
+        "say": "The trade-off is predictability versus flexibility. DynamoDB delivers single-digit millisecond latency at essentially any scale with no servers to manage and no tuning: that is genuinely excellent and hard to match. You pay with a data model designed around fixed access patterns and expensive to evolve. Great fit for a well-understood high-scale workload; poor fit for a product still discovering what it is."
+      }
+    },
+    {
+      "n": 15,
+      "id": "nosql-15",
+      "tag": "Wide-column",
+      "question": "How is data modeling in Cassandra different from relational modeling?",
+      "intuition": {
+        "line": "You do not model the data and then query it: you list the queries and build a table for each one.",
+        "say": "Relational modelling teaches you to normalize: find the entities, eliminate duplication, and trust that you can join your way to any question later. Cassandra inverts every part of that. There are no joins, so you cannot assemble data at read time. There are no ad hoc queries, because you can only filter along the keys you designed. So the process is: write down every query your application will make, then create a table for each one, keyed exactly to serve it. If the same fact is needed by four queries, you write it to four tables, and that is not a compromise, it is the intended design, because Cassandra's log-structured storage makes writes extremely cheap. You are deliberately trading storage and write amplification for read performance and linear scalability. The mental shift is real, and the failure mode is trying to use it like a relational database and discovering that every interesting query requires ALLOW FILTERING, which is Cassandra telling you your model is wrong."
+      },
+      "headline": "Query-first: you write the queries, then design one table per query, duplicating data freely.",
+      "points": [
+        {
+          "point": "In relational you model entities then query. In Cassandra you enumerate queries, then build a table for each.",
+          "say": "The process is inverted. Relational modelling normalizes entities and trusts joins to answer questions later. Cassandra has no joins, so you enumerate the queries first and build a table per query. If you cannot list your queries in advance, Cassandra is the wrong database: that is not a limitation to work around, it is a prerequisite."
+        },
+        {
+          "point": "The primary key has two parts: partition key (which node) and clustering columns (sort order within the partition).",
+          "say": "The primary key has two roles. The partition key determines which node owns the data, so it is your unit of distribution and the thing every query must specify. The clustering columns define the sort order within that partition, which is what enables efficient range scans and ordered reads."
+        },
+        {
+          "point": "Denormalization is the norm: writing the same data to five tables is expected, because writes are cheap.",
+          "say": "Duplication is the intended design rather than a compromise. Cassandra's log-structured storage engine makes writes sequential and extremely cheap, so writing the same logical fact into five differently-keyed tables is standard practice. You are buying read performance with storage and write amplification, deliberately."
+        },
+        {
+          "point": "No joins, no aggregates across partitions, and ALLOW FILTERING is a warning sign, not a solution.",
+          "say": "There are no joins, and aggregation across partitions is not efficiently supported. If a query needs ALLOW FILTERING, that is Cassandra telling you the query does not match your data model: it will scan and it will not scale. I would treat that keyword as an error in code review, not a hint."
+        },
+        {
+          "point": "Tunable consistency per query: R + W > N gives strong consistency across a replication factor of N.",
+          "say": "Consistency is tunable per query through read and write consistency levels. If reads plus writes exceed the replication factor, you get strong consistency because the read and write quorums must overlap. Below that you get faster but potentially stale results. That is the CAP dial exposed directly on every statement."
+        },
+        {
+          "point": "Beware tombstones: deletes write markers, and reading a partition full of tombstones can time out entirely.",
+          "say": "The operational gotcha is tombstones. A delete does not remove data, it writes a marker, and those markers persist until compaction after the grace period. Reading a partition full of tombstones gets progressively slower and eventually fails outright. That is why queue-like workloads with heavy deletes are a known Cassandra anti-pattern."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "-- one table per query, same data duplicated\n\n-- Q1: messages in a room, newest first\nCREATE TABLE messages_by_room (\n room_id uuid, bucket text, created_at timeuuid, sender text, body text,\n PRIMARY KEY ((room_id, bucket), created_at)\n) WITH CLUSTERING ORDER BY (created_at DESC);\n\n-- Q2: messages by a user, a SECOND table, written at the same time\nCREATE TABLE messages_by_sender (\n sender text, created_at timeuuid, room_id uuid, body text,\n PRIMARY KEY ((sender), created_at)\n) WITH CLUSTERING ORDER BY (created_at DESC);",
+        "say": "Two tables holding the same messages, written together on every send. That is normal here, not a mistake. And note the bucket in the first partition key: partitions must stay bounded, with guidance around a hundred megabytes, so a busy chat room needs a time bucket like the month included in the partition key. Forgetting to bucket is how you create a partition that grows forever and eventually cannot be read at all."
+      },
+      "tradeoff": {
+        "point": "Trade-off: linear write scalability and no single point of failure, at the cost of query flexibility and duplication.",
+        "say": "The trade-off is stark and worth stating plainly. Cassandra gives you linear write scalability, multi-datacenter replication, and no single point of failure: genuinely excellent properties at scale. You pay with a rigid query-driven model, heavy duplication, application-managed consistency, and real operational complexity around compaction and tombstones. Choose it when write volume and availability genuinely demand it, not because the data looks vaguely like time series."
+      }
+    },
+    {
+      "n": 16,
+      "id": "nosql-16",
+      "tag": "Idempotency & locks",
+      "question": "How do you make an operation idempotent, and how would you implement a distributed lock?",
+      "intuition": {
+        "line": "Everything gets delivered twice eventually, so build things that are safe to run twice, rather than trying to prevent it.",
+        "say": "In a distributed system, at-least-once delivery is the norm. A request times out and the client retries, but the original actually succeeded. A message broker redelivers because the ack was lost. A user double-clicks. So the operation will run more than once, and the question is what you do about it. There are two strategies and one of them is much better. The weak one is to prevent concurrency with a lock, which adds latency, adds a dependency that can fail, and, as we will see, cannot actually guarantee mutual exclusion in a distributed system anyway. The strong one is to make the operation safe to run twice. Sometimes that is free: setting a status to shipped is naturally idempotent, while incrementing a counter is not. When it is not free, you use an idempotency key with a database uniqueness constraint doing the enforcement. Design for repetition rather than trying to prevent it, because you cannot prevent it."
+      },
+      "headline": "Prefer idempotency over locking, and know that a distributed lock is never a correctness guarantee, only an optimization.",
+      "points": [
+        {
+          "point": "At-least-once delivery is the norm: retries, redeliveries and duplicate clicks mean handlers run twice.",
+          "say": "Start from the reality that almost every distributed system delivers at least once. Timeouts get retried, brokers redeliver, users double-click, and load balancers replay. Your handler will run more than once, and no amount of careful client code changes that."
+        },
+        {
+          "point": "Idempotency key: the client sends a unique key, you store it with a unique constraint and return the first result.",
+          "say": "The standard mechanism is an idempotency key. The client generates a unique key per logical operation, you store it alongside the result, and a repeat request with the same key returns the stored result instead of executing again. That is exactly how Stripe's A P I works, and it is the pattern to name in an interview."
+        },
+        {
+          "point": "The uniqueness must be enforced by the database, not by a check in your code: a check is a race.",
+          "say": "Crucially, the uniqueness must be enforced by a database constraint, not by a select-then-insert in application code. That check has a race window and under concurrency both requests pass it. Let the unique index be the arbiter: it is the only thing that can decide atomically."
+        },
+        {
+          "point": "Natural idempotency is better: SET x = 5 is idempotent, INCREMENT x is not. Design operations that way.",
+          "say": "Better still is natural idempotency. Setting a value to a specific state is idempotent: do it five times, same result. Incrementing is not. So designing operations as declarative state transitions, set status to shipped, rather than as deltas, removes the problem entirely with no bookkeeping at all."
+        },
+        {
+          "point": "A Redis lock is SET key value NX PX ttl, released only if the value still matches, never a bare DEL.",
+          "say": "For a lock in Redis, the correct primitive is SET with NX and an expiry in one atomic command, never check-then-set, which is a race. And release must be conditional: a Lua script that verifies the value is still your unique token before deleting. A bare delete can release a lock that has already expired and been acquired by someone else."
+        },
+        {
+          "point": "Fencing tokens are the real fix: a monotonically increasing token the resource checks, rejecting stale holders.",
+          "say": "And here is the senior point. A distributed lock cannot guarantee mutual exclusion, because a process can be paused, by garbage collection, by a network delay, by the scheduler, past its lease expiry, and resume believing it still holds the lock. The only real protection is a fencing token: a monotonically increasing number that the downstream resource checks, so writes from a stale holder are rejected. Without that, your lock is an optimization, not a guarantee."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "// idempotency enforced by the DB, not by a check\nawait db.query(\n  `INSERT INTO payments (idempotency_key, amount, status)\n   VALUES ($1, $2, 'pending')\n   ON CONFLICT (idempotency_key) DO NOTHING\n   RETURNING id`, [key, amount]);\n// no row returned -> already processed, fetch and return the original result\n\n// Redis lock: atomic acquire\nconst token = crypto.randomUUID();\nconst ok = await redis.set(`lock:${id}`, token, 'NX', 'PX', 10_000);\n\n// release ONLY if we still hold it (atomic Lua)\nawait redis.eval(\n  `if redis.call('get', KEYS[1]) == ARGV[1]\n   then return redis.call('del', KEYS[1]) else return 0 end`,\n  1, `lock:${id}`, token);",
+        "say": "Two details separate a correct implementation from a broken one. The unique constraint doing the work rather than an application check: that is what makes it race-free. And the Lua script making release conditional and atomic. A plain DEL is the single most common bug in hand-rolled Redis locks: your lock expires, someone else acquires it, you finish and delete theirs, and now two processes hold it."
+      },
+      "tradeoff": {
+        "point": "Trade-off: locks reduce throughput and add a failure mode. Idempotent operations need neither.",
+        "say": "The trade-off to leave them with: a lock serializes work, adds latency to every operation, and introduces a new failure mode when the lock service is unavailable, and then you have to decide whether to fail open or closed, both of which are bad. An idempotent operation needs none of that: it can run concurrently and repeatedly and still be correct. So I reach for idempotency first and locks only when the operation genuinely cannot be made idempotent."
+      }
+    },
+    {
+      "n": 17,
+      "id": "nosql-17",
+      "tag": "Graph databases",
+      "question": "When is a graph database the right choice over relational tables with foreign keys?",
+      "intuition": {
+        "line": "In SQL every hop is a join that gets more expensive. In a graph every hop is a pointer, and the cost stays flat.",
+        "say": "Relational databases can absolutely model a graph: a friendship table with two foreign keys is a graph. The difference is what a traversal costs. In SQL, going one hop is a join: look up an index, find matching rows. Going four hops is four joins, and each one multiplies the intermediate result, so the cost compounds and the planner struggles. In a graph database, nodes hold direct physical pointers to their neighbours, that is called index-free adjacency, so following a relationship is a pointer dereference. The cost per hop is roughly constant, and independent of how big the total dataset is. Which means the decision rule is about depth and variability, not about whether your data has relationships. All data has relationships. Graph databases pay off when traversals are deep, when the depth is not known in advance, or when the paths themselves are what you are analysing."
+      },
+      "headline": "When relationships are the data and traversals are deep or variable-length: that is where joins fall apart.",
+      "points": [
+        {
+          "point": "Graph DBs store direct pointers between nodes, so traversing an edge is a pointer hop, not an index lookup.",
+          "say": "The structural difference is index-free adjacency. A graph database stores direct physical references between connected nodes, so following a relationship is a pointer dereference rather than an index lookup. That is the entire performance argument, and everything else follows from it."
+        },
+        {
+          "point": "Cost per hop is roughly constant in a graph; each additional JOIN in SQL multiplies the work.",
+          "say": "So the cost per hop is roughly constant and independent of total dataset size, whereas each additional self join in SQL multiplies the intermediate result set. A four-hop query that takes milliseconds in a graph can take minutes in a relational database holding exactly the same data."
+        },
+        {
+          "point": "The clincher is variable-length paths: 'anywhere from 1 to 6 hops' is one clause in Cypher, painful in SQL.",
+          "say": "The clearest signal is variable-length traversal. Find everyone connected within one to six hops is a single clause in Cypher. In SQL it is a recursive C T E that you have to write carefully, bound manually, and guard against cycles, and it will be slow. When you see that requirement, a graph database is worth considering."
+        },
+        {
+          "point": "Real uses: fraud rings, recommendations, access control hierarchies, network topology, knowledge graphs.",
+          "say": "The workloads where this pays off are fraud ring detection, recommendation engines, permission and organizational hierarchies, network and dependency topology, supply chains, and knowledge graphs: increasingly as structured context for language models."
+        },
+        {
+          "point": "Properties live on edges too, so 'knows since 2019 with weight 0.8' is native, not a join table with columns.",
+          "say": "Edges carry types and properties, so a relationship like knows-since-twenty-nineteen with a strength weight is first-class. In relational modelling that is a join table with extra columns, which works and makes every traversal query heavier and harder to read."
+        },
+        {
+          "point": "Be honest: for 2-hop queries with a known depth, Postgres with good indexes is usually fine and simpler.",
+          "say": "And be honest about the boundary, because overselling this is a bad look. For one or two hop queries with a known depth, a well-indexed relational database is perfectly fast and far simpler to operate. The graph database earns its place when depth is variable, when paths themselves matter, or when the graph structure is the thing you are analysing."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "-- Cypher: variable-length path, 1 to 4 hops, shortest first\n-- MATCH p = shortestPath(\n--   (a:User {id: $id})-[:KNOWS*1..4]-(b:User {id: $target})\n-- ) RETURN p\n\n-- The SQL equivalent: recursive CTE, manual depth + cycle guard\nWITH RECURSIVE reachable AS (\n  SELECT friend_id AS id, 1 AS depth, ARRAY[user_id] AS path\n  FROM friendships WHERE user_id = $1\n  UNION ALL\n  SELECT f.friend_id, r.depth + 1, r.path || f.user_id\n  FROM friendships f JOIN reachable r ON f.user_id = r.id\n  WHERE r.depth < 4 AND NOT f.user_id = ANY(r.path)\n)\nSELECT DISTINCT id FROM reachable;",
+        "say": "Compare the two directly. The Cypher is one line, and the engine handles cycle detection and shortest-path selection natively. The SQL works, and you are hand-implementing traversal, cycle detection with a path array, and a manual depth bound, and performance degrades sharply as the graph grows, because each level is another join against a growing intermediate result."
+      },
+      "tradeoff": {
+        "point": "Trade-off: another database to operate, a query language nobody knows, and weaker tooling. Justify it with a real traversal need.",
+        "say": "The trade-off is operational and organizational rather than technical. It is another database to run, back up and monitor, a query language most of your team does not know, and a smaller ecosystem for tooling, hosting and hiring. I would justify it with a specific traversal workload that is genuinely painful in SQL, not with the observation that our data has relationships, because that is true of every dataset ever."
+      }
+    },
+    {
+      "n": 18,
+      "id": "nosql-18",
+      "tag": "Vector search",
+      "question": "What is a vector database and how does similarity search actually work?",
+      "intuition": {
+        "line": "Turn meaning into coordinates, and 'similar' becomes 'close together'.",
+        "say": "Keyword search matches characters. If someone searches for laptop and your document says notebook computer, keyword search finds nothing, even though they mean the same thing. Embeddings solve that by converting text into a list of numbers, a point in a space of maybe fifteen hundred dimensions, positioned so that things with similar meaning land near each other. Now finding related documents is a geometry problem: which points are closest to this one? That is the whole idea, and it is what powers semantic search and retrieval augmented generation. The catch is that comparing against every point is linear, and with ten million documents that is far too slow. So real systems use approximate nearest neighbour indexes, which find almost all the closest points, much faster. Note the word approximate: you are explicitly trading a little accuracy for a lot of speed, and recall becomes a number you tune rather than a guarantee."
+      },
+      "headline": "Text becomes a high-dimensional embedding, and search means finding the nearest vectors: approximately, because exact is too slow.",
+      "points": [
+        {
+          "point": "An embedding model maps text or images to a vector where semantic similarity becomes geometric closeness.",
+          "say": "An embedding model maps text, images or audio into a vector of several hundred to a few thousand dimensions, positioned so that semantically similar inputs land close together. That is what makes search by meaning possible rather than search by exact characters."
+        },
+        {
+          "point": "Similarity is cosine distance or dot product: cosine ignores magnitude and is the usual default for text.",
+          "say": "Similarity is measured with cosine distance, dot product, or Euclidean distance. Cosine is the usual default for text because it compares direction and ignores magnitude, which is what most embedding models are trained for. Using the wrong metric for your model silently degrades result quality without producing any error."
+        },
+        {
+          "point": "Exact nearest neighbour is O(n) per query, so real systems use ANN indexes: HNSW or IVFFlat.",
+          "say": "Exact nearest neighbour means comparing against every vector, which is linear and far too slow at scale. So production systems use approximate nearest neighbour indexes. H N S W builds a navigable small-world graph you can traverse toward the answer. I V F Flat clusters the vectors and searches only the nearest clusters."
+        },
+        {
+          "point": "That means recall is a tunable: you trade a small amount of accuracy for a large amount of speed.",
+          "say": "The key consequence is that recall becomes a tuning parameter rather than a guarantee. You are explicitly trading a small amount of accuracy for a large speedup, and you control it with parameters like ef search in H N S W. Being able to say that shows you understand these are approximate indexes, which many candidates do not realize."
+        },
+        {
+          "point": "Hybrid search wins in practice: combine vector similarity with BM25 keyword search and rerank the union.",
+          "say": "In practice hybrid search beats pure vector search consistently. Semantic search misses exact identifiers, product codes, names and rare terms: precisely the things keyword search nails. So you run both, fuse the results with something like reciprocal rank fusion, and optionally rerank the top results with a cross-encoder for quality."
+        },
+        {
+          "point": "You often do not need a dedicated vector DB: pgvector keeps embeddings next to your relational data.",
+          "say": "And the pragmatic point: for many workloads you do not need a dedicated vector database. Pgvector keeps embeddings alongside your relational data, so you can filter by tenant, permissions and date in the same query as the similarity search. That metadata filtering is exactly where standalone vector stores are weakest."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "CREATE EXTENSION vector;\nALTER TABLE chunks ADD COLUMN embedding vector(1536);\n\n-- HNSW: better recall/speed, slower to build than IVFFlat\nCREATE INDEX ON chunks USING hnsw (embedding vector_cosine_ops);\n\n-- similarity + real SQL filtering in ONE query\nSELECT id, content, 1 - (embedding <=> $1) AS similarity\nFROM chunks\nWHERE tenant_id = $2 AND created_at > now() - interval '1 year'\nORDER BY embedding <=> $1\nLIMIT 10;\n\n-- <=> cosine   <#> inner product   <-> L2",
+        "say": "The WHERE clause is the entire argument for pgvector. Filtering by tenant and date alongside the similarity search, with the query planner deciding the strategy, is genuinely hard in a standalone vector store: there, metadata filtering is often applied after the vector search, which means if none of your top hundred results belong to that tenant, you get nothing back. Being able to combine both in one query is a real advantage."
+      },
+      "tradeoff": {
+        "point": "Trade-off: embeddings are expensive to compute and go stale when you change models, a re-embed is a full migration.",
+        "say": "The trade-off people underestimate is model lock-in. Embeddings from different models are not comparable at all, so upgrading your embedding model means re-embedding your entire corpus, which for millions of documents is real money and real time. Plan for versioned embeddings and a migration path from day one, rather than discovering it when a better model ships and you cannot adopt it."
+      }
+    },
+    {
+      "n": 19,
+      "id": "nosql-19",
+      "tag": "Search engines",
+      "question": "How does Elasticsearch work, and why not just use SQL LIKE or full-text search?",
+      "intuition": {
+        "line": "A database tells you whether a row matches. A search engine tells you which results are best.",
+        "say": "That difference is the whole thing. A LIKE query gives you a boolean: this row contains the string or it does not. And for search, that is not the product: ranking is the product. Users type three words and expect the most relevant result first, with typos forgiven and plurals matched. A search engine gives you that through two mechanisms. The inverted index maps each term to the documents containing it, so lookup is instant regardless of corpus size. And the analysis chain transforms text before indexing: tokenizing, lowercasing, stemming so running matches run, removing stop words, expanding synonyms. Then B M twenty-five scores each match by how often the term appears and how rare it is overall. That is why searching for running shoes finds a document about run shoe and ranks it above one that mentions running once in a footnote. No LIKE query will ever do that."
+      },
+      "headline": "An inverted index maps terms to documents, plus analysis and relevance scoring that a LIKE query cannot approximate.",
+      "points": [
+        {
+          "point": "An inverted index maps each term to the list of documents containing it: the opposite of a row-oriented table.",
+          "say": "The core structure is the inverted index. Instead of documents pointing to their words, every term points to the list of documents containing it, along with positions for phrase matching. So finding all documents containing a word is a lookup, not a scan, no matter how large the corpus."
+        },
+        {
+          "point": "Analysis is the real value: tokenizing, lowercasing, stemming, stop words, synonyms, and language rules.",
+          "say": "The analysis chain is where most of the real value sits. Text is tokenized, lowercased, stemmed so running matches run, stripped of stop words, expanded with synonyms, and processed with language-specific rules. That is why a search for running shoes finds run shoe, no amount of LIKE will do that."
+        },
+        {
+          "point": "Relevance scoring with BM25 ranks results by term frequency and rarity: LIKE gives you a boolean.",
+          "say": "Then there is scoring. B M twenty-five ranks documents by how often the term appears, weighted by how rare that term is across the whole corpus, and normalized by document length. A LIKE query gives you yes or no with no ordering, and for search, the ordering is the product."
+        },
+        {
+          "point": "Also: fuzzy matching for typos, autocomplete, faceted aggregations, and highlighting, all built in.",
+          "say": "On top of that you get typo tolerance through edit distance, autocomplete via prefix and n-gram analyzers, faceted aggregations for filter counts in the sidebar, and result highlighting. Rebuilding one of those in SQL is feasible; rebuilding all of them is a project."
+        },
+        {
+          "point": "It is near-real-time, not real-time: documents become searchable after a refresh, typically ~1s.",
+          "say": "One property to know: Elasticsearch is near real time, not real time. New documents become searchable after a refresh, which defaults to about one second. So write-then-immediately-search does not reliably work, and designing around that, usually by reading from your database for the just-written case, matters."
+        },
+        {
+          "point": "Never make it the source of truth: it is a derived index you must be able to rebuild from the database.",
+          "say": "And the rule I would state firmly: Elasticsearch is a derived index, never the source of truth. Your durable data lives in a database and the search index is rebuildable from it. Teams that treat it as primary storage eventually lose data to a mapping change, a failed reindex, or a cluster problem, and then discover there is nothing to rebuild from."
+        }
+      ],
+      "code": {
+        "lang": "json",
+        "content": "{\n  \"query\": {\n    \"bool\": {\n      \"must\": [{\n        \"multi_match\": {\n          \"query\": \"wireles headphones\",\n          \"fields\": [\"title^3\", \"description\"],\n          \"fuzziness\": \"AUTO\"\n        }\n      }],\n      \"filter\": [\n        {\"term\":  {\"in_stock\": true}},\n        {\"range\": {\"price\": {\"lte\": 200}}}\n      ]\n    }\n  },\n  \"aggs\": {\"by_brand\": {\"terms\": {\"field\": \"brand.keyword\"}}}\n}",
+        "say": "Three things worth pointing out. The caret three boosts title matches three times over description, which is how you encode that a match in the title matters more. Fuzziness auto handles the typo in wireles. And crucially, the filters are in the filter clause rather than must: filters do not contribute to the relevance score and are cacheable, so putting them in the wrong place costs performance and distorts your ranking."
+      },
+      "tradeoff": {
+        "point": "Trade-off: Postgres full-text search is often enough. Elasticsearch is a cluster to operate and a sync pipeline to maintain.",
+        "say": "The trade-off is operational. Postgres full text search with tsvector and G I N indexes handles a surprising amount, stemming, ranking, prefix matching, with zero extra infrastructure and no synchronization to maintain. Elasticsearch is a cluster to run and a pipeline that will drift out of sync at some point. I would start with Postgres and move when relevance quality or scale genuinely demands it, not before."
+      }
+    },
+    {
+      "n": 20,
+      "id": "nosql-20",
+      "tag": "Dual writes & outbox",
+      "question": "You need to write to the database and publish an event. How do you avoid the dual-write problem?",
+      "intuition": {
+        "line": "You cannot write to two systems atomically, so write to one, and let it carry the other.",
+        "say": "Here is the problem, and it is unavoidable rather than a mistake anyone made. You save an order to your database and then publish an OrderPlaced event to your broker. If the publish fails, the order exists and nobody downstream knows, no email, no inventory update. So you try the other order: publish first, then save. Now if the save fails, you announced an order that does not exist, and downstream services act on a fiction. There is no ordering that works, because you are writing to two independent systems and there is no transaction spanning them. The insight that solves it is to stop writing to two systems. Write the event into a table in the same database, in the same transaction as the business change. Now it is one atomic write. A separate process reads that table and publishes. The event exists if and only if the order committed, which is exactly the guarantee you wanted."
+      },
+      "headline": "You cannot write atomically to two systems, so write the event into the same transaction and relay it afterwards.",
+      "points": [
+        {
+          "point": "The dual-write problem: DB commits then the broker publish fails, or vice versa. There is no atomicity across systems.",
+          "say": "The dual-write problem is that you cannot atomically write to two independent systems. Commit the database then fail to publish, and downstream never learns. Publish then fail to commit, and you announced something that never happened. And no ordering of the two operations fixes it: that is what makes it a genuine problem rather than sloppy code."
+        },
+        {
+          "point": "Two-phase commit is the textbook answer and is almost never used: it is slow and blocks on coordinator failure.",
+          "say": "The textbook answer is two-phase commit, and it is almost never used in practice. It requires every participant to support the protocol, which most brokers and H T T P services do not. It is slow. And if the coordinator fails between the prepare and commit phases, participants are left blocked holding locks with no way to resolve."
+        },
+        {
+          "point": "Transactional outbox: insert the event into an outbox table inside the same DB transaction as the business write.",
+          "say": "The transactional outbox is the practical solution. You insert the event into an outbox table in the very same database transaction as the business change. Now it is one atomic write to one system, and the event exists if and only if the business change committed. The dual write is gone by construction."
+        },
+        {
+          "point": "A relay then reads the outbox and publishes: by polling, or ideally via change data capture on the WAL.",
+          "say": "A separate relay process then reads unsent rows from the outbox and publishes them to the broker, marking them sent. You can poll the table, which is simple and adds query load, or tail the write-ahead log with change data capture using something like Debezium, which is lower latency and adds no query load at all."
+        },
+        {
+          "point": "This gives at-least-once delivery, never exactly-once, so consumers must be idempotent. No exceptions.",
+          "say": "This gives at-least-once delivery, not exactly-once. The relay can crash after publishing and before marking the row sent, so the event goes out twice. Consumers must therefore be idempotent: that requirement does not go away, and any design claiming exactly-once is hiding idempotency somewhere in the details."
+        },
+        {
+          "point": "The inverse is the inbox pattern: record processed message IDs to deduplicate on the consumer side.",
+          "say": "The mirror image on the consuming side is the inbox pattern: record the identifier of each processed message in the same transaction as its side effects. A redelivery then finds the id already recorded and skips the work. Outbox on the way out, inbox on the way in: that pair covers most event-driven consistency needs."
+        }
+      ],
+      "code": {
+        "lang": "sql",
+        "content": "BEGIN;\n  INSERT INTO orders (id, customer_id, total) VALUES ($1, $2, $3);\n  INSERT INTO outbox (id, aggregate_id, type, payload, created_at)\n  VALUES (gen_random_uuid(), $1, 'OrderPlaced', $4, now());\nCOMMIT;   -- both or neither. One system, one transaction.\n\n-- relay: claim a batch without blocking other workers\nUPDATE outbox SET sent_at = now()\nWHERE id IN (\n  SELECT id FROM outbox WHERE sent_at IS NULL\n  ORDER BY created_at LIMIT 100 FOR UPDATE SKIP LOCKED\n) RETURNING *;\n\n-- consumer side: inbox dedupe\nINSERT INTO processed (message_id) VALUES ($1) ON CONFLICT DO NOTHING;",
+        "say": "The first block is the whole idea in four lines: two inserts, one transaction, both or neither. And the relay query uses FOR UPDATE SKIP LOCKED so multiple relay instances can run in parallel, each claiming a distinct batch without blocking each other. That is the same pattern as the job queue, and it is what lets the outbox scale horizontally rather than being a single-threaded bottleneck."
+      },
+      "tradeoff": {
+        "point": "Trade-off: the outbox adds a table, a relay, and ordering caveats, but it is the only pattern that is actually correct.",
+        "say": "The trade-off is added moving parts: an extra table, a relay process to operate and monitor, some publish latency, and care around ordering, parallel relays can reorder events unless you partition by aggregate id. But compare that to the alternative, which is a dual write that is silently wrong some fraction of the time and produces bugs nobody can reproduce. For events that matter, the outbox is the only design I would defend."
+      }
+    }
+  ]
+}

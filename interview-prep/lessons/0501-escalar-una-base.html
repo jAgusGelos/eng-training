@@ -1,0 +1,521 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 51 · Escalar una base de datos</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/databases-viz.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 51 · Databases</p>
+    <h1>Escalar una base de datos</h1>
+    <p class="standfirst">La pregunta parece pedir arquitectura y en realidad pide criterio de
+      orden. Hay seis escalones, cada uno compra alrededor de un orden de magnitud y cuesta un
+      salto de complejidad. Saber cuál viene primero vale más que saber cómo se hace el último.</p>
+    <div class="meta-row">
+      <span>18 minutos</span>
+      <span>Corpus: <code>databases-01</code>, <code>databases-02</code>,
+        <code>databases-04</code>, <code>databases-06</code></span>
+      <span>Números medidos en PostgreSQL 16.13, 16 cores</span>
+    </div>
+  </header>
+
+  <h2 id="gancho">La respuesta que descalifica</h2>
+
+  <p>Te preguntan cómo escalarías una base y arrancás por sharding. Es la respuesta que da
+    todo el mundo y es la que peor puntúa, porque sharding es el <em>último</em> escalón y el
+    único que te cambia cómo escribís código. Contestar eso primero dice que nunca tuviste que
+    operarlo.</p>
+
+  <p>Lo que el entrevistador quiere escuchar es una escalera. Seis pasos, del más barato al más
+    caro, con la capacidad de plantarte en el que alcanza. Esa última parte es la que separa una
+    respuesta de manual de una respuesta de alguien que pagó la factura.</p>
+
+  <aside class="side">Esta es de las pocas preguntas donde <strong>el orden es la
+    respuesta</strong>. Podés no saber cómo se implementa hashing consistente y contestarla bien.
+    No podés saber implementarlo y arrancar por ahí.</aside>
+
+  <div class="callout key">
+    <span class="label">Con qué salís de esta lección</span>
+    <p>Podés recorrer los seis escalones en orden, decir qué compra y qué cuesta cada uno, y
+      justificar dónde te plantarías con números en vez de con intuición. Y sabés defender el
+      escalón que se saltea siempre, que es el paso cero.</p>
+  </div>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de leer: decí en voz alta, en orden, todas las formas de escalar una
+      base que se te ocurran. Sin pensarlas mucho. Después fijate en qué posición pusiste
+      sharding.</p>
+    <button class="reveal-btn">Ya lo dije</button>
+    <div class="hidden-body">
+      <p>Si sharding te salió entre las primeras tres, no es que sepas de más: es que la palabra
+        es la más memorable de la lista y por eso viene primero a la cabeza. El orden real está
+        gobernado por el costo, y el de sharding es el costo más alto de la lista.</p>
+      <p>Guardá tu lista mental. Al final de la lección compará cuántos de los seis escalones te
+        faltaron, sobre todo el primero.</p>
+    </div>
+  </div>
+
+  <h2 id="escalera">La escalera, en orden</h2>
+
+  <p>Los seis, con el criterio de por qué están en ese orden y no en otro:</p>
+
+  <ol class="beat-index">
+    <li>Arreglar las queries</li>
+    <li>Connection pooling</li>
+    <li>Cache</li>
+    <li>Escalar vertical</li>
+    <li>Réplicas de lectura</li>
+    <li>Particionar, y recién ahí shardear</li>
+  </ol>
+
+  <h3>Paso cero: arreglar el workload</h3>
+
+  <p>La mayoría de los "necesitamos escalar" son un índice que falta o un N+1. Antes de comprar
+    hardware, mirás qué queries consumen el tiempo de la base. La trampa está en el criterio que
+    aplicás: se ordena por tiempo <strong>total acumulado</strong>, no por tiempo medio.</p>
+
+  <p>Lo medí. Levanté una hora de tráfico sintético: un reporte mensual pesado, más 300.000
+    lookups por id de los que hace cualquier endpoint.</p>
+
+  <div class="dbbars full">
+    <p class="dbbars-title">pg_stat_statements, mismo período, dos ordenamientos</p>
+    <div class="dbbar warn" style="--w:100%">
+      <span class="k">por media</span><span class="bar"></span>
+      <span class="v">reporte: 912,857 ms · 1 llamada</span>
+    </div>
+    <div class="dbbar mark" style="--w:100%">
+      <span class="k">por total</span><span class="bar"></span>
+      <span class="v">lookup: 1873 ms · 300.000 llamadas</span>
+    </div>
+    <p class="dbbars-note">El lookup tarda <strong>0,006 ms</strong>. Ordenado por media aparece
+      último y no lo mirás nunca. Ordenado por total consume más del doble que el reporte, que
+      es el que tu intuición te manda a optimizar.</p>
+  </div>
+
+  <p>Ese es el paso cero y es gratis. Arreglar una query top puede sacarte el problema entero de
+    encima sin agregar una sola pieza de infraestructura.</p>
+
+  <h3>Paso uno: connection pooling</h3>
+
+  <p>Postgres usa <strong>un proceso del sistema operativo por conexión</strong>. No un thread,
+    un proceso. Eso tiene dos consecuencias que se preguntan seguido.</p>
+
+  <p>La primera es memoria. Abrí 95 conexiones que no hacen absolutamente nada y medí el
+    container antes y después: de 157 MiB a 292,3 MiB. Da <strong>1,42 MB por conexión
+    inactiva</strong>. Con dos mil conexiones de instancias autoescaladas son casi tres gigas de
+    RAM gastados en procesos dormidos, antes de que ninguno ejecute una query.</p>
+
+  <p>La segunda es que hay un techo duro, y cuando lo tocás no se degrada: se cae. Con
+    <code>max_connections = 100</code> y 98 backends abiertos, la app recibe esto:</p>
+
+  <pre><code>FATAL:  remaining connection slots are reserved for
+        roles with the SUPERUSER attribute</code></pre>
+
+  <p>Fijate que dice <em>reserved for superuser</em>. Postgres guarda tres slots
+    (<code>superuser_reserved_connections</code>) para que un DBA pueda entrar a apagar el
+    incendio. Lo comprobé: con la app ya rebotando, mi conexión de superuser entró sin
+    problema. Es una decisión de diseño amable y también la razón por la que el gráfico de
+    conexiones parece sano hasta el segundo exacto en que todo se cae.</p>
+
+  <div class="callout trap">
+    <span class="label">La cuenta que se saltea</span>
+    <p>El pool se configura <strong>por instancia</strong>. Veinte instancias con
+      <code>max: 20</code> son cuatrocientas conexiones contra tu base, no veinte. Multiplicá
+      siempre antes de mirar <code>max_connections</code>.</p>
+  </div>
+
+  <p>Ahora, ¿cuánto cuesta de verdad no reusar la conexión? Corrí pgbench dos veces con la misma
+    carga: una reusando la conexión, otra con <code>-C</code>, que reconecta en cada
+    transacción.</p>
+
+  <div class="dbvs full">
+    <div class="win">
+      <h4>Conexión reusada</h4>
+      <span class="big">93.143 tps</span>
+      <p>Latencia 0,086 ms. Es el mismo trabajo, la misma máquina, la misma query.</p>
+    </div>
+    <div class="lose">
+      <h4>Reconecta siempre</h4>
+      <span class="big">1.970 tps</span>
+      <p>Latencia 4,059 ms. Cuarenta y siete veces menos throughput solo por abrir la conexión.</p>
+    </div>
+  </div>
+
+  <p>Una nota de honestidad sobre el corpus: dice que abrir una conexión cuesta veinte a
+    cincuenta milisegundos. Sobre loopback y sin TLS medí <strong>3,97 ms</strong>. El número
+    del corpus es el de una conexión con red real y negociación TLS de por medio, que es el caso
+    normal en producción, pero conviene saber que el piso local es un orden de magnitud menor.
+    Si en una entrevista tirás "cincuenta milisegundos" y te repreguntan, la respuesta buena es
+    "depende de si hay red y TLS en el medio".</p>
+
+  <p>Para Postgres el pooler externo es PgBouncer, con tres modos. <strong>Session</strong> te
+    da la conexión durante toda tu sesión, es el más seguro y el que peor poolea.
+    <strong>Transaction</strong> la devuelve al pool cuando termina cada transacción y da la
+    mejor relación de pooling. <strong>Statement</strong> es por sentencia y rompe cualquier
+    transacción de varias sentencias.</p>
+
+  <p>El costo de transaction mode es lo que hay que saber decir: rompe todo lo que dependa de
+    estado de sesión. Prepared statements del lado del server, variables de sesión,
+    <code>LISTEN/NOTIFY</code>, tablas temporales, advisory locks de sesión. Muchos ORMs usan
+    prepared statements por default, así que o los configurás o vas a ver errores raros justo
+    cuando sube la carga.</p>
+
+  <h3>La curva que hay que tener en la cabeza</h3>
+
+  <p>El corpus afirma que pasado cierto punto más conexiones <em>reducen</em> el throughput
+    total. Lo probé con pgbench en 16 cores, barriendo de 1 a 400 clientes.</p>
+
+  <div class="dbbars full">
+    <p class="dbbars-title">throughput, pgbench read-write, 16 cores</p>
+    <div class="dbbar" style="--w:8%"><span class="k">1 cliente</span><span class="bar"></span><span class="v">333 tps · 3,0 ms</span></div>
+    <div class="dbbar" style="--w:33%"><span class="k">8 clientes</span><span class="bar"></span><span class="v">1434 tps · 5,6 ms</span></div>
+    <div class="dbbar" style="--w:58%"><span class="k">16 clientes</span><span class="bar"></span><span class="v">2527 tps · 6,3 ms</span></div>
+    <div class="dbbar mark" style="--w:76%"><span class="k">32 clientes</span><span class="bar"></span><span class="v">3318 tps · 9,6 ms</span></div>
+    <div class="dbbar" style="--w:90%"><span class="k">64 clientes</span><span class="bar"></span><span class="v">3924 tps · 16,3 ms</span></div>
+    <div class="dbbar" style="--w:98%"><span class="k">128 clientes</span><span class="bar"></span><span class="v">4258 tps · 30,1 ms</span></div>
+    <div class="dbbar good" style="--w:100%"><span class="k">256 clientes</span><span class="bar"></span><span class="v">4355 tps · 58,8 ms</span></div>
+    <div class="dbbar bad" style="--w:95%"><span class="k">400 clientes</span><span class="bar"></span><span class="v">4134 tps · 96,8 ms</span></div>
+    <p class="dbbars-note">El throughput sí baja, pero recién en 400 clientes. La fórmula
+      clásica de <code>2 × cores</code> daba 32, y ahí el throughput todavía sube.</p>
+  </div>
+
+  <div class="callout note">
+    <span class="label">Lo que el corpus dice de más</span>
+    <p>La afirmación "pasado el core count el throughput cae" no se sostuvo. Lo que sí se
+      sostiene, y es más útil, es esto: <strong>de 32 a 256 clientes el throughput sube 31 % y
+      la latencia se multiplica por 6,1</strong>. Dejás de comprar throughput y empezás a
+      comprar latencia, con la misma plata.</p>
+    <p>Por eso un pool chico es mejor feedback que uno grande. El pool grande convierte "las
+      queries están lentas" en "todos esperan un poco más", que es un problema mucho más difícil
+      de ver en un dashboard. Prefiero rechazar carga de forma explícita que degradarme en
+      silencio, y esa es una posición discutible que conviene poder defender.</p>
+  </div>
+
+  <h3>Pasos dos y tres: cache y vertical</h3>
+
+  <p>Cache saca del medio las lecturas calientes y repetidas. Suele ser un puñado de queries el
+    que explica la mayoría de la carga: la misma página de producto, el mismo lookup de config.
+    Lo que comprás es alivio inmediato; lo que pagás es que desde ese momento todo dato que
+    mostrás puede estar viejo, y tenés que decidir cuánto.</p>
+
+  <p>Escalar vertical está subestimado y es el escalón con mejor relación entre lo que compra y
+    lo que cuesta, porque cuesta plata y no tiempo de ingeniería. El tiempo de ingeniería casi
+    siempre es el recurso más caro de los dos. En la máquina de estas mediciones, 16 cores
+    comunes dieron 4355 tps sostenidos. Mucha gente arma un sistema distribuido para cargas que
+    entran holgadas ahí.</p>
+
+  <h3>Paso cuatro: réplicas de lectura</h3>
+
+  <p>Reparten lecturas. No hacen nada por las escrituras: cada write sigue pasando por un solo
+    primario. Decir esto sin que te lo pregunten suma, porque es el error de concepto más común
+    del tema.</p>
+
+  <p>Y traen lag. Armé una réplica de streaming de verdad y medí el atraso mientras 32 clientes
+    escribían: entre <strong>68 kB y 181 kB</strong> de WAL sin aplicar, sobre loopback. En una
+    réplica en otra región, con red real, ese número es otro.</p>
+
+  <div class="callout trap">
+    <span class="label">Medí el lag en bytes, no en segundos</span>
+    <p>Con la base <em>en reposo</em> medí 48 bytes de atraso y sin embargo
+      <code>replay_lag</code> reportaba <strong>0,213 segundos</strong>. Bajo carga real, con
+      181 kB de atraso, reportaba 0,010 s. O sea: el lag en tiempo daba <em>peor</em> justo
+      cuando no pasaba nada.</p>
+    <p>La razón es que <code>replay_lag</code> mide la antigüedad del último registro aplicado.
+      Si nadie escribe hace rato, ese número crece solo sin que haya atraso real. Por eso se
+      alerta sobre <code>pg_wal_lsn_diff</code> en bytes.</p>
+    <pre><code>SELECT client_addr, state,
+       pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn) AS lag_bytes
+FROM pg_stat_replication;</code></pre>
+  </div>
+
+  <p>Sobre sincronía: con replicación <strong>asíncrona</strong> el primario confirma al cliente
+    y después manda el log, así que existe una ventana donde un write confirmado vive en una
+    sola máquina. Si el primario muere ahí, ese write se perdió y el cliente ya vio su
+    confirmación. Con <strong>síncrona</strong> el commit espera a que al menos una réplica
+    confirme, no perdés nada en un failover, y pagás un round trip de red en cada escritura.</p>
+
+  <p>El punto medio práctico es quórum: <code>ANY 1 (replica_a, replica_b, replica_c)</code>.
+    Esperás a cualquiera de las tres en vez de a una en particular, así una réplica lenta no
+    frena todas las escrituras del sistema.</p>
+
+  <div class="callout note">
+    <span class="label">El experimento que no me salió</span>
+    <p>Quise mostrar una lectura vieja en la réplica: escribir en el primario y leer al toque en
+      la réplica. Con 64 clientes escribiendo al mismo tiempo hice veinte intentos y obtuve
+      <strong>cero lecturas viejas</strong>. Sobre loopback, la réplica aplicaba más rápido de
+      lo que yo tardaba en abrir la segunda conexión.</p>
+    <p>Tuve que forzarlo con <code>recovery_min_apply_delay = '3s'</code> para verlo: primario
+      21 filas, réplica 20, y converge a los cuatro segundos. Me parece más útil contarlo así
+      que fabricar un ejemplo, porque enseña dónde vive el problema de verdad: no en el
+      mecanismo, sino en la <strong>distancia y la carga</strong>. Una réplica en la misma
+      máquina casi no tiene lag; una en otro continente, con la base ocupada, sí. Si en una
+      entrevista te preguntan cuánto lag hay, la respuesta correcta empieza con "depende de
+      dónde está la réplica".</p>
+  </div>
+
+  <h3>Pasos cinco y seis: particionar y shardear</h3>
+
+  <p>Particionar es dividir una tabla adentro de la misma base. Seguís teniendo joins y
+    transacciones. Lo que ganás sobre todo es retención barata, que lo mido en detalle en la
+    <a href="0503-como-guarda-los-bytes.html">lección 53</a>.</p>
+
+  <p>Shardear es repartir entre máquinas, y es lo último porque es lo único que te cambia el
+    modelo de programación: sin joins entre shards, sin transacciones entre shards, y un
+    problema de rebalanceo que es tuyo para siempre.</p>
+
+  <h2 id="hashing">Hashing consistente, que es cómo se coloca lo shardeado</h2>
+
+  <p>Si repartís claves con <code>hash(key) % N</code>, cambiar N cambia el resultado para casi
+    todas las claves. Lo medí con 200.000 claves pasando de 4 a 5 nodos:</p>
+
+  <div class="dbbars full">
+    <p class="dbbars-title">claves que cambian de nodo al pasar de 4 a 5</p>
+    <div class="dbbar bad" style="--w:80%"><span class="k">hash % N</span><span class="bar"></span><span class="v">79,7 %</span></div>
+    <div class="dbbar good" style="--w:18%"><span class="k">ring, 150 vnodes</span><span class="bar"></span><span class="v">18,1 %</span></div>
+    <p class="dbbars-note">El teórico del ring es 1/5 = 20 %. Para un cache, el 79,7 % significa
+      un evento masivo de misses; para una base, mover casi todos tus datos.</p>
+  </div>
+
+  <p>El ring funciona así: mapeás nodos y claves al mismo espacio circular de hashes, y cada
+    clave pertenece al primer nodo que aparece girando en sentido horario. Agregar un nodo solo
+    le saca claves a su sucesor inmediato.</p>
+
+  <p>Los <strong>virtual nodes</strong> son la parte que se pregunta y la que se contesta mal.
+    Cada nodo físico ocupa muchas posiciones en el ring, típicamente cien o más. Medí las tres
+    configuraciones:</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead>
+        <tr><th>Configuración</th><th>Claves que se mueven</th><th>Reparto sobre 5 nodos</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>1 vnode por nodo</td><td>3,7 %</td><td>de 3,7 % a <strong>55,5 %</strong></td></tr>
+        <tr><td>10 vnodes</td><td>24,0 %</td><td>de 14,9 % a 25,9 %</td></tr>
+        <tr><td>150 vnodes</td><td>18,1 %</td><td>de 18,1 % a 21,1 %</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout key">
+    <span class="label">Leé bien esa tabla</span>
+    <p>Con un solo vnode se mueven <em>menos</em> claves, 3,7 %, y aun así es la peor
+      configuración de las tres: un nodo se queda con el <strong>55,5 % de todo</strong>. Los
+      virtual nodes no existen para mover menos datos, existen para que el reparto sea parejo.
+      Con 150 el peor nodo tiene 21,1 % contra un ideal de 20 %.</p>
+  </div>
+
+  <p>Y el límite que conviene nombrar antes de que te lo pregunten: el ring balancea
+    <strong>claves, no carga</strong>. Una clave viral sigue cayendo en un solo nodo. Eso se
+    arregla replicando esa clave o poniendo un cache adelante, no cambiando el algoritmo de
+    colocación.</p>
+
+  <h2 id="arbol">Practicá el criterio</h2>
+
+  <p>Recorré el árbol con un caso tuyo del trabajo. Lo que se automatiza acá es el
+    <em>orden</em>, que es lo que la pregunta evalúa.</p>
+
+  <div class="dtree full" data-db-tree="db-escalar"></div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Tu app corre en 20 instancias autoescaladas, cada una con un pool de
+      <code>max: 20</code>. La base tiene <code>max_connections = 100</code>. ¿Qué pasa?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El pool es por instancia: 20 x 20 = 400 conexiones pedidas contra 100 disponibles. La app empieza a recibir FATAL: remaining connection slots.">
+        Cuatrocientas conexiones pedidas contra cien disponibles</button>
+      <button class="opt"
+        data-explain="No hay encolado del lado del server: al llegar al techo Postgres rechaza la conexión con un FATAL.">
+        Postgres encola las conexiones sobrantes silenciosamente</button>
+      <button class="opt"
+        data-explain="Cada instancia tiene su propio pool y no sabe de las otras. No hay coordinación entre ellos.">
+        El pool reparte cien conexiones globalmente</button>
+      <button class="opt"
+        data-explain="No es degradación gradual: es un techo duro. Al tocarlo la app deja de poder conectar.">
+        La latencia sube pero nada falla</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz
+    data-note="Es el error de concepto más común del tema. Decirlo sin que te lo pregunten suma puntos.">
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">Tu cuello de botella son las escrituras. ¿Qué te dan las réplicas de lectura?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Las réplicas escalan lecturas. Toda escritura sigue pasando por un único primario, así que el cuello no se mueve.">
+        Nada, cada escritura sigue yendo al primario</button>
+      <button class="opt"
+        data-explain="Una réplica de streaming es de solo lectura: intentar escribir ahí devuelve un error.">
+        Reparten las escrituras entre todas las réplicas</button>
+      <button class="opt"
+        data-explain="El throughput de escritura queda igual: lo limita el primario, no la cantidad de réplicas.">
+        Duplican el throughput de escritura del sistema</button>
+      <button class="opt"
+        data-explain="Quien absorbe picos de escritura es una cola, no una réplica de lectura.">
+        Absorben los picos de escritura con buffer</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">En un ring de hashing consistente, ¿para qué están los virtual nodes?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Medido: con 150 vnodes el reparto va de 18,1 % a 21,1 % sobre un ideal de 20 %. Con un solo vnode, un nodo se queda con el 55,5 %.">
+        Para que el reparto de claves sea parejo</button>
+      <button class="opt"
+        data-explain="Al revés: medido, con 1 vnode se mueve el 3,7 % de las claves y con 150 se mueve el 18,1 %.">
+        Para que se muevan menos claves al agregar</button>
+      <button class="opt"
+        data-explain="El ring balancea claves, no carga. Una clave viral sigue cayendo en un solo nodo con vnodes o sin ellos.">
+        Para resolver el problema de las claves calientes</button>
+      <button class="opt"
+        data-explain="Buscar en el ring es una búsqueda binaria sobre posiciones ordenadas: los vnodes agregan posiciones, no las quitan.">
+        Para evitar tener que recorrer el ring entero</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Primero mido, no escalo</li>
+    <li>La escalera, en orden de costo</li>
+    <li>El pool, que es donde más gente se cae</li>
+    <li>Réplicas: qué arreglan y qué no</li>
+    <li>Particionar antes que shardear</li>
+    <li>Dónde me planto</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Primero mido, no escalo.</b> Antes de tocar infraestructura miro qué queries se comen
+      el tiempo de la base, y las ordeno por tiempo total acumulado, no por tiempo medio. Esa
+      distinción es la que más rinde de todo el tema: la query que domina tu base casi nunca es
+      la lenta, es una rápida que corre cientos de miles de veces. Lo medí en una prueba y el
+      lookup de seis microsegundos consumía más del doble de tiempo total que el reporte de
+      novecientos milisegundos. Ordenar por media te manda a optimizar el reporte, que no era el
+      problema. La mayoría de los "necesitamos escalar" terminan siendo un índice que falta o
+      un N más uno.</p>
+
+    <p><b>La escalera, en orden de costo.</b> Después de arreglar el workload, el orden es
+      connection pooling, cache, escalar vertical, réplicas de lectura, particionar y por último
+      shardear. Cada escalón compra alrededor de un orden de magnitud de headroom y cuesta un
+      salto de complejidad. Vertical está subestimado porque cuesta plata en vez de tiempo de
+      ingeniería, y el tiempo de ingeniería casi siempre es el recurso más caro. En una máquina
+      de dieciséis cores comunes medí más de cuatro mil transacciones por segundo sostenidas,
+      que es más de lo que la mayoría de los sistemas necesitan alguna vez.</p>
+
+    <p><b>El pool, que es donde más gente se cae.</b> Postgres usa un proceso del sistema
+      operativo por conexión, así que cada una cuesta memoria: medí un mega y medio por conexión
+      inactiva. Y hay un techo duro, no una degradación: cuando llegás a max_connections la app
+      deja de poder conectar y se cae entera. Lo que se saltea es la multiplicación, el
+      pool se configura por instancia, así que veinte instancias con pool de veinte son
+      cuatrocientas conexiones. La solución es un pooler como PgBouncer en modo transaction, que
+      es un cambio de configuración sin tocar código, con el costo de que rompe todo lo que
+      dependa de estado de sesión: prepared statements del server, variables de sesión, listen
+      notify y tablas temporales. Y algo que me parece importante: un pool grande no arregla
+      queries lentas, las esconde, porque convierte una cola visible en tu app en latencia
+      repartida entre todos.</p>
+
+    <p><b>Réplicas: qué arreglan y qué no.</b> Escalan lecturas y no hacen absolutamente nada por
+      las escrituras, porque cada write sigue pasando por un único primario. Y traen lag, así
+      que hay que decidir lectura por lectura cuál tolera datos viejos y cuál va al primario
+      igual. El lag se mide en bytes y no en segundos: medí una réplica que en reposo reportaba
+      doscientos milisegundos de atraso teniendo cuarenta y ocho bytes pendientes, y bajo carga
+      real reportaba diez milisegundos con ciento ochenta kilobytes pendientes. El número en
+      tiempo miente. Sobre sincronía, la asíncrona confirma al cliente antes de mandar el log,
+      así que un failover puede perder writes ya confirmados; la síncrona no pierde nada y
+      cuesta un round trip por escritura; y el punto medio es quórum, esperar a cualquiera de
+      tres réplicas en vez de a una específica, para que una réplica lenta no frene todo.</p>
+
+    <p><b>Particionar antes que shardear.</b> Particionar divide una tabla adentro de la misma
+      base, así que conservás joins y transacciones, y lo que ganás sobre todo es que la
+      retención pasa a ser un drop en vez de un delete. Shardear reparte entre máquinas y va
+      último porque es el único escalón que cambia cómo escribís código: se terminan los joins
+      entre shards, las transacciones entre shards, y te quedás con un problema de rebalanceo
+      para siempre. Si llego ahí, la colocación se hace con hashing consistente: con módulo N,
+      pasar de cuatro a cinco nodos mueve el ochenta por ciento de las claves, y lo medí, dio
+      setenta y nueve coma siete. Con un ring de virtual nodes mueve el dieciocho por ciento. Y
+      los virtual nodes están para que el reparto sea parejo, no para mover menos datos: con un
+      solo vnode se mueve menos y un nodo se queda con más de la mitad de las claves.</p>
+
+    <p><b>Dónde me planto.</b> El framing que le daría a un entrevistador es que cada escalón
+      compra headroom y cuesta complejidad que se paga todos los días desde el momento en que
+      la agregás. La decisión senior es plantarse en el escalón más barato que cubre la curva de
+      crecimiento real, no la del pitch deck. Diseñar para una escala que quizás nunca llegue
+      significa pagar esa complejidad todos los días a cambio de nada. Y si el sistema crece más
+      de lo previsto, subir un escalón siempre es posible; bajar de un sharding que no hacía
+      falta, no.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"Lo escalo con sharding"</td>
+          <td>"Empiezo mirando qué queries consumen el tiempo, y sharding es el último escalón"</td>
+        </tr>
+        <tr>
+          <td>"Agrego réplicas para aguantar más carga"</td>
+          <td>"Agrego réplicas para las lecturas; las escrituras siguen yendo todas al primario"</td>
+        </tr>
+        <tr>
+          <td>"Subo el pool a 100 para que no encole"</td>
+          <td>"Un pool grande esconde queries lentas; prefiero uno chico que falle rápido"</td>
+        </tr>
+        <tr>
+          <td>"Optimizo la query más lenta"</td>
+          <td>"Optimizo la de mayor tiempo total acumulado, que casi nunca es la más lenta"</td>
+        </tr>
+        <tr>
+          <td>"El lag de replicación está en 200 ms"</td>
+          <td>"El lag lo miro en bytes; en segundos miente cuando la base está tranquila"</td>
+        </tr>
+        <tr>
+          <td>"Los virtual nodes hacen que se muevan menos claves"</td>
+          <td>"Los virtual nodes emparejan el reparto; sin ellos un nodo se queda con la mitad"</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://www.postgresql.org/docs/16/runtime-config-connection.html">PostgreSQL ·
+      Connection Settings</a> para el modelo de conexiones y
+      <a href="https://www.postgresql.org/docs/16/warm-standby.html">Log-Shipping Standby
+      Servers</a> para replicación. Elegí la doc oficial por encima de cualquier blog porque en
+      este tema los blogs repiten números de hace diez años (el "veinte a cincuenta
+      milisegundos" del corpus es uno de esos) y la doc te da el mecanismo, que es lo que no
+      caduca.</p>
+    <p>Para la parte conceptual, <strong>DDIA</strong> capítulo 5, <em>Replication</em>:
+      <code>reader/coding/books/designing-data-intensive-applications-the-big-ideas-behind-r/chapters/</code>.
+      Kleppmann arma la distinción síncrono/asíncrono desde el problema y no desde la
+      configuración, que es la forma en que se contesta bien en una entrevista.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Traeme tu curva.</strong> Si en el trabajo tenés acceso a
+      <code>pg_stat_statements</code>, pegame el top 10 por <code>total_exec_time</code> y lo
+      leemos juntos: en cinco minutos sabemos si tu problema es de escala o es un índice. Y si
+      querés, armamos la respuesta de esta pregunta con tu sistema real de ejemplo, que puntúa
+      mucho mejor que un caso genérico.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0006-context-costo.html">&larr; Lección 06</a>
+    <a class="primary" href="0502-que-no-se-caiga.html">Siguiente: que no se caiga &rarr;</a>
+    <a href="../reference/databases.html">Referencia: Databases</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/databases-dtree.js"></script>

@@ -1,0 +1,628 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Referencia · Fundamentals</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/fundamentals-lab.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Referencia</p>
+    <h1>Fundamentals</h1>
+    <p class="standfirst">Hoja de consulta de las seis lecciones <code>08xx</code>: complejidad,
+      grafos, estilos, performance, seguridad e infraestructura. Todos los números salieron de
+      correr el código en esta máquina.</p>
+    <div class="meta-row">
+      <span>De las lecciones
+        <a href="../lessons/0801-complejidad-de-verdad.html">0801</a> a
+        <a href="../lessons/0806-la-infraestructura-entre-el-usuario-y-vos.html">0806</a></span>
+      <span>Node v25.1.0 · Chrome 151.0.7922.71 · curl 8.5.0</span>
+      <span>Pensada para imprimir</span>
+    </div>
+  </header>
+
+  <h2 id="complejidad">1. Complejidad</h2>
+
+  <p><strong>Big O contesta una sola pregunta: si duplico la entrada, ¿qué le pasa al trabajo?</strong>
+    No habla de milisegundos. Peor caso porque es lo único garantizable.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Clase</th><th>Si duplico n</th><th>Ejemplos</th></tr></thead>
+      <tbody>
+        <tr><td><code>O(1)</code></td><td>Igual</td><td>Índice de array, lookup en hash</td></tr>
+        <tr><td><code>O(log n)</code></td><td>Un paso más</td><td>Binaria, B-tree, BST balanceado</td></tr>
+        <tr><td><code>O(n)</code></td><td>El doble</td><td>Un bucle, un scan</td></tr>
+        <tr><td><code>O(n log n)</code></td><td>Poco más del doble</td><td>Sort por comparación, divide y vencerás</td></tr>
+        <tr><td><code>O(n²)</code></td><td>Cuatro veces</td><td>Bucle anidado sobre lo mismo</td></tr>
+        <tr><td><code>O(2ⁿ)</code>, <code>O(n!)</code></td><td>Con <em>un</em> elemento más, el doble</td><td>Subconjuntos, permutaciones</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Operaciones de array y de hash, con lo medido al lado</h3>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Operación</th><th>Costo</th><th>Medido en Node v25.1.0</th></tr></thead>
+      <tbody>
+        <tr><td><code>arr[i]</code></td><td><code>O(1)</code></td><td>Aritmética de direcciones</td></tr>
+        <tr><td><code>push</code> / <code>pop</code></td><td><code>O(1)</code> amortizado</td><td>100k push: <strong>0,87 ms</strong></td></tr>
+        <tr><td><code>unshift</code> / <code>shift</code> / <code>splice</code> al medio</td><td><code>O(n)</code></td><td>100k unshift: <strong>507,85 ms</strong> (582×)</td></tr>
+        <tr><td><code>includes</code> / <code>indexOf</code> / <code>find</code></td><td><code>O(n)</code></td><td>5k lookups sobre 100k: <strong>194,76 ms</strong></td></tr>
+        <tr><td>Búsqueda binaria (ordenado)</td><td><code>O(log n)</code></td><td>1k búsquedas sobre 10M: <strong>0,173 ms</strong>, 24 pasos</td></tr>
+        <tr><td><code>sort</code></td><td><code>O(n log n)</code></td><td>Muta el array original</td></tr>
+        <tr><td><code>map.get</code> / <code>set</code> / <code>has</code></td><td><code>O(1)</code> promedio, <code>O(n)</code> peor</td><td>5k lookups sobre 100k: <strong>0,07 ms</strong> (2.680×)</td></tr>
+        <tr><td>Resize del backing store</td><td><code>O(n)</code> puntual</td><td>Pico medido: <strong>5,6 ms</strong> en el push #1.304.209</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout key">
+    <span class="label">Las cuatro reglas que más rinden</span>
+    <ul class="tight">
+      <li><strong>El bucle escondido.</strong> Un <code>includes</code>, <code>some</code>,
+        <code>find</code> o <code>filter</code> adentro de un <code>for</code> es
+        <code>O(n·m)</code>. Medido con 20k y 20k: <strong>355,44 ms</strong> contra
+        <strong>1,83 ms</strong> con un <code>Set</code> precomputado.</li>
+      <li><strong>La posición decide.</strong> Al final constante, al principio o al medio lineal.</li>
+      <li><strong>El hash se amortiza con la cantidad de consultas, no con el tamaño.</strong> Si
+        construís un <code>Set</code> para una sola búsqueda, el array gana: medido, 60× con
+        10.000 elementos.</li>
+      <li><strong>«Amortizado» esconde un pico.</strong> 13 picos en 2M de push, el mayor de
+        5.626 µs. Repartidos: 0,013 µs por operación.</li>
+    </ul>
+  </div>
+
+  <h3><code>Map</code> contra objeto, con un millón de claves string</h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th></th><th>Objeto</th><th><code>Map</code></th></tr></thead>
+      <tbody>
+        <tr><td>Insertar</td><td>203,8 ms</td><td>213,5 ms</td></tr>
+        <tr><td>Leer</td><td><strong>76,7 ms</strong></td><td>153,6 ms</td></tr>
+        <tr><td>Borrar</td><td>1.114,1 ms</td><td><strong>482,6 ms</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Se usa <code>Map</code> por <strong>semántica</strong>, no por velocidad: claves de cualquier
+    tipo, orden de inserción garantizado, <code>.size</code>, iterable, sin prototipo.</p>
+
+  <pre><code><span class="c">// el objeto vacío no está vacío</span>
+const cache = {};
+'toString' in cache                 <span class="c">// true</span>
+new Map().has('toString')           <span class="c">// false</span>
+Object.create(null)['toString']     <span class="c">// undefined</span>
+
+<span class="c">// prototype pollution: NO es la asignación directa</span>
+o['__proto__'] = { isAdmin: true }; <span class="c">// ({}).isAdmin sigue undefined</span>
+merge({}, JSON.parse('{"__proto__":{"isAdmin":true}}'));
+({}).isAdmin                        <span class="c">// true  <- el merge recursivo SÍ contamina</span></code></pre>
+
+  <h2 id="grafos">2. Árboles y grafos</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Recorrido</th><th>Orden</th><th>Para qué</th></tr></thead>
+      <tbody>
+        <tr><td>Pre-order</td><td>nodo, izq, der</td><td>Copiar, serializar (el padre primero)</td></tr>
+        <tr><td>In-order</td><td>izq, nodo, der</td><td>Sobre un BST sale <strong>ordenado</strong></td></tr>
+        <tr><td>Post-order</td><td>izq, der, nodo</td><td>Borrar, evaluar expresiones</td></tr>
+        <tr><td>BFS</td><td>por niveles, cola</td><td>Camino mínimo <em>en saltos</em></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code><span class="c">// DFS y BFS son el mismo código: cambia el método</span>
+const pendientes = [raiz];
+while (pendientes.length) {
+  const nodo = pendientes.pop();     <span class="c">// pila  -&gt; DFS</span>
+  const nodo = pendientes.shift();   <span class="c">// cola  -&gt; BFS  (ojo: shift es O(n))</span>
+  visitar(nodo);
+  pendientes.push(...nodo.hijos);
+}</code></pre>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Medición</th><th>DFS</th><th>BFS</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>Pico de estructura pendiente, árbol binario completo de 524.287 nodos</td>
+          <td><strong>19</strong> (altura + 1)</td>
+          <td><strong>262.144</strong> (último nivel)</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <ul class="tight">
+    <li><strong>Límite del stack.</strong> Medido: <strong>12.520</strong> frames con una función
+      sin argumentos, <strong>7.825</strong> con tres. El límite es en bytes, no en llamadas. Sobre
+      una cadena de 200.000 nodos, el DFS recursivo tira
+      <code>RangeError: Maximum call stack size exceeded</code>; el iterativo termina en 4,82 ms.</li>
+    <li><strong>Grafo contra árbol.</strong> El grafo tiene varios caminos y ciclos, así que
+      necesita <code>visited</code>. Sin él, sobre un ciclo de 3 nodos, corté a mano en 1.000.000
+      de pasos.</li>
+    <li><strong>Marcá al encolar, no al desencolar.</strong> Sobre un diamante: 4 entradas en la
+      cola contra 5. Termina igual y en un grafo denso el pico explota.</li>
+    <li><strong>Path contra mapa de padres.</strong> Sobre una cadena de 20.000 nodos:
+      <strong>200.010.000</strong> celdas y 1.832 ms, contra <strong>20.000</strong> celdas y
+      25 ms.</li>
+  </ul>
+
+  <pre><code><span class="c">// Detectar ciclo en grafo DIRIGIDO: visited no alcanza</span>
+const BLANCO = 0, GRIS = 1, NEGRO = 2;   <span class="c">// GRIS = en el camino ACTUAL</span>
+function hayCiclo(n, color, g) {
+  color[n] = GRIS;
+  for (const v of g[n]) {
+    if (color[v] === GRIS) return true;                     <span class="c">// back edge</span>
+    if (color[v] === BLANCO &amp;&amp; hayCiclo(v, color, g)) return true;
+  }
+  color[n] = NEGRO;
+  return false;
+}
+<span class="c">// Orden topológico = inverso del orden de finalización. Si hay ciclo, no existe.</span></code></pre>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th></th><th>Lista de adyacencia</th><th>Matriz</th></tr></thead>
+      <tbody>
+        <tr><td>Espacio</td><td><code>O(V + E)</code></td><td><code>O(V²)</code></td></tr>
+        <tr><td>¿Existe la arista?</td><td><code>O(grado)</code></td><td><code>O(1)</code></td></tr>
+        <tr><td>Vecinos de u</td><td><code>O(grado)</code></td><td><code>O(V)</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Sin pesos: BFS. Con pesos positivos: Dijkstra (cola de prioridad). Con negativos:
+    Bellman-Ford. Con heurística: A*.</p>
+
+  <h2 id="estilos">3. Funcional contra imperativo</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Escenario (1.000.000 de objetos)</th><th>Cadena de métodos</th><th><code>for</code></th><th>Ratio</th></tr></thead>
+      <tbody>
+        <tr><td>Primeros 10 que cumplen (early exit)</td><td>17.471 µs</td><td>0,356 µs</td><td><strong>49.000×</strong></td></tr>
+        <tr><td>Procesar todo (sin early exit)</td><td>17,03 ms</td><td>3,02 ms</td><td>5,6×</td></tr>
+        <tr><td>Heap asignado</td><td>10,85 MB</td><td>0,03 MB</td><td>360×</td></tr>
+        <tr><td><code>reduce</code> con spread, n = 20.000</td><td>1.096,8 ms</td><td>0,27 ms</td><td><strong>4.070×</strong></td></tr>
+        <tr><td>200k updates de objeto: spread contra mutar</td><td>14,01 ms</td><td>0,09 ms</td><td>163×</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout trap">
+    <span class="label">La distinción que importa</span>
+    <p>Encadenar <code>filter().map()</code> cuesta un <strong>factor constante</strong>. Copiar
+      el acumulador adentro de un <code>reduce</code> cambia la <strong>complejidad</strong>: es
+      <code>O(n²)</code>. MDN lo documenta en <em>When to not use reduce()</em>.</p>
+    <pre><code>xs.reduce((acc, x) =&gt; [...acc, f(x)], [])   <span class="c">// O(n²)</span>
+xs.map(f)                                   <span class="c">// O(n)</span></code></pre>
+  </div>
+
+  <pre><code><span class="c">// El spread copia UN nivel: aliasing</span>
+const copia = { ...original };
+copia.tags.push('c');
+original.tags   <span class="c">// ['a','b','c']  <- tocaste el original</span>
+
+structuredClone(original)   <span class="c">// copia profunda: ciclos, Map, Set, Date. No funciones.</span></code></pre>
+
+  <p><strong>La regla:</strong> la mutación puede ser <em>local</em> (un acumulador, un array que
+    todavía no devolviste) y no puede ser <em>compartida</em> (un argumento, algo del store, algo
+    que ya devolviste).</p>
+
+  <p><strong>Pure core, imperative shell:</strong> las decisiones son funciones de datos a datos;
+    los efectos (base, red, mail) viven en una capa fina que las llama.</p>
+
+  <h2 id="performance">4. Performance</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Métrica</th><th>Qué mide</th><th>Bueno</th><th>Causa típica</th></tr></thead>
+      <tbody>
+        <tr><td><strong>LCP</strong></td><td>Carga: cuándo se pinta el elemento más grande</td><td>≤ 2,5 s</td><td>TTFB, recursos que bloquean, imagen descubierta tarde</td></tr>
+        <tr><td><strong>INP</strong></td><td>Respuesta: peor interacción de la sesión</td><td>≤ 200 ms</td><td>Tareas largas en el main thread</td></tr>
+        <tr><td><strong>CLS</strong></td><td>Estabilidad visual</td><td>≤ 0,1</td><td>Imágenes sin dimensiones, banners, fuentes</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Se evalúan en el <strong>percentil 75</strong> de las cargas, segmentado mobile y desktop.
+    INP reemplazó a FID en marzo de 2024: FID medía solo la primera interacción.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Medido: la misma página, 5 cargas de cada versión</th><th>Descuidada</th><th>Arreglada</th></tr></thead>
+      <tbody>
+        <tr><td>CLS (idéntico en las 5 corridas)</td><td>0,0534</td><td><strong>0,0000</strong></td></tr>
+        <tr><td>LCP (rango de las 5)</td><td>440 a 576 ms</td><td>136 a 168 ms</td></tr>
+        <tr><td>Total Blocking Time</td><td>267 / 0 / 0 / 265 / 254 ms</td><td>0 ms</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p><strong>El LCP varió un 31 % entre corridas idénticas.</strong> Por eso lab (Lighthouse) sirve
+    para comparar versiones en condiciones fijas, y field (CrUX) es lo que hay que optimizar.</p>
+
+  <pre><code><span class="c">// CLS: reservá el espacio</span>
+&lt;img src="hero.webp" width="600" height="300" alt=""&gt;
+.banner { min-height: 80px; }
+@font-face { font-display: optional; }
+
+<span class="c">// LCP: descubrilo temprano</span>
+&lt;link rel="preload" as="image" href="hero.webp" fetchpriority="high"&gt;
+
+<span class="c">// INP: cortá las tareas largas</span>
+await scheduler.yield();</code></pre>
+
+  <h3>Servidor</h3>
+
+  <p><strong>Golden signals:</strong> latencia, tráfico, errores, saturación.</p>
+
+  <pre><code><span class="c">// 10.000 requests, 95 % rápidos y 5 % lentos. Por qué el promedio miente:</span>
+media   81,4 ms      p50   27,9 ms      p90   34,3 ms
+p95    845,5 ms      p99 1.128,5 ms     max 1.199,8 ms
+
+Requests a menos de 5 ms de la media: 0 de 10.000</code></pre>
+
+  <pre><code><span class="c">// La métrica de Node que falta en casi todos los servicios</span>
+import { monitorEventLoopDelay } from 'node:perf_hooks';
+const h = monitorEventLoopDelay({ resolution: 10 });
+h.enable();
+setInterval(() =&gt; gauge('loop.p99_ms', h.percentile(99) / 1e6), 10_000);
+
+<span class="c">// medido:  sano p99 10,2 ms   |   con un for pesado en un handler p99 189,9 ms</span>
+
+<span class="c">// Todo llamado externo lleva timeout</span>
+await fetch(url, { signal: AbortSignal.timeout(3000) });   <span class="c">// cortó a los 302 ms</span></code></pre>
+
+  <p><strong>Orden de causas:</strong> queries lentas y N+1 (50 pedidos con 2 ms de latencia: 102 ms
+    contra 4 ms con batching), bloqueo del event loop, llamadas externas sin timeout. Después:
+    pooling, caché, y recién al final escalar.</p>
+
+  <h2 id="seguridad">5. Seguridad web</h2>
+
+  <h3>XSS</h3>
+
+  <p>Tipos: <strong>stored</strong> (en tu base), <strong>reflected</strong> (en la URL),
+    <strong>DOM-based</strong> (sink en el cliente, nunca toca el servidor).
+    <strong>Codificá en la salida, según el contexto.</strong></p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Contexto</th><th>Payload</th><th>Resultado medido en Chrome 151</th></tr></thead>
+      <tbody>
+        <tr><td><code>innerHTML</code> crudo</td><td><code>&lt;img src=x onerror=…&gt;</code></td><td><strong>ejecutó</strong></td></tr>
+        <tr><td><code>textContent</code></td><td>el mismo</td><td>seguro</td></tr>
+        <tr><td><code>innerHTML</code> con escapado HTML</td><td>el mismo</td><td>seguro</td></tr>
+        <tr><td><code>href</code> con escapado HTML</td><td><code>javascript:…</code></td><td><strong>ejecutó</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p><strong>Los tres agujeros de React:</strong> <code>dangerouslySetInnerHTML</code>,
+    <code>href</code> con esquema <code>javascript:</code>, y HTML de terceros por
+    <code>innerHTML</code>. Rich text: DOMPurify con <strong>allowlist</strong>.</p>
+
+  <h3>CSRF</h3>
+
+  <pre><code>res.cookie('session', token, {
+  httpOnly: true,   <span class="c">// un XSS no se la lleva</span>
+  secure: true,     <span class="c">// SameSite=None sin Secure -&gt; Chrome DESCARTA la cookie</span>
+  sameSite: 'lax',  <span class="c">// default de Chrome</span>
+});</code></pre>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Vector, medido con banco en <code>localhost</code> y atacante en <code>127.0.0.1</code></th><th>Cookies que mandó Chrome 151</th></tr></thead>
+      <tbody>
+        <tr><td>POST del propio sitio (control)</td><td>las tres</td></tr>
+        <tr><td><code>&lt;img src&gt;</code> cross-site (GET)</td><td><strong>ninguna</strong></td></tr>
+        <tr><td><code>&lt;form method=POST&gt;</code> cross-site</td><td><strong>ninguna</strong></td></tr>
+        <tr><td><code>fetch</code> cross-site con <code>credentials: 'include'</code></td><td><strong>ninguna</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Con Lax por default, el ataque clásico ya no funciona solo. <strong>Lo que queda:</strong>
+    cookies puestas en <code>SameSite=None</code>, navegaciones top-level por GET (por eso un GET
+    nunca cambia estado), browsers viejos, y subdominios comprometidos. Defensa en capas: Lax de
+    piso más token anti-CSRF en lo que escribe. Con bearer token en <code>Authorization</code>, no
+    aplica.</p>
+
+  <h3>CORS</h3>
+
+  <div class="callout trap">
+    <span class="label">Lo medido, que es lo que hay que decir</span>
+    <pre><code><span class="c">// la página vio:</span>
+POST -&gt; TypeError: Failed to fetch
+
+<span class="c">// el servidor logueó, al mismo tiempo:</span>
+[API] POST /borrar-todo  Origin: http://localhost:54381
+[API] !!! EJECUTÉ EL BORRADO. El pedido llegó igual.</code></pre>
+    <p>CORS impide <strong>leer la respuesta</strong>, no que el pedido llegue. La seguridad del
+      servidor es autenticación, autorización y CSRF.</p>
+  </div>
+
+  <p><strong>Origen = esquema + host + puerto.</strong> Simple (sin preflight): GET, HEAD o POST
+    con <code>Content-Type</code> de <code>text/plain</code>,
+    <code>application/x-www-form-urlencoded</code> o <code>multipart/form-data</code>.
+    <strong><code>application/json</code> dispara preflight</strong>, o sea que casi toda API
+    moderna paga un <code>OPTIONS</code> extra: por eso importa
+    <code>Access-Control-Max-Age</code>.</p>
+
+  <pre><code><span class="c">// PELIGROSO: cualquier sitio lee respuestas autenticadas</span>
+app.use(cors({ origin: true, credentials: true }));
+
+<span class="c">// Allowlist explícita</span>
+app.use(cors({
+  origin: ['https://app.ejemplo.com'],
+  credentials: true,
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  maxAge: 600,
+}));
+<span class="c">// Si reflejás el Origin: Vary: Origin, o la caché le sirve a uno lo de otro.</span></code></pre>
+
+  <h3>CSP</h3>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Medido con la misma página</th><th>Sin CSP</th><th>Report-Only</th><th>Estricta</th></tr></thead>
+      <tbody>
+        <tr><td>Script sin nonce</td><td>corrió</td><td>corrió</td><td>bloqueado</td></tr>
+        <tr><td><code>eval()</code></td><td>corrió</td><td>corrió</td><td>bloqueado</td></tr>
+        <tr><td><strong>XSS inyectado</strong></td><td><strong>ejecutó</strong></td><td><strong>ejecutó</strong></td><td>bloqueado</td></tr>
+        <tr><td>Script de otro origen</td><td>corrió</td><td>corrió</td><td>corrió (<code>strict-dynamic</code>)</td></tr>
+        <tr><td>Violaciones reportadas</td><td>0</td><td>4</td><td>3</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code>const nonce = crypto.randomBytes(16).toString('base64');
+res.setHeader('Content-Security-Policy', [
+  `script-src 'nonce-${nonce}' 'strict-dynamic'`,
+  "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'",
+  "report-uri /csp-report",
+].join('; '));</code></pre>
+
+  <p><strong>Report-Only no bloquea nada.</strong> Es para juntar violaciones antes de enforcing.
+    Y <code>strict-dynamic</code> propaga la confianza: lo que carga un script confiable pasa
+    igual, que es su tradeoff de adoptabilidad.</p>
+
+  <h3>DDoS</h3>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Tipo</th><th>Satura</th><th>Quién lo para</th></tr></thead>
+      <tbody>
+        <tr><td>Volumétrico (L3/L4)</td><td>Ancho de banda, con amplificación DNS o NTP</td><td>Tu proveedor o un scrubbing service</td></tr>
+        <tr><td>De protocolo (SYN flood)</td><td>Tabla de conexiones</td><td>SYN cookies, el balanceador</td></tr>
+        <tr><td>De aplicación (L7)</td><td>CPU y base</td><td>Vos: rate limit, caché, tirar carga</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Capas de afuera hacia adentro: CDN o WAF con la IP del origen <strong>escondida</strong>,
+    rate limit en el edge, rate limit por identidad en la app, caché, y
+    <strong>tirar carga en vez de encolarla</strong>. Degradación gradual decidida de antes: se
+    apagan recomendaciones y búsqueda con facetas, se mantiene el checkout.</p>
+
+  <h2 id="infra">6. Infraestructura</h2>
+
+  <h3>Caché HTTP</h3>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Modo</th><th>Directiva</th><th>Ahorra</th></tr></thead>
+      <tbody>
+        <tr><td>Frescura</td><td><code>max-age</code></td><td><strong>El viaje entero</strong></td></tr>
+        <tr><td>Validación</td><td><code>ETag</code> / <code>Last-Modified</code></td><td>Solo los bytes del cuerpo</td></tr>
+        <tr><td>Servir vencido</td><td><code>stale-while-revalidate</code></td><td>La espera del usuario</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code><span class="c">// Medido contra jsDelivr: la validación ahorra bytes, NO latencia</span>
+sin condicional:    200   10.751 bytes   0,083 s
+con If-None-Match:  304        0 bytes   0,259 s
+
+<span class="c"># asset con hash de contenido</span>
+Cache-Control: public, max-age=31536000, immutable
+
+<span class="c"># HTML: browser revalida, la CDN absorbe</span>
+Cache-Control: public, max-age=0, s-maxage=60, stale-while-revalidate=600
+
+<span class="c"># cualquier cosa con usuario adentro</span>
+Cache-Control: private, no-store</code></pre>
+
+  <ul class="tight">
+    <li><code>no-cache</code> = guardala y <strong>revalidá siempre</strong>. No es «no guardes».</li>
+    <li><code>no-store</code> = no la guardes en ningún lado.</li>
+    <li><code>private</code> = solo el browser, ninguna caché compartida.</li>
+    <li><code>s-maxage</code> = solo para cachés compartidas: TTL distinto en CDN y browser.</li>
+    <li><code>Vary</code> = declará de qué header depende la respuesta
+      (<code>Accept-Encoding</code>, <code>Origin</code>, <code>Cookie</code>).</li>
+  </ul>
+
+  <h3>CDN</h3>
+
+  <pre><code><span class="c">$ curl -I https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js</span>
+cache-control: public, max-age=31536000, s-maxage=31536000, immutable
+age: 1585389                          <span class="c">// 18 días en caché</span>
+x-served-by: cache-fra-…-FRA, cache-eze2230025-EZE   <span class="c">// EZE = Ezeiza</span>
+x-cache: HIT, HIT</code></pre>
+
+  <p><strong>La mejor invalidación es no necesitarla:</strong> hash de contenido en el nombre del
+    archivo, y una versión nueva es una URL nueva. Para lo demás, <strong>purga por tag</strong>, no
+    por URL. Riesgo: un error de caché se propaga globalmente hasta que expire.</p>
+
+  <h3>Balanceador</h3>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Simulación: 50k pedidos, 5 instancias, 5 % pesados</th><th>Round robin</th><th>Least connections</th></tr></thead>
+      <tbody>
+        <tr><td>media</td><td>379,9 ms</td><td>41,7 ms</td></tr>
+        <tr><td>p50</td><td>180 ms</td><td>0 ms</td></tr>
+        <tr><td>p95</td><td>1.440 ms</td><td>250 ms</td></tr>
+        <tr><td><strong>p99</strong></td><td><strong>2.655 ms</strong></td><td><strong>395 ms</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Se cae 1 nodo de 10: claves reubicadas (de 100.000)</th><th></th></tr></thead>
+      <tbody>
+        <tr><td><code>hash % N</code></td><td><strong>89,98 %</strong></td></tr>
+        <tr><td>Anillo consistente, 150 réplicas virtuales</td><td><strong>10,35 %</strong></td></tr>
+        <tr><td>Reparto con 150 réplicas (ideal 10.000)</td><td>min 8.564, max 10.628</td></tr>
+        <tr><td>Reparto con 1 réplica</td><td>min 1.171, max 36.653</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code><span class="c">// liveness: "¿estoy vivo?" -&gt; reinicíame</span>
+app.get('/healthz', (_, res) =&gt; res.send('ok'));
+
+<span class="c">// readiness: "¿me mandás tráfico?" -&gt; sacame del pool</span>
+app.get('/readyz', async (_, res) =&gt; {
+  try { await Promise.all([db.query('SELECT 1'), redis.ping()]); res.send('ready'); }
+  catch { res.status(503).send('not ready'); }
+});</code></pre>
+
+  <p>Mezclarlos con un check profundo hace que una base lenta reinicie todas las instancias a la
+    vez. L4 es TCP (rápido, ciego); L7 entiende HTTP (rutea por path o header, termina TLS).
+    Sticky sessions rompen el reparto: preferir instancias sin estado.</p>
+
+  <h3>REST contra GraphQL</h3>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Misma pantalla, medido en localhost</th><th>REST</th><th>GraphQL</th></tr></thead>
+      <tbody>
+        <tr><td>Viajes</td><td>4</td><td>1</td></tr>
+        <tr><td>Bytes</td><td>1.936</td><td><strong>199</strong></td></tr>
+        <tr><td>Tiempo</td><td>33,91 ms</td><td>6,56 ms</td></tr>
+        <tr><td>Pedido condicional</td><td><strong>304, 0 bytes</strong></td><td>200 siempre, sin ETag</td></tr>
+        <tr><td>Consultas al store, 30 pedidos</td><td>según el endpoint</td><td>30 sin dataloader, <strong>1</strong> con</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p><strong>El criterio:</strong> cuántos clientes distintos tenés y qué tan distintas son sus
+    necesidades. Un solo cliente web: REST, y si hace falta, endpoints por caso de uso. Web + iOS +
+    Android + partners sobre un grafo rico: GraphQL. Lo que GraphQL cobra: N+1 en resolvers, límites
+    de complejidad de query, autorización por campo, caché a mano y observabilidad por operación
+    (todo es <code>POST /graphql</code>).</p>
+
+  <h3>Rate limiting</h3>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Algoritmo</th><th>Precisión</th><th>Estado</th><th>Medido</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>Fixed window</td>
+          <td>Deja pasar 2× en el borde</td>
+          <td>1 contador</td>
+          <td><strong>200 pedidos en 200 ms</strong> con límite de 100/min</td>
+        </tr>
+        <tr>
+          <td>Sliding window log</td>
+          <td>Exacta</td>
+          <td>1 timestamp por pedido</td>
+          <td><strong>9,16 MB</strong> para 10k clientes × 100 pedidos</td>
+        </tr>
+        <tr>
+          <td><strong>Token bucket</strong></td>
+          <td>Ráfaga acotada + promedio</td>
+          <td>2 números</td>
+          <td>~0,15 MB. Ráfaga de 50 con balde de 10: pasaron 10</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <pre><code>HTTP/1.1 429 Too Many Requests
+Retry-After: 30
+RateLimit: limit=100, remaining=0, reset=30</code></pre>
+
+  <ul class="tight">
+    <li><strong>Por identidad, no por IP.</strong> Una oficina es una IP; con IPv6 el atacante
+      tiene un /64 entero.</li>
+    <li><strong>Límite por endpoint.</strong> Login y búsqueda son caros y abusables; un health
+      check no.</li>
+    <li><strong>Local contra distribuido.</strong> Local con 10 instancias = el cliente consigue
+      1.000. Distribuido = un round trip por pedido (a 5.000 req/s y 0,4 ms, son 2 s de espera
+      acumulada por segundo).</li>
+    <li><strong>Decidí antes: si Redis se cae, ¿fail open o fail closed?</strong> Lo habitual es
+      open para lecturas comunes, closed para lo caro, con límite local generoso de respaldo.</li>
+  </ul>
+
+  <h2 id="tics">Las frases que hay que corregir</h2>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr><td>«<code>O(1)</code> es más rápido»</td><td>«<code>O(1)</code> no crece con la entrada; cuál es más rápido con tu n se mide»</td></tr>
+        <tr><td>«el hash es <code>O(1)</code>»</td><td>«promedio; peor caso <code>O(n)</code>, y el resize es un pico real»</td></tr>
+        <tr><td>«acá hay un solo <code>for</code>»</td><td>«hay un <code>.some()</code> adentro: es <code>O(n·m)</code>»</td></tr>
+        <tr><td>«BFS usa más memoria»</td><td>«BFS guarda un nivel, DFS un camino: 262.144 contra 19»</td></tr>
+        <tr><td>«un <code>Set</code> de visitados detecta ciclos»</td><td>«evita el bucle infinito; en dirigido hacen falta tres estados»</td></tr>
+        <tr><td>«lo funcional es más lento»</td><td>«5,6× sin early exit; el que duele es el spread en <code>reduce</code>, que es <code>O(n²)</code>»</td></tr>
+        <tr><td>«hice una copia con el spread»</td><td>«copia superficial: lo de adentro sigue compartido»</td></tr>
+        <tr><td>«miro el tiempo promedio»</td><td>«p95 y p99: ningún request estuvo cerca de la media»</td></tr>
+        <tr><td>«LCP, FID y CLS»</td><td>«LCP, INP y CLS, en el p75»</td></tr>
+        <tr><td>«CORS protege mi API»</td><td>«impide leer la respuesta; el pedido llega y ejecuta»</td></tr>
+        <tr><td>«sanitizo la entrada»</td><td>«codifico la salida según el contexto»</td></tr>
+        <tr><td>«React me protege del XSS»</td><td>«salvo <code>dangerouslySetInnerHTML</code>, <code>href</code> y HTML de terceros»</td></tr>
+        <tr><td>«tenemos CSP en Report-Only»</td><td>«o sea que todavía no bloquea nada»</td></tr>
+        <tr><td>«<code>no-cache</code> es no cachear»</td><td>«es guardar y revalidar siempre; el otro es <code>no-store</code>»</td></tr>
+        <tr><td>«el <code>ETag</code> ahorra el pedido»</td><td>«ahorra los bytes; el viaje se paga igual»</td></tr>
+        <tr><td>«limitamos por IP»</td><td>«por identidad: una oficina es una IP»</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="fuentes">Fuentes primarias</h2>
+
+  <ul>
+    <li><a href="https://v8.dev/blog/elements-kinds">V8 · Elements kinds in JavaScript</a>, por qué
+      un array de JS no es un array.</li>
+    <li><a href="https://algs4.cs.princeton.edu/40graphs/">Sedgewick y Wayne · Algorithms,
+      cap. 4</a>, recorridos con traza paso a paso.</li>
+    <li><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/reduce#when_to_not_use_reduce">MDN
+      · <em>When to not use reduce()</em></a>, el <code>O(N²)</code> documentado.</li>
+    <li><a href="https://web.dev/articles/vitals">web.dev · Web Vitals</a>, umbrales oficiales y el
+      percentil 75.</li>
+    <li><a href="https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html">OWASP
+      · XSS Prevention</a>, organizada por contexto de salida.</li>
+    <li><a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS">MDN · CORS</a>, la
+      lista exacta de pedidos simples.</li>
+    <li><a href="https://csp.withgoogle.com/docs/strict-csp.html">Google · Strict CSP</a>, nonce y
+      <code>strict-dynamic</code>.</li>
+    <li><a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Caching">MDN · HTTP
+      Caching</a>, las cuatro directivas que se confunden.</li>
+    <li><a href="https://docs.silver.dev/interview-ready/technical-fundamentals/quizzes">Silver.dev
+      · Technical fundamentals quizzes</a>, el alcance de lo que se pregunta.</li>
+  </ul>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="../lessons/0801-complejidad-de-verdad.html">0801 Complejidad</a>
+    <a href="../lessons/0802-arboles-y-grafos.html">0802 Grafos</a>
+    <a href="../lessons/0803-funcional-contra-imperativo.html">0803 Estilos</a>
+    <a href="../lessons/0804-que-la-pagina-cargue-rapido.html">0804 Performance</a>
+    <a href="../lessons/0805-seguridad-web.html">0805 Seguridad</a>
+    <a href="../lessons/0806-la-infraestructura-entre-el-usuario-y-vos.html">0806 Infraestructura</a>
+    <a href="glosario.html">Glosario</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>

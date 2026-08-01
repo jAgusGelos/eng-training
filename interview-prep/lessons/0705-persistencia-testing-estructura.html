@@ -1,0 +1,429 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lección 07.5 · Persistencia, testing y estructura</title>
+<link rel="stylesheet" href="../assets/course.css">
+
+<div class="page">
+
+  <header class="masthead full">
+    <p class="eyebrow">Lección 07.5 · NestJS</p>
+    <h1>Persistencia, testing y estructura</h1>
+    <p class="standfirst">En Nest buena parte del comportamiento sale de la configuración, no del
+      código. Eso decide qué bugs llegan a producción, qué tests los agarran, y por qué el mismo
+      request te puede dar 201 en el test y 400 en producción.</p>
+    <div class="meta-row">
+      <span>18 minutos</span>
+      <span>Corpus: <code>nestjs-13</code>, <code>nestjs-14</code>, <code>nestjs-20</code></span>
+      <span>Medido en Nest 11.1.28 sobre Node v25.1.0</span>
+    </div>
+  </header>
+
+  <h2 id="el-hueco">El mismo request, dos respuestas</h2>
+
+  <p>Este es el mismo body, contra la misma aplicación, en dos tests que solo se diferencian en
+    una línea de setup:</p>
+
+  <pre><code><span class="c">// POST /orders  body: {"quantity": -5, "isAdmin": true}</span>
+
+A. SIN replicar el useGlobalPipes de main.ts
+   -&gt; <span class="hl">HTTP 201</span>  {"charge":"fake-charge-1"}
+
+B. CON el mismo useGlobalPipes que main.ts
+   -&gt; <span class="ok">HTTP 400</span>  {"message":["property isAdmin should not exist",
+                 "quantity must not be less than 1"]}</code></pre>
+
+  <p><code>createNestApplication()</code> no aplica los enhancers globales que registraste con
+    <code>app.useGlobalPipes()</code> en <code>main.ts</code>, porque esos viven en el archivo de
+    arranque y el test nunca lo ejecuta. Tu suite e2e está probando <strong>una aplicación
+    distinta</strong> de la que desplegás, y pasa en verde.</p>
+
+  <p>Ese es el tipo de bug que hace que en Nest los tests de integración importen más que en una
+    librería común. No es un bug de lógica, es un bug de cableado, y el cableado es invisible
+    para un unit test.</p>
+
+  <div class="recall" data-recall>
+    <p class="prompt">Antes de seguir: nombrá tres bugs de una app Nest que un unit test
+      <strong>no puede</strong> detectar, por más cobertura que tengas. Decilos en voz alta.</p>
+    <button class="reveal-btn">Ya los dije</button>
+    <div class="hidden-body">
+      <p>Los candidatos: un guard que nunca se aplicó al controller, un pipe global que en
+        producción está y en el test no, una ruta registrada en un path distinto del que creías,
+        un filtro que mapea mal un error de dominio, un provider bindeado al token equivocado.
+        Todos son configuración. Ninguno aparece si instanciás el service a mano.</p>
+    </div>
+  </div>
+
+  <h2 id="testing">Qué testear en cada nivel</h2>
+
+  <p><code>Test.createTestingModule</code> construye el <strong>mismo contenedor</strong> que usa
+    tu aplicación. Después llamás <code>overrideProvider</code> y sustituís lo que quieras.
+    Ese es el pago concreto de toda la ceremonia de la inyección de dependencias: sustituir no
+    requiere tocar el código bajo prueba ni escribir constructores especiales para tests.</p>
+
+  <div class="table-wrap full">
+    <table>
+      <thead><tr><th>Nivel</th><th>Qué instanciás</th><th>Qué prueba, y qué no</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>Unit</strong></td>
+          <td>El service con colaboradores mockeados. Sin HTTP, sin base</td>
+          <td>Prueba ramas, cálculos, condiciones de error. Corre en milisegundos.
+            <strong>No ve nada del cableado</strong></td>
+        </tr>
+        <tr>
+          <td><strong>Integración</strong></td>
+          <td>Un módulo con sus providers reales, mockeando solo lo externo</td>
+          <td>Es donde más peso pondría. Sobrevive a los refactors internos, que es lo que los
+            tests muy mockeados no hacen</td>
+        </tr>
+        <tr>
+          <td><strong>E2E</strong></td>
+          <td>La app entera, contra rutas reales, con base real</td>
+          <td>Lo único que verifica guards aplicados, pipes registrados, rutas en su path y
+            errores con la forma correcta</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout key">
+    <span class="label">El arreglo del bug de arriba, que es mejor que "copiar el setup"</span>
+    <p>La recomendación habitual es extraer la configuración de <code>main.ts</code> a una función
+      compartida y llamarla desde los dos lados. Funciona, y depende de que alguien se acuerde.</p>
+    <p>La alternativa es registrar los enhancers globales <strong>como providers del módulo</strong>,
+      con los tokens <code>APP_PIPE</code>, <code>APP_GUARD</code>, <code>APP_INTERCEPTOR</code> y
+      <code>APP_FILTER</code>, en vez de con <code>app.useGlobalX()</code>. Ahí pasan a ser parte
+      del grafo de dependencias, y el módulo de testing los levanta solo. Lo verifiqué con el
+      mismo request de antes:</p>
+    <pre><code>A. pipe global registrado en main.ts (el test no lo replica)
+   -&gt; HTTP 201  {"ok":true}
+B. pipe global registrado con APP_PIPE dentro del modulo
+   -&gt; <span class="ok">HTTP 400</span>  {"message":["property isAdmin should not exist"…]}</code></pre>
+    <p>Sin cambiar una línea del test. Y de yapa, esos enhancers pasan a poder inyectar
+      dependencias, que con <code>useGlobalPipes</code> no pueden.</p>
+  </div>
+
+  <h3>Dos reglas para los e2e</h3>
+
+  <p><strong>Base real, con Testcontainers o una instancia dedicada.</strong> Cambiar Postgres por
+    SQLite hace que tus transacciones, tus constraints y tu dialecto de SQL sean distintos de los
+    de producción. El test pasa y el código está roto, que es el peor resultado posible porque
+    encima te da confianza.</p>
+
+  <p><strong>No mockees el repositorio.</strong> El valor del e2e es ejercitar la query de verdad,
+    el constraint de verdad y la transacción de verdad. Un test que mockea el repositorio
+    verifica que tu mock devuelve lo que le dijiste que devuelva.</p>
+
+  <h2 id="transacciones">Transacciones: dos decisiones y una regla dura</h2>
+
+  <p>La integración de Nest con la persistencia es fina: registra conexiones y repositorios como
+    providers, y poco más. Las decisiones importantes son tuyas.</p>
+
+  <h3>Dónde vive el límite de la transacción</h3>
+
+  <p>En el <strong>service</strong>, porque el service es el dueño del invariante de negocio que
+    tiene que valer atómicamente. Si la transacción la abre el controller, la capa de transporte
+    está decidiendo qué es atómico, y eso se rompe el día que la misma operación la dispara un
+    consumer de cola o un job.</p>
+
+  <h3>Cómo llega el contexto de transacción a los repositorios</h3>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Enfoque</th><th>A favor</th><th>En contra</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>Pasar el manager explícito</td>
+          <td>No queda ninguna duda de qué está adentro y qué afuera</td>
+          <td>Ensucia todas las firmas de la cadena de llamadas</td>
+        </tr>
+        <tr>
+          <td><code>AsyncLocalStorage</code> con un <code>@Transactional</code></td>
+          <td>Los call sites quedan limpios</td>
+          <td>El límite se vuelve invisible: es fácil anidar transacciones sin querer, o correr
+            una query afuera creyendo que estaba adentro</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Cualquiera de los dos anda. Lo que no anda es mezclarlos en el mismo repo, porque entonces
+    nadie puede saber si una query dada se sumó a la transacción ambiente o corrió por afuera.</p>
+
+  <div class="callout trap">
+    <span class="label">La regla que no negocio</span>
+    <p><strong>Ninguna llamada de red adentro de una transacción.</strong> Cobrarle a Stripe
+      mientras tenés un row lock tomado significa que un tercero lento está reteniendo tus locks,
+      bloqueando el vacuum y ocupando una conexión del pool. Cuando ellos tienen un incidente,
+      vos también.</p>
+    <p>Y en el diff se ve perfectamente razonable. Por eso conviene tenerlo como regla y no como
+      criterio.</p>
+  </div>
+
+  <pre class="full"><code>async place(dto: CreateOrderDto) {
+  <span class="c">// 1. la llamada externa PRIMERO, fuera de la transacción</span>
+  const charge = await this.payments.charge(dto.customerId, dto.total);
+
+  <span class="c">// 2. transacción corta: solo trabajo de base</span>
+  return this.ds.transaction(async (tx) =&gt; {
+    const order = await tx.getRepository(Order).save({ ...dto, chargeId: charge.id });
+    await tx.getRepository(Outbox).save({
+      type: 'OrderPlaced', payload: { orderId: order.id },   <span class="c">// misma tx</span>
+    });
+    return order;
+  });
+}</code></pre>
+
+  <p>La fila de outbox en la misma transacción resuelve el problema de la doble escritura: el
+    evento existe si y solo si la orden commiteó. Un proceso aparte lee esa tabla y publica. Es
+    el patrón que evita el clásico "guardé el pedido pero el evento se perdió porque el broker
+    estaba caído".</p>
+
+  <p>Y una regla de frontera que va en la misma dirección: <strong>las entidades del ORM no salen
+    en las respuestas</strong>. Devolver una entidad convierte tu esquema de base en tu contrato
+    público, así que renombrar una columna pasa a ser un breaking change para los clientes, y las
+    relaciones lazy se serializan distinto según lo que ya estaba cargado. Mapeá explícito a un
+    DTO de respuesta.</p>
+
+  <h2 id="estructura">Estructura: la decisión barata y la cara</h2>
+
+  <p>La primera decisión es la de mayor retorno y cuesta un rename: <strong>organizar por feature,
+    no por tipo técnico</strong>. Una carpeta por feature con su controller, su service, su
+    repositorio y sus DTOs adentro, en vez de carpetas globales de controllers y services. Tocar
+    una feature pasa a ser abrir un directorio en vez de cinco.</p>
+
+  <p>Y ahí el módulo empieza a servir de verdad, porque lo que no está en <code>exports</code>
+    nadie lo puede inyectar. Sin eso, el módulo es una carpeta con un decorador arriba.</p>
+
+  <pre class="full"><code>src/
+  modules/
+    orders/                      <span class="c"># por feature, no por tipo</span>
+      orders.module.ts
+      orders.controller.ts       <span class="c"># transporte y nada más</span>
+      orders.service.ts          <span class="c"># negocio, sin saber que existe HTTP</span>
+      orders.repository.ts       <span class="c"># persistencia</span>
+      dto/  entities/  events/
+    payments/
+  shared/                        <span class="c"># transversal, sin lógica de negocio</span>
+    config/  logging/  filters/  guards/</code></pre>
+
+  <p>La segunda decisión es cuánto más allá ir. La arquitectura hexagonal, con el dominio
+    definiendo interfaces que la infraestructura implementa, te compra un dominio testeable sin
+    base y sin framework. Cuesta más archivos, más indirección y una capa de mapeo entre objetos
+    de dominio y entidades del ORM que alguien tiene que escribir y mantener.</p>
+
+  <div class="callout note">
+    <span class="label">La prueba concreta de si lo estás haciendo o solo lo parece</span>
+    <p>No es cómo se llaman las carpetas. Es que <strong><code>domain/</code> no importe nada de
+      Nest, ni del ORM, ni de HTTP</strong>. Cero decoradores, cero tipos de TypeORM.</p>
+    <p>Si tu carpeta de dominio importa <code>@nestjs/common</code>, tenés la estructura sin el
+      beneficio: pagaste los archivos y la indirección, y el dominio sigue sin poder testearse en
+      milisegundos con objetos planos.</p>
+  </div>
+
+  <p>Mi regla: feature modules siempre, capas claras adentro, y puertos y adaptadores solo en los
+    bounded contexts donde el dominio lo gana, tipo pricing, facturación o agenda. Aplicar la
+    arquitectura máxima de manera uniforme sobre un CRUD cuesta velocidad en cada cambio durante
+    años, y poder argumentar a favor de la opción simple es mejor señal que saber nombrar todos
+    los patrones.</p>
+
+  <h2 id="arbol">Decidí cuánta arquitectura</h2>
+
+  <div class="dtree full" data-ndtree="nest-arquitectura"></div>
+
+  <h2 id="practica">Practicá el recall</h2>
+
+  <div class="quiz" data-quiz
+    data-note="Medido: 201 contra 400 con el mismo body. El arreglo estructural es registrar el pipe con el token APP_PIPE adentro del módulo.">
+    <p class="quiz-kicker">Pregunta 1 de 3</p>
+    <p class="q">Tu <code>ValidationPipe</code> global está en <code>main.ts</code>. Un test e2e
+      usa <code>createNestApplication()</code> y manda un body inválido. ¿Qué pasa?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El test nunca corre main.ts, así que el pipe no está: la app bajo prueba no es la que desplegás.">
+        Pasa como válido: el test prueba otra aplicación</button>
+      <button class="opt"
+        data-explain="Solo si registrás el pipe con APP_PIPE dentro del módulo; con useGlobalPipes en main.ts no viaja.">
+        Devuelve 400, porque el pipe viaja con AppModule</button>
+      <button class="opt"
+        data-explain="No falla nada: ese es el problema, el test arranca perfecto y pasa en verde.">
+        Falla el arranque del test por ese pipe</button>
+      <button class="opt"
+        data-explain="El DTO se instancia igual: lo que no corre es la validación de sus decoradores.">
+        Devuelve 500 porque el DTO nunca fue instanciado</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 2 de 3</p>
+    <p class="q">¿Dónde ponés el límite de una transacción que abarca dos escrituras?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="El service es el dueño del invariante, y así la misma operación funciona igual desde un consumer de cola.">
+        En el service, que es el dueño del invariante</button>
+      <button class="opt"
+        data-explain="Eso deja al transporte decidiendo qué es atómico, y se rompe al disparar la operación desde una cola.">
+        En el controller, que sabe cuándo empieza la operación</button>
+      <button class="opt"
+        data-explain="El repositorio ve una escritura por vez: no tiene el contexto para saber qué va junto con qué.">
+        En el repository, que es quien toca la base</button>
+      <button class="opt"
+        data-explain="Envolver todos los handlers mete en transacción hasta los GET, y esconde el límite por completo.">
+        En un interceptor global, que envuelve todos los handlers</button>
+    </div>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-kicker">Pregunta 3 de 3</p>
+    <p class="q">¿Cuál es la prueba concreta de que tu capa de dominio es realmente hexagonal?</p>
+    <div class="opts">
+      <button class="opt" data-correct
+        data-explain="Esa restricción es lo que permite testear el dominio en milisegundos con objetos planos, sin base ni framework.">
+        Que no importa nada de Nest ni del ORM</button>
+      <button class="opt"
+        data-explain="Los nombres de carpeta no restringen nada: podés tener las tres y el dominio lleno de decoradores.">
+        Que las carpetas se llaman domain, application e infrastructure</button>
+      <button class="opt"
+        data-explain="Una interface por entidad es un síntoma posible, y no garantiza que el dominio esté limpio de framework.">
+        Que cada entidad tiene su interface de repositorio propia</button>
+      <button class="opt"
+        data-explain="Separar use cases de controllers ya lo hace cualquier service: no es lo que define hexagonal.">
+        Que los use cases están separados de los controllers</button>
+    </div>
+  </div>
+
+  <h2 id="respuesta">La respuesta, de corrido</h2>
+
+  <ol class="beat-index">
+    <li>Por qué acá el testing es distinto</li>
+    <li>Qué testeo en cada nivel</li>
+    <li>La trampa del cableado</li>
+    <li>Dónde va la transacción</li>
+    <li>La regla que no negocio</li>
+    <li>Estructura, en dos decisiones</li>
+  </ol>
+
+  <div class="answer">
+    <p><b>Por qué acá el testing es distinto.</b> En una aplicación Nest mucho comportamiento sale
+      de la configuración y no del código: qué guards se aplicaron, si el pipe de validación está
+      registrado global, qué mapea el filtro de excepciones, qué provider quedó bindeado a qué
+      token. Un unit test no ve nada de eso, porque instancia el service a mano con mocks. Así que
+      la clase de bug con más chances de llegar a producción, un guard que nunca se aplicó a un
+      controller, es la clase de bug para la que los unit tests son ciegos. Por eso acá los tests
+      de integración y end to end pesan más que en una librería común.</p>
+
+    <p><b>Qué testeo en cada nivel.</b> Unit para la lógica: el service con colaboradores
+      mockeados, sin HTTP ni base, corriendo en milisegundos, apuntando a las ramas, los cálculos
+      y las condiciones de error. End to end para el cableado: la aplicación entera con supertest
+      contra rutas reales y base real. Y en el medio, que es donde más peso pongo, integración de
+      un módulo con sus providers internos reales y solo lo externo mockeado. Los tests muy
+      mockeados se rompen en cada refactor y pasan mientras la aplicación está rota, porque los
+      mocks codifican supuestos que dejaron de ser ciertos hace meses.</p>
+
+    <p><b>La trampa del cableado.</b> Esta la traería como ejemplo concreto porque la medí.
+      <code>createNestApplication</code> no aplica los enhancers globales registrados con
+      <code>useGlobalPipes</code> en <code>main.ts</code>, porque el test nunca ejecuta ese
+      archivo. Mismo request, doscientos uno en el test y cuatrocientos en producción, o al
+      revés. La solución que se recomienda es extraer el setup a una función compartida, y la que
+      prefiero es registrar los globales como providers del módulo con los tokens
+      <code>APP_PIPE</code>, <code>APP_GUARD</code> y compañía, porque ahí son parte del grafo de
+      dependencias y el módulo de testing los levanta solo. Lo probé y funciona sin tocar el
+      test. Encima esos enhancers pasan a poder inyectar dependencias.</p>
+
+    <p><b>Dónde va la transacción.</b> En el service, porque es el dueño del invariante de negocio
+      que tiene que valer atómicamente. Si la abre el controller, la capa de transporte está
+      decidiendo qué es atómico, y eso se rompe cuando la misma operación la dispara un consumer
+      de cola. Para que el contexto llegue a los repositorios hay dos caminos: pasar el manager
+      explícito, que es verboso y no deja ninguna duda, o <code>AsyncLocalStorage</code> con un
+      decorador, que deja las firmas limpias y vuelve invisible el límite. Cualquiera de los dos
+      sirve; lo que no sirve es mezclarlos, porque entonces nadie sabe si una query se sumó a la
+      transacción ambiente o corrió afuera.</p>
+
+    <p><b>La regla que no negocio.</b> Ninguna llamada de red adentro de una transacción. Cobrar
+      con un proveedor de pagos mientras tenés un row lock significa que un tercero lento retiene
+      tus locks, bloquea el vacuum y ocupa una conexión: su incidente se convierte en el tuyo. La
+      llamada externa va antes, y la transacción queda corta y solo con trabajo de base. Y si
+      además tengo que emitir un evento, escribo la fila de outbox en la misma transacción, así el
+      evento existe si y solo si la escritura commiteó, que resuelve la doble escritura.</p>
+
+    <p><b>Estructura, en dos decisiones.</b> La primera es barata y es la de mayor retorno:
+      organizar por feature y no por tipo técnico, una carpeta por feature con todo lo suyo
+      adentro. Ahí el módulo pasa a ser una frontera real, porque lo que no exportás nadie lo
+      puede inyectar. La segunda es cuánto más ir. Hexagonal te da un dominio testeable sin base
+      ni framework, y cuesta archivos, indirección y una capa de mapeo. La prueba de que lo estás
+      haciendo de verdad no son los nombres de las carpetas: es que la carpeta de dominio no
+      importe nada de Nest ni del ORM. Mi regla es feature modules siempre, y puertos y
+      adaptadores solo donde el dominio lo gana. Aplicar la arquitectura máxima de forma uniforme
+      sobre un CRUD cuesta velocidad en cada cambio durante años.</p>
+  </div>
+
+  <h2 id="no-repetir">No repetir</h2>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>No digas</th><th>Decí</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>"Tenemos buena cobertura de unit tests"</td>
+          <td>En Nest la cobertura de unit tests no dice nada del <strong>cableado</strong>, que
+            es de donde salen los bugs que llegan a producción.</td>
+        </tr>
+        <tr>
+          <td>Registrar los globales con <code>app.useGlobalPipes()</code> y listo</td>
+          <td>Esos no viajan al módulo de testing. Con <code>APP_PIPE</code> como provider sí, y
+            además pueden inyectar dependencias.</td>
+        </tr>
+        <tr>
+          <td>"Para los tests usamos SQLite, es más rápido"</td>
+          <td>Transacciones, constraints y dialecto distintos. El test pasa y el código está
+            roto, que es peor que no tener test.</td>
+        </tr>
+        <tr>
+          <td>Mockear el repositorio en un test e2e</td>
+          <td>Entonces estás verificando que tu mock devuelve lo que le dijiste. La query, el
+            constraint y la transacción quedaron sin probar.</td>
+        </tr>
+        <tr>
+          <td>Abrir la transacción en el controller</td>
+          <td>Va en el <strong>service</strong>, que es el dueño del invariante. Si no, el
+            transporte decide qué es atómico.</td>
+        </tr>
+        <tr>
+          <td>"Usamos hexagonal" mostrando las carpetas</td>
+          <td>La prueba es que <code>domain/</code> <strong>no importe el framework</strong>. Con
+            decoradores de Nest adentro, tenés la estructura sin el beneficio.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="source">
+    <span class="label">Fuente primaria para esta lección</span>
+    <p><a href="https://docs.nestjs.com/fundamentals/testing">NestJS · Testing</a>, y en especial
+      la sección <em>Overriding globally registered enhancers</em>. Es la que explica cómo
+      sustituir un guard o un pipe registrado con los tokens <code>APP_*</code>, y leerla es lo
+      que te lleva a la idea de registrarlos ahí desde el principio.</p>
+    <p>Para el patrón de outbox, que es lo que resuelve la doble escritura entre base y broker,
+      la referencia canónica sigue siendo
+      <a href="https://microservices.io/patterns/data/transactional-outbox.html">Transactional
+      outbox</a> de Chris Richardson. Dos páginas y explica el problema mejor que la mayoría de
+      los posts de blog sobre el tema.</p>
+  </div>
+
+  <div class="ask-teacher full">
+    <p><strong>Pasame un test e2e tuyo.</strong> Si tenés un archivo de e2e del laburo, mandámelo
+      y revisamos qué parte del cableado de producción está replicado ahí y qué parte no. Es el
+      chequeo que más rápido encuentra tests que pasan sobre una aplicación que no existe.</p>
+  </div>
+
+  <nav class="docnav full">
+    <a href="../index.html">Índice del curso</a>
+    <a href="0704-validacion-config-modulos-dinamicos.html">&larr; Lección 07.4</a>
+    <a class="primary" href="0706-fuera-del-request-y-performance.html">Siguiente: fuera del request y performance &rarr;</a>
+    <a href="../reference/nestjs.html">Referencia: NestJS</a>
+  </nav>
+
+</div>
+
+<script src="../assets/course.js"></script>
+<script src="../assets/nestjs-dtree.js"></script>

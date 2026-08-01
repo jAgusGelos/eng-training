@@ -1,0 +1,465 @@
+{
+  "topic": "typescript",
+  "questions": [
+    {
+      "n": 11,
+      "id": "typescript-11",
+      "tag": "Declaration merging",
+      "question": "What is declaration merging and module augmentation? When have you needed it?",
+      "intuition": {
+        "line": "Reopening a type someone else declared, to add what your middleware actually put there.",
+        "say": "Here is the situation this solves, and every backend developer has hit it. You write auth middleware that attaches a user object to the request. Then in your route handler you write req dot user, and TypeScript says: Request has no property user. And it is right: Express declared that type, and Express knows nothing about your middleware. You have three options. Cast on every single handler, which is noise and loses safety. Fork the library's types, which is absurd. Or reopen their interface and add the property, which is what declaration merging lets you do. Two interfaces with the same name in the same scope merge into one. That is normally a strange rule, and here it is exactly the escape hatch you need: you are extending a contract you do not own, from your own code, in a way the compiler fully understands."
+      },
+      "headline": "Interfaces and namespaces with the same name merge, which is how you extend types you do not own.",
+      "points": [
+        {
+          "point": "Two interfaces with the same name in the same scope combine into one declaration.",
+          "say": "The base mechanism: two interfaces with the same name in the same scope combine into a single type with all members from both. Namespaces merge the same way, and a namespace can merge with a function or a class to add static members, which is how libraries add properties to an exported function."
+        },
+        {
+          "point": "Module augmentation: declare module 'x' inside a module reopens that library's types.",
+          "say": "Module augmentation applies that mechanism across package boundaries. Inside your own module you write declare module with the library's name, and add members to its interfaces. The library's types stay untouched on disk; your addition is layered on top for your project only."
+        },
+        {
+          "point": "The canonical case: adding req.user to Express's Request after your auth middleware runs.",
+          "say": "The canonical case is exactly the Express one from the intuition. You augment the Request interface once, in one file, and from then on req dot user is properly typed in every handler across the codebase. One small file replaces a cast in every route."
+        },
+        {
+          "point": "Global augmentation uses declare global: for window properties, or extending ProcessEnv.",
+          "say": "For globals, you use declare global inside a module. Two very common uses: typing extra properties that a script attached to window, and narrowing process dot env so your environment variables are known keys with real types instead of string or undefined everywhere."
+        },
+        {
+          "point": "The augmentation file must be a module (have an import/export) or it becomes a global script.",
+          "say": "And here is the gotcha that costs people an hour, so remember it. The file must be a module, which means it needs at least one import or export statement. Without that, TypeScript treats the file as a global script, and your declare module does not augment anything: it declares a brand new ambient module with that name, and your original error stays exactly as it was."
+        },
+        {
+          "point": "You can add to an interface but never change or remove an existing member: merging is additive only.",
+          "say": "Merging is strictly additive. You can add members. You cannot change the type of an existing one or remove it: conflicting declarations are an error. So if what you need is to correct a type rather than extend it, augmentation will not help; you need a wrapper module or a patch."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "// types/express.d.ts\nimport 'express'; // makes this file a module: required!\n\ndeclare module 'express-serve-static-core' {\n interface Request {\n user?: {id: string; roles: string[]};\n }\n}\n\n// typed env vars\ndeclare global {\n namespace NodeJS {\n interface ProcessEnv {\n DATABASE_URL: string;\n NODE_ENV: 'development' | 'test' | 'production';\n }\n }\n}",
+        "say": "Two things to notice. The bare import on line two exists purely to make the file a module: delete it and the whole augmentation silently stops working, with no error to tell you why. And the ProcessEnv augmentation is a cheap, high-value win I would add to any project: your environment variables become known keys with literal types, so a typo in a variable name is a compile error instead of an undefined at runtime."
+      },
+      "tradeoff": {
+        "point": "Trade-off: augmentation lies if the property is not always set. req.user should be optional, not asserted.",
+        "say": "The trade-off is honesty, and this is where people get it wrong. An augmentation is a claim about runtime that the compiler cannot verify. If you declare req dot user as always present, then every route gets a type that lies on unauthenticated paths, and the compiler will happily let you read properties off undefined. Declaring it optional and narrowing after your guard is slightly less convenient and actually true."
+      }
+    },
+    {
+      "n": 12,
+      "id": "typescript-12",
+      "tag": "satisfies",
+      "question": "What does the satisfies operator do, and how is it different from a type annotation or a cast?",
+      "intuition": {
+        "line": "Check this against a type, but keep the precise type I actually wrote.",
+        "say": "Before this operator existed you had two bad options for a configuration object. Annotate it with a type, and you get validation, but the variable's type becomes the annotation, so all the specific detail is lost. Your config typed as Record of string to string or number means reading port gives you string or number, and you cannot call a number method on it. Or use a cast, which keeps the specific type and skips all validation, so a typo sails straight through. One gives you checking without precision, the other precision without checking. Satisfies gives you both: the value is checked against the type, and the variable keeps the exact type the compiler inferred from what you wrote. That sounds like a small thing and it changed how I write constants: it is now what I reach for on essentially every configuration object, route table and lookup map."
+      },
+      "headline": "satisfies checks a value against a type without widening it: you get validation and the precise inferred type.",
+      "points": [
+        {
+          "point": "An annotation validates but widens: the variable's type becomes the annotation, losing literal detail.",
+          "say": "A type annotation does two jobs at once, and the second one is the problem. It validates the value, and it sets the variable's type to the annotation. So all the specific information, which keys exist, which literal values they hold, is replaced by the broader type you annotated with."
+        },
+        {
+          "point": "A cast with `as` does not validate at all: it silently accepts wrong values.",
+          "say": "Going the other way, a cast with as keeps whatever the value is and skips validation entirely. Misspell a key, omit a required one, use a wrong value type: the compiler says nothing, because you told it to stop checking."
+        },
+        {
+          "point": "satisfies validates against the type but leaves the inferred type intact: best of both.",
+          "say": "Satisfies, added in TypeScript four point nine, does both jobs correctly. The value is checked against the type you name, so mistakes are caught. And the variable keeps its precisely inferred type, including exact keys and literal values, so reads are as specific as possible."
+        },
+        {
+          "point": "Classic use: a config object where you want key completion and exact value types, plus a check for missing keys.",
+          "say": "The classic use is a configuration or lookup object where you want two things simultaneously: enforcement that every key of a union is present, and precise types when you read from it. An annotation gives you the first and destroys the second."
+        },
+        {
+          "point": "Also great for route maps, theme tokens, and Record<Union, T> where you need exhaustiveness plus narrow reads.",
+          "say": "It shines anywhere you would write Record of a union to a value: route tables, theme tokens, permission maps, feature flag defaults. You get exhaustiveness checking on the keys, and reading a specific key gives you its specific literal type rather than the general value type."
+        },
+        {
+          "point": "Combine with `as const` when you also want deep readonly literal inference.",
+          "say": "It composes with as const, and the combination is the strongest form. As const satisfies gives you deeply readonly literal types plus validation against a contract: precise, immutable, and checked, which is exactly what you want for static configuration."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "type Config = Record<string, string | number>;\n\n// annotation: validated, but widened\nconst a: Config = {port: 3000, host: 'x'};\na.port.toFixed(); // Error, port is string | number\n\n// satisfies: validated AND precise\nconst b = {port: 3000, host: 'x'} satisfies Config;\nb.port.toFixed(); // OK, port is number\nb.nope; // Error: key does not exist\n\n// exhaustiveness + narrow reads\nconst routes = {home: '/', user: '/u/:id'} as const satisfies Record<Page, string>;",
+        "say": "Compare a and b directly, because they are the same object. Both are validated against Config. But a's type is Config, so port is string or number and calling toFixed is an error even though you can see it is three thousand. B keeps its inferred type, so port is number, toFixed works, and reading a key that does not exist is still an error. Same safety, none of the information loss."
+      },
+      "tradeoff": {
+        "point": "Trade-off: satisfies is compile-time only. It never validates data that arrives at runtime.",
+        "say": "The limit to be explicit about, because the name invites confusion: satisfies is purely a compile-time check on a literal you wrote in your source. It does absolutely nothing for data arriving from a network call, a config file or an environment variable at runtime. Those still need a schema parse. Satisfies is for values the compiler can see; validation is for values it cannot."
+      }
+    },
+    {
+      "n": 13,
+      "id": "typescript-13",
+      "tag": "const assertions",
+      "question": "What does `as const` do, and how does literal widening work?",
+      "intuition": {
+        "line": "Stop guessing that I might change this later: I meant exactly this value.",
+        "say": "TypeScript makes an assumption when you write a value: if it could change later, it types it broadly. Write a let holding the string GET and you get type string, not GET, because you might reassign it. Same inside objects: a property holding the number three is typed number, because objects are mutable. That widening is usually helpful and occasionally destroys exactly what you needed. If you are building a discriminated union, the tag must stay a literal or narrowing breaks. If you are deriving a union of valid values from an array, widening to string gives you nothing. As const is how you say: I am not changing this, keep the exact types. And it applies all the way down: every property becomes readonly, every value keeps its literal type, and arrays become fixed-length tuples. It is the foundation of the modern enum-replacement pattern."
+      },
+      "headline": "as const freezes inference at the narrowest literal type and makes everything deeply readonly.",
+      "points": [
+        {
+          "point": "By default let and object properties widen: 'GET' becomes string, 3 becomes number.",
+          "say": "By default, TypeScript widens literals in any position that could be reassigned. A let holding GET is typed string. A property holding three is typed number. The compiler is being helpful: it assumes you want to assign other values later."
+        },
+        {
+          "point": "const on a primitive keeps the literal type, but only for the variable itself, not object properties.",
+          "say": "Declaring a primitive with const keeps the literal type, because the binding genuinely cannot be reassigned. But that does not reach inside objects: the object itself is mutable, so its properties still widen. That asymmetry is what surprises people: const at the top level is not enough."
+        },
+        {
+          "point": "as const applies recursively: literal types everywhere, readonly properties, and arrays become tuples.",
+          "say": "As const fixes it recursively. Every property gets its exact literal type, every property becomes readonly, and arrays become readonly tuples with a known length and known element types at each position rather than a general array."
+        },
+        {
+          "point": "This is what makes `typeof obj[keyof typeof obj]` produce a useful union of literals.",
+          "say": "And that is what makes the derive-a-union-from-a-value pattern work. Without as const you index into the object and get string. With it, you get the exact union of the values. That expression looks cryptic the first time and it is worth memorizing, because it is the whole enum replacement in one line."
+        },
+        {
+          "point": "Essential for discriminated unions: without it the tag widens to string and narrowing breaks.",
+          "say": "It is also essential for discriminated unions built from object literals. If the discriminant widens to plain string, narrowing silently stops working and every branch of your switch sees the entire union. An as const on the action creator keeps the tag literal and narrowing keeps working."
+        },
+        {
+          "point": "readonly is compile-time only: nothing is frozen at runtime and the object is still mutable.",
+          "say": "One clarification that matters: readonly here is purely a compile-time constraint. Nothing is frozen at runtime: you can mutate the object from JavaScript, or through an any, with no complaint. If you need actual runtime immutability, you still need Object dot freeze. As const and freeze solve two different halves of the same idea."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "const m1 = {method: 'GET'};              // {method: string}\nconst m2 = {method: 'GET'} as const;     // {readonly method: 'GET'}\n\nconst ROLES = ['admin', 'editor', 'viewer'] as const;\ntype Role = (typeof ROLES)[number];      // 'admin' | 'editor' | 'viewer'\n\n// enum replacement, zero runtime cost beyond the object\nconst Status = {Active: 'active', Banned: 'banned'} as const;\ntype Status = (typeof Status)[keyof typeof Status];   // 'active' | 'banned'\n\n// the union and the runtime array can never drift apart",
+        "say": "The ROLES pattern is the one to memorize, and it is worth understanding why it is better than an enum. You define the values once as a real runtime array you can iterate, validate against, or render in a dropdown. Then you derive the type from it by indexing with number, which gives you the union of element types. The list and the type are physically the same definition, so adding a role updates both, and they cannot possibly get out of sync."
+      },
+      "tradeoff": {
+        "point": "Trade-off: as const makes everything readonly, so passing it to a function expecting a mutable array fails.",
+        "say": "The friction you will hit: everything becomes readonly, so passing a const-asserted array to a function whose parameter is a mutable array is a type error. The instinct is to cast it away, and the right fix is almost always to widen the function's parameter to readonly instead, because that function should not be mutating your input anyway, and now the signature says so."
+      }
+    },
+    {
+      "n": 14,
+      "id": "typescript-14",
+      "tag": "Enums",
+      "question": "Should you use TypeScript enums? Compare them to unions of literals and const objects.",
+      "intuition": {
+        "line": "Enums are the one TypeScript feature that emits real JavaScript, and that is where the problems start.",
+        "say": "Almost everything TypeScript adds disappears at compile time: types, interfaces, generics, all erased. Enums are the exception. An enum emits an actual JavaScript object into your bundle, and numeric enums emit a reverse mapping too, so the object maps names to numbers and numbers back to names. That single design decision causes most of the criticism. Because they exist at runtime, they behave nominally rather than structurally, which makes them inconsistent with the rest of the language: a plain string with the exact right value is not assignable to a string enum, so your enum infects every signature it touches and every consumer has to import it. Meanwhile const enums, which were supposed to fix the bundle size, are incompatible with modern build tools. So the modern answer is usually a const object with a derived union: you get a real runtime value you can iterate, plus an exact type, and no special language feature at all."
+      },
+      "headline": "Numeric enums are unsafe and const enums break bundlers: a const object with a derived union is usually better.",
+      "points": [
+        {
+          "point": "Enums are one of the few TS features that emit runtime code: an object plus reverse mappings.",
+          "say": "Enums emit a real JavaScript object. For numeric enums it also emits reverse mappings, so the object contains both name to number and number to name entries. That surprises people when they log it or iterate it and find twice as many keys as they declared."
+        },
+        {
+          "point": "Numeric enums are unsound: any number is assignable to a numeric enum type in older versions.",
+          "say": "Numeric enums have a genuine soundness hole. Historically any number was assignable to a numeric enum parameter, so passing ninety-nine to a function expecting a two-member enum compiled fine. TypeScript five point zero tightened this, but the underlying design is still weak, and I would avoid numeric enums entirely."
+        },
+        {
+          "point": "String enums are nominal, not structural: a matching string literal is not assignable to them.",
+          "say": "String enums are safer and inconsistent with the rest of the language: they behave nominally. A plain string literal with the identical value is not assignable to the enum member. So every function taking an enum forces its callers to import the enum, which spreads a dependency through your codebase for no real benefit."
+        },
+        {
+          "point": "const enum is inlined and does not work with isolatedModules: Babel, esbuild and SWC cannot handle it.",
+          "say": "Const enums inline their values at compile time, which sounds like the efficient option. But they are incompatible with isolated module transpilation: Babel, esbuild and S W C compile each file independently and cannot see the enum's values from another file. Since those tools are now the norm, const enums are effectively unusable in most modern setups."
+        },
+        {
+          "point": "Union of literals: zero runtime cost, structural, works with any string, and narrows perfectly.",
+          "say": "A union of string literals has zero runtime footprint, behaves structurally so plain strings just work, and narrows perfectly in switches. The only thing it lacks is a runtime value: you cannot iterate a type to build a dropdown."
+        },
+        {
+          "point": "Const object + derived union gives you both: an iterable runtime value and an exact type.",
+          "say": "Which is why the const object plus derived union is my default: you get a real object you can iterate, validate against and use as a lookup, plus a type derived from it that cannot drift. And it survives every modern build tool unchanged, which matters more than it should."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "// enum: emits runtime code, nominal, awkward to iterate\nenum Role { Admin = 'admin', Viewer = 'viewer' }\nfunction f(r: Role) {}\nf('admin'); // Error, must import and use Role.Admin\n\n// preferred\nconst Role = {Admin: 'admin', Viewer: 'viewer'} as const;\ntype Role = (typeof Role)[keyof typeof Role];\nfunction g(r: Role) {}\ng('admin'); // OK\nObject.values(Role); // ['admin', 'viewer'], iterable\n\n// and it survives isolatedModules / esbuild / SWC unchanged",
+        "say": "The key comparison is line four versus line ten. With the enum, calling f with the string admin is an error: the caller must import Role and write Role dot Admin, even though the runtime value is identical. With the const object, a plain string just works, so consumers of your library are not forced to import anything. That ergonomic difference is a real cost you push onto every caller, and it is the strongest practical argument against string enums."
+      },
+      "tradeoff": {
+        "point": "Trade-off: enums are familiar to Java/C# developers and self-document. On a team that likes them, consistency wins.",
+        "say": "To be fair to the other side, because a good answer here is not dogmatic: enums are immediately familiar to developers coming from Java or C sharp, they namespace related constants nicely, and they read well at call sites. If a team has standardized on string enums and uses them consistently, that consistency is worth more than switching. What I would push back on specifically is numeric enums, which are unsound, and const enums, which break the build tooling."
+      }
+    },
+    {
+      "n": 15,
+      "id": "typescript-15",
+      "tag": "Decorators",
+      "question": "How do decorators work, and why do NestJS and Angular depend on them?",
+      "intuition": {
+        "line": "A function that runs when a class is defined, and can attach information the framework reads later.",
+        "say": "A decorator is just a function with special syntax. It runs once, when the class is defined, not when instances are created, and it receives the thing it decorates. It can wrap it, replace it, or simply record something about it. That last one is what frameworks actually use. When you write Get on a controller method in NestJS, that decorator does not create a route. It attaches metadata to the class saying: this method handles GET requests at this path. Later, at bootstrap, Nest scans every class, reads that metadata, and builds the actual routes. So decorators are a declarative layer: you annotate, the framework interprets. And the piece that makes dependency injection work is a compiler feature: TypeScript can emit the constructor's parameter types as runtime metadata, so the container can look at a constructor and know which classes to inject. Without that emission, types are erased and injection by type would be impossible."
+      },
+      "headline": "A decorator is a function applied to a declaration at definition time: combined with metadata reflection, it powers DI and routing.",
+      "points": [
+        {
+          "point": "Decorators run once, at class definition time, and can observe or replace what they decorate.",
+          "say": "A decorator runs once, when the class is defined, not per instance. It receives the target and can observe it, wrap it, or replace it entirely. That timing matters: anything a decorator does happens at import time, before your application has really started."
+        },
+        {
+          "point": "Two flavours: legacy experimentalDecorators (what Nest/Angular use) and the TC39 Stage 3 standard in TS 5.0.",
+          "say": "There are two incompatible flavours, and it is worth knowing which one you are looking at. The legacy implementation behind the experimentalDecorators flag, which Angular and NestJS are built on. And the T C thirty-nine standard decorators shipped in TypeScript five point zero. They have different signatures, and crucially the standard version does not yet have parameter decorators, which is exactly what dependency injection needs, so the frameworks cannot migrate yet."
+        },
+        {
+          "point": "emitDecoratorMetadata makes TS emit design:type info that reflect-metadata reads at runtime.",
+          "say": "The piece that makes injection possible is emitDecoratorMetadata. With it enabled, the compiler emits the parameter types of decorated constructors into runtime metadata, and the reflect-metadata library exposes them. Without it, types are erased like everything else and the container would have no idea what to inject."
+        },
+        {
+          "point": "That is exactly how Nest resolves constructor dependencies: it reads design:paramtypes and looks up providers.",
+          "say": "So when Nest sees a constructor taking a UsersService, what it actually does is read the emitted paramtypes array, take the class reference from it, and look that up in its provider registry. That is the entire trick. Once you know that, the framework stops feeling magical and its error messages start making sense."
+        },
+        {
+          "point": "Interfaces cannot be injected: that is why Nest uses string/symbol tokens with @Inject.",
+          "say": "And it explains a limitation that comes up constantly: you cannot inject an interface. Interfaces do not exist at runtime, so there is no value to use as a lookup key. To depend on an abstraction you register the provider under a string or symbol token and use the Inject decorator to ask for that token explicitly."
+        },
+        {
+          "point": "Decorators also make routing and validation declarative: @Get, @Body, @UseGuards attach metadata read at bootstrap.",
+          "say": "Routing works the same way. Get, Post, Body and UseGuards do nothing on their own: they attach metadata. At bootstrap, Nest walks every registered class, reads that metadata, and builds the actual Express or Fastify routes from it. The decorators are a description; the framework is the interpreter."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "function Log() {\n  return (target: any, key: string, desc: PropertyDescriptor) => {\n    const original = desc.value;\n    desc.value = function (...args: any[]) {\n      console.time(key);\n      try { return original.apply(this, args); }\n      finally { console.timeEnd(key); }\n    };\n  };\n}\n\n@Injectable()\nexport class UsersService {\n  constructor(private readonly repo: UsersRepository) {}   // resolved via metadata\n  @Log() findAll() { return this.repo.find(); }\n}",
+        "say": "The Log decorator shows the wrapping mechanism concretely: capture the original method off the descriptor, replace it with a wrapper, and delegate. Note the apply with this: that is essential and easy to get wrong. If you call original directly instead of applying it with this, the method loses its receiver and every reference to this inside it breaks. That is the single most common bug in hand-written decorators."
+      },
+      "tradeoff": {
+        "point": "Trade-off: decorator magic hides control flow and hurts tree shaking, errors surface at bootstrap, not compile time.",
+        "say": "The trade-off is that decorators move errors from compile time to bootstrap time, and they hide control flow. Reading a controller method tells you nothing about the guards, interceptors and pipes that run around it. They also defeat tree shaking, because the metadata keeps references alive that a bundler would otherwise drop. The productivity gain is real and so is the debugging cost when a provider fails to resolve and the error names a token you have never seen."
+      }
+    },
+    {
+      "n": 16,
+      "id": "typescript-16",
+      "tag": "tsconfig / strictness",
+      "question": "Which tsconfig flags matter most, and how would you migrate a large JavaScript codebase to strict TypeScript?",
+      "intuition": {
+        "line": "strict is not one setting: it is a bundle, and the most valuable ones are not even in it.",
+        "say": "People treat strict as a boolean: on or off. It is actually a shorthand that enables about eight separate flags, and the value is very unevenly distributed among them. By far the most important is strictNullChecks, which is what eliminates the entire category of cannot read property of undefined. Without it, null and undefined are assignable to everything and the type system is fundamentally lying to you. So if you can only turn on one thing, turn on that. And then there are two genuinely valuable flags that strict does not include: noUncheckedIndexedAccess, which admits that array index five might not exist, and exactOptionalPropertyTypes, which distinguishes a missing property from one explicitly set to undefined. For migrating an existing codebase, the rule is that big-bang rewrites fail. You go file by file, with a ratchet in CI so the error count can only go down."
+      },
+      "headline": "strict is a bundle of flags; the high-value ones beyond it are noUncheckedIndexedAccess and exactOptionalPropertyTypes.",
+      "points": [
+        {
+          "point": "strict turns on strictNullChecks, noImplicitAny, strictFunctionTypes, strictBindCallApply and more.",
+          "say": "Strict enables strictNullChecks, noImplicitAny, strictFunctionTypes, strictBindCallApply, strictPropertyInitialization and useUnknownInCatchVariables. Of those, strictNullChecks delivers most of the value: it is what makes the type system tell the truth about absence."
+        },
+        {
+          "point": "noUncheckedIndexedAccess is not in strict: it makes arr[i] and obj[key] return T | undefined.",
+          "say": "NoUncheckedIndexedAccess is not part of strict, and I turn it on anyway. It makes indexed access return T or undefined, which is simply the truth: array index five might not exist, and a lookup by dynamic key might miss. It is noisy at first and it catches a genuinely common crash."
+        },
+        {
+          "point": "exactOptionalPropertyTypes distinguishes 'absent' from 'present but undefined': matters for PATCH APIs.",
+          "say": "ExactOptionalPropertyTypes distinguishes a property being absent from being explicitly set to undefined. That distinction is meaningless in a lot of code and load-bearing in patch-style APIs, where absent means leave it alone and null means clear it. If you get that wrong, users lose data."
+        },
+        {
+          "point": "For migration: allowJs + checkJs with // @ts-check, file by file, never a big-bang rewrite.",
+          "say": "For migrating a large JavaScript codebase, the approach that works is incremental. Enable allowJs and checkJs, add ts-check comments file by file, and rename to dot t s as each file is cleaned up. A big-bang rewrite of a large codebase stalls halfway and leaves you worse off than before."
+        },
+        {
+          "point": "Enable strictness incrementally too: strictNullChecks first, and keep a ratchet so it never regresses.",
+          "say": "Enable the strictness flags incrementally too. StrictNullChecks first, since it carries most of the value. And add a ratchet in C I, a recorded error count that is only allowed to decrease, so the migration makes steady visible progress instead of being permanently almost done."
+        },
+        {
+          "point": "Ban `any` with lint rules but allow `@ts-expect-error` with a reason: it fails when the underlying bug is fixed.",
+          "say": "And for the exceptions you will need, prefer ts-expect-error over ts-ignore. Ts-expect-error errors if the problem it suppresses goes away, so your suppressions clean themselves up as the code improves. Ts-ignore just sits there forever, silently hiding an error that may have changed into a different one."
+        }
+      ],
+      "code": {
+        "lang": "json",
+        "content": "{\n  \"compilerOptions\": {\n    \"strict\": true,\n    \"noUncheckedIndexedAccess\": true,\n    \"exactOptionalPropertyTypes\": true,\n    \"noImplicitOverride\": true,\n    \"noFallthroughCasesInSwitch\": true,\n    \"verbatimModuleSyntax\": true,\n    \"isolatedModules\": true,\n    \"skipLibCheck\": true,\n    \"target\": \"ES2022\",\n    \"moduleResolution\": \"bundler\"\n  }\n}",
+        "say": "This is close to what I start every project with. SkipLibCheck deserves a mention: it skips type checking of declaration files in node modules, which speeds up builds substantially and stops a broken type definition in someone else's package from blocking your build. You are not giving up safety on your own code: only on the declaration files you did not write and cannot fix anyway."
+      },
+      "tradeoff": {
+        "point": "Trade-off: noUncheckedIndexedAccess adds real friction in loops. Some teams enable it per-package rather than globally.",
+        "say": "The honest trade-off is that noUncheckedIndexedAccess creates real friction in array-heavy code, and the risk is that people respond by adding non-null assertions everywhere, which defeats the entire purpose. On large codebases I have seen teams enable it per package, starting with the ones that handle external data where the payoff is highest, rather than flipping it globally and drowning the team in errors on day one."
+      }
+    },
+    {
+      "n": 17,
+      "id": "typescript-17",
+      "tag": "Template literal types",
+      "question": "What are template literal types and where are they genuinely useful?",
+      "intuition": {
+        "line": "String manipulation, but in the type system: you can build and pattern-match strings at compile time.",
+        "say": "Template literal types let you do to types what template literals do to values: build strings by combining pieces. From a property name you can derive an event handler name, or a CSS variable name, or a setter name. And combined with unions they multiply: a union of positions crossed with a union of alignments gives you every valid combination as a checked type with autocomplete. But the genuinely impressive part is the reverse direction: with infer, you can pattern-match a string type and pull pieces out of it. That is how a typed router knows that the path slash users slash colon id requires an id parameter: it parses the string at compile time. This is what makes some libraries feel magical, and it is also where you can burn your compiler to the ground, because these types can explode combinatorially and recursive string parsing is one of the most expensive things you can ask the type checker to do."
+      },
+      "headline": "They let you build and pattern-match string types: turning stringly-typed APIs into checked ones.",
+      "points": [
+        {
+          "point": "You can concatenate types into string patterns: `on${Capitalize<K>}` from a key K.",
+          "say": "You compose string types the way template literals compose values. From a property name you derive a handler name, a getter name, a CSS custom property. And because it is a type, the compiler checks every use and the editor autocompletes them."
+        },
+        {
+          "point": "Combined with unions they multiply: `${'top'|'bottom'}-${'left'|'right'}` gives all four combinations.",
+          "say": "Combined with unions they produce the full cross product. Two unions of four and three members give you twelve valid strings, all checked, all autocompleted. You describe the grammar once instead of listing every combination by hand and forgetting one."
+        },
+        {
+          "point": "With infer you can pattern-match strings: extract route params from '/users/:id'.",
+          "say": "With infer inside a conditional type you can match a string pattern and capture parts of it. The showcase example is parsing route parameters out of a path string, so that a router can require exactly the parameters that path declares. The type system is genuinely parsing text at compile time."
+        },
+        {
+          "point": "That is how typed routers, i18n key checking and typed event emitters are built.",
+          "say": "That mechanism is behind typed routers, translation key checking so a missing key is a compile error, typed event emitters where the payload type depends on the event name, and typed query builders. Those libraries feel magical, and this is the feature doing the work."
+        },
+        {
+          "point": "Intrinsics Uppercase, Lowercase, Capitalize and Uncapitalize are implemented natively in the compiler.",
+          "say": "There are four intrinsic string manipulation types, Uppercase, Lowercase, Capitalize and Uncapitalize, implemented natively in the compiler because they cannot be expressed in the type system itself. Those are the only string operations available, so anything else you need has to be built with recursive pattern matching."
+        },
+        {
+          "point": "Beware combinatorial explosion: unions over ~100k members hit the compiler's limit and are slow long before that.",
+          "say": "And the danger: cross-multiplying a few unions produces enormous types very quickly. TypeScript enforces a hard cap around one hundred thousand union members and simply errors past it, but you will feel the compiler slowing down long before you reach the limit, and it affects every developer's editor, not just the build."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "type Params<P extends string> =\n  P extends `${string}:${infer Param}/${infer Rest}` ? Param | Params<`/${Rest}`>\n  : P extends `${string}:${infer Param}` ? Param\n  : never;\n\ntype R = Params<'/users/:userId/posts/:postId'>;   // 'userId' | 'postId'\n\nfunction go<P extends string>(path: P, params: Record<Params<P>, string>) {}\n\ngo('/users/:userId/posts/:postId', {userId: '1', postId: '2'});  // OK\ngo('/users/:userId', {});                                        // Error: missing userId",
+        "say": "This is a compact typed router and it is worth reading slowly. Params recursively walks the path string: it matches anything, then a colon, then captures the parameter name, then the rest, and recurses on the rest. The result is a union of every parameter name. Then go uses that union as the required keys of its params object. So forgetting a parameter is a compile error with the exact missing key named, rather than a broken URL discovered in production."
+      },
+      "tradeoff": {
+        "point": "Trade-off: recursive string types are expensive. If the editor gets slow, model it as data instead of a string.",
+        "say": "The trade-off is compile performance, and it is the real limit on this technique. Recursive template literal parsing is among the most expensive things the type checker does, and it degrades editor responsiveness across the entire project: everyone pays, not just the file using it. If it gets slow, the answer is usually to model routes as structured data rather than parsing strings at the type level. Impressive types that make the editor lag are a net loss."
+      }
+    },
+    {
+      "n": 18,
+      "id": "typescript-18",
+      "tag": "Branded types",
+      "question": "How do you get nominal typing in TypeScript, and when is it worth the ceremony?",
+      "intuition": {
+        "line": "Add an invisible tag to a primitive so the compiler can finally tell two strings apart.",
+        "say": "We established earlier that TypeScript compares shapes, not names. That means a UserId and an OrderId, both being strings, are literally the same type, and passing one where the other belongs compiles cleanly and fails somewhere far away, possibly by returning the wrong customer's data. Branding is the fix, and the trick is elegant. You intersect the primitive with an object type containing a property that never actually exists at runtime: a phantom. Now the two types are structurally different, so the compiler can distinguish them, and at runtime the value is still just a string with zero overhead. The important part is not the trick itself, it is the discipline it enables: you expose exactly one function that produces a branded value, and that function validates. From then on, holding a value of that type is proof that validation happened. That principle has a name, parse, don't validate, and it is what makes branding worth the ceremony."
+      },
+      "headline": "Intersect a primitive with a phantom property so two structurally identical types stop being interchangeable.",
+      "points": [
+        {
+          "point": "The problem: UserId and OrderId are both string, so the compiler cannot stop you swapping them.",
+          "say": "The problem is that type aliases for primitives provide documentation and no safety. UserId and OrderId are both string, therefore the same type, therefore interchangeable. And this is a bug class that reaches production regularly, because the code reads correctly: the variable is named orderId, it is just being passed to the wrong parameter."
+        },
+        {
+          "point": "A brand is a phantom property that exists only in the type: zero runtime cost.",
+          "say": "A brand is an intersection with an object containing a property that only exists in the type system. At runtime the value is a plain string; the property is never actually there. That is why it is called a phantom type, and it is why branding costs nothing in performance or bundle size."
+        },
+        {
+          "point": "Use unique symbol for the brand key so two brands in different modules cannot collide.",
+          "say": "For a robust implementation use a declared unique symbol as the brand key rather than a string literal property. With a string key, two brands defined in different modules with the same literal would be the same type, which quietly defeats the purpose. A unique symbol makes collisions impossible."
+        },
+        {
+          "point": "The constructor is the choke point: a validating function is the only way to produce a branded value.",
+          "say": "The pattern only pays off if there is exactly one way to produce a branded value, and that way validates. You expose a single constructor function containing the only cast in the codebase, right after the check that makes the cast true. Then holding the branded type is proof the validation ran, everywhere, forever."
+        },
+        {
+          "point": "Great for: entity IDs, validated email, money in cents, sanitized HTML, and units of measure.",
+          "say": "Where it earns its keep: entity identifiers, validated emails, money where mixing currencies or units would be a serious bug, HTML that has been sanitized and is therefore safe to inject, and physical units. The common thread is that a mix-up would be expensive and silent."
+        },
+        {
+          "point": "Downsides: the brand leaks into every signature, and JSON round trips lose it silently.",
+          "say": "The downsides are real. The branded type appears in every signature that touches the value, so it spreads through the codebase. And it disappears across a JSON boundary: parsed data is unbranded, so you must re-validate at the edge. Although arguably that is correct: data from outside genuinely has not been validated yet."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "declare const brand: unique symbol;\ntype Brand<T, B> = T & {readonly [brand]: B};\n\ntype UserId = Brand<string, 'UserId'>;\ntype Email = Brand<string, 'Email'>;\ntype Cents = Brand<number, 'Cents'>;\n\n// the only way to make one\nconst toEmail = (s: string): Email => {\n if (!s.includes('@')) throw new Error('invalid email');\n return s as Email;\n};\n\nfunction send(to: Email, id: UserId) {}\nsend('nope', '123' as UserId); // Error, raw string is not an Email",
+        "say": "The cast inside toEmail is deliberate and it is the whole design. It is the single place in the codebase where an unvalidated string becomes an Email, and it sits immediately after the check that makes the claim true. Everywhere else, the compiler enforces that only validated values flow through. One controlled cast buys you guaranteed validation across the entire application."
+      },
+      "tradeoff": {
+        "point": "Trade-off: brand the few types that actually get confused. Branding everything makes the codebase hostile.",
+        "say": "The trade-off is ceremony against safety, and calibration is everything here. Branding every string in a codebase makes it hostile to work in, buries the signal in noise, and pushes people toward casting their way out: at which point you have the ceremony and none of the safety. I brand where a mix-up would be expensive and silent, and leave the rest structural."
+      }
+    },
+    {
+      "n": 19,
+      "id": "typescript-19",
+      "tag": "Declaration files",
+      "question": "How do declaration files work, and what would you do about a library with bad or missing types?",
+      "intuition": {
+        "line": "A .d.ts is a description of JavaScript the compiler will never see.",
+        "say": "TypeScript compiles to JavaScript, and the types vanish. So when you install a library, what you get is compiled JavaScript with no type information in it at all. The declaration file is how the types survive: it is a separate file describing the shapes, with no implementations. Think of it as a contract that says here is what this JavaScript looks like from the outside. And the critical property to understand is that nothing verifies it. The compiler never checks the declaration against the actual JavaScript: it cannot, that JavaScript may not even be typed. So a declaration file can be wrong, and when it is, you get confident autocomplete for a function that does not exist. That is why the practical question is not how do declaration files work, it is what do you do when they are missing or lying, which happens more often than you would like."
+      },
+      "headline": ".d.ts files describe shapes with no implementation: they are how compiled JavaScript keeps its types.",
+      "points": [
+        {
+          "point": "A.d.ts contains only declarations, no emitted code. It is the type contract for a JS artifact.",
+          "say": "A declaration file contains only declarations, no implementations, and emits nothing. It is the bridge between compiled JavaScript and the type system, which is why every typed library ships one alongside its build output."
+        },
+        {
+          "point": "Resolution order: bundled types via package.json types/exports, then @types/<pkg> from DefinitelyTyped.",
+          "say": "TypeScript looks for types in a specific order: the package's own types or typings field, or the types condition in its exports map. If there is none, it falls back to an at-types package from DefinitelyTyped, which is the community repository of types for untyped libraries."
+        },
+        {
+          "point": "Modern packages use exports maps with per-condition types: getting this wrong breaks ESM/CJS consumers.",
+          "say": "Modern packages declare types per condition inside the exports map, so ESM and CommonJS consumers each get the right declaration file. Getting that wrong is the single most common cause of your types work in one project and not another, and the site arethetypeswrong dot github dot io exists specifically to diagnose it."
+        },
+        {
+          "point": "For a library with no types: declare module 'x' as a stopgap, then write a real .d.ts for what you use.",
+          "say": "For a completely untyped library, the quick unblock is a bare declare module statement, which makes the whole thing any and silences the error. That gets you moving. The better step, usually a ten minute job, is a small declaration file typing only the surface you actually call, which is typically three functions out of forty."
+        },
+        {
+          "point": "For wrong types: module augmentation if additive, otherwise patch-package or a typed wrapper module.",
+          "say": "For types that are wrong rather than missing: if the fix is additive, augment the interface. If a type is actively incorrect, you either patch it with patch-package, or, the approach I prefer, write a thin wrapper module exposing a correct, narrow API, and confine the cast to that one file where it is documented and reviewable."
+        },
+        {
+          "point": "Contribute the fix upstream to DefinitelyTyped: it is usually a small PR and removes the workaround forever.",
+          "say": "And if the bad types come from DefinitelyTyped, contributing the fix upstream is usually a small pull request. Worth mentioning in an interview because it signals you fix root causes rather than accumulating local workarounds that the next person has to reverse-engineer."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "// types/untyped-lib.d.ts: stopgap\ndeclare module 'untyped-lib'; // everything is any\n\n// better: type only what you use\ndeclare module 'untyped-lib' {\n export interface Options { retries?: number; timeout?: number }\n export function connect(url: string, opts?: Options): Promise<Client>;\n export interface Client { close(): void }\n}\n\n// package.json for a dual-published library\n// \"exports\": { \".\": {\n// \"import\": {\"types\": \"./dist/index.d.mts\", \"default\": \"./dist/index.mjs\"},\n// \"require\": {\"types\": \"./dist/index.d.ts\", \"default\": \"./dist/index.cjs\"}\n// }}",
+        "say": "The contrast between the first block and the second is the point. A bare declare module unblocks you in ten seconds and turns the entire library into any, including everywhere its values flow in your code. The second takes ten minutes, covers the three functions you actually call, and gives you real safety on the parts you touch. That trade is almost always worth making."
+      },
+      "tradeoff": {
+        "point": "Trade-off: hand-written .d.ts files drift from the library on every upgrade. Pin the version and test the surface.",
+        "say": "The trade-off with hand-written declarations is drift, and it is silent. Your file claims a signature, the library changes it in a minor release, and nothing tells you: the compiler happily checks your code against your fiction. So pin the version, and if the surface matters, add a small integration test that actually calls the library. That test is the only thing that can catch a declaration that stopped being true."
+      }
+    },
+    {
+      "n": 20,
+      "id": "typescript-20",
+      "tag": "Runtime validation",
+      "question": "Types are erased at runtime. How do you keep type safety at the boundaries of your system?",
+      "intuition": {
+        "line": "Typing an API response is a promise you made to yourself, not a check anyone performed.",
+        "say": "This is the most important thing to understand about TypeScript, and it is easy to forget because the editor feels so confident. TypeScript disappears at runtime. When you write that a fetch returns a User, you did not check anything: you made an assertion. If the API changes a field name, your code crashes deep inside a component with a useless error, and the compiler stayed green the entire time because it was never looking at the data. So the discipline is to treat the edges of your system as untrusted. Every place data enters: HTTP responses, request bodies, queue messages, environment variables, local storage, files: is a place where you must actually check rather than assert. And the principle that makes this pleasant instead of tedious is parse, don't validate: the check should return a typed value, so that possessing the value is itself proof the check ran. Then everything inside your system can be trusted, because nothing untrusted could have got in."
+      },
+      "headline": "Parse, don't validate: turn unknown external data into a typed value once at the edge, with a schema that generates the type.",
+      "points": [
+        {
+          "point": "TypeScript erases everything: a typed API response is a promise about data you never checked.",
+          "say": "Say this out loud in an interview because many candidates do not realize it: TypeScript has no runtime presence at all. Typing a fetch result is a claim, not a check. The compiler verifies that your code is consistent with your claim; it cannot verify that your claim matches reality."
+        },
+        {
+          "point": "The boundaries are: HTTP responses, request bodies, queue messages, env vars, localStorage, and file input.",
+          "say": "The boundaries to guard are anywhere data enters the process: HTTP responses and request bodies, queue and event payloads, environment variables, local storage, command line arguments, and files. Everything inside those boundaries can then be genuinely trusted, which is what makes the rest of the codebase simple."
+        },
+        {
+          "point": "Parse, don't validate: return a typed value from the check, so the type proves the check happened.",
+          "say": "The principle is parse, don't validate. A validate function returns a boolean and leaves you holding the same untyped value, so nothing stops you using it unvalidated later. A parse function returns the typed value, so holding it is proof the check happened. Same work, and the type system now carries the guarantee."
+        },
+        {
+          "point": "Schema-first with Zod/Valibot: define once, infer the static type, they can never drift apart.",
+          "say": "In practice that means schema-first. Define the schema once with Zod or Valibot, and infer the TypeScript type from it. The runtime check and the compile-time type are literally the same definition, so they cannot drift, which is the failure mode of hand-writing both."
+        },
+        {
+          "point": "Standard Schema is now a shared interface, so validators are largely interchangeable across libraries.",
+          "say": "Worth knowing that Standard Schema has emerged as a common interface implemented by Zod, Valibot, ArkType and others, so frameworks can accept any of them. That reduces the lock-in concern that used to make teams hesitate before adopting a validation library."
+        },
+        {
+          "point": "Validate env vars at startup and crash loudly: a missing secret should fail on boot, not at 3am.",
+          "say": "And one habit with an enormous ratio of value to effort: parse your environment variables at startup and fail immediately if anything is missing or malformed. A missing database URL should crash on boot with a clear message that your deployment notices, not surface as a mysterious null at three in the morning on the one code path that uses it."
+        }
+      ],
+      "code": {
+        "lang": "ts",
+        "content": "import {z} from 'zod';\n\nconst User = z.object({\n  id: z.string().uuid(),\n  email: z.string().email(),\n  createdAt: z.coerce.date(),\n});\ntype User = z.infer<typeof User>;      // one source of truth\n\nexport async function getUser(id: string): Promise<User> {\n  const res = await fetch(`/api/users/${id}`);\n  if (!res.ok) throw new HttpError(res.status);\n  return User.parse(await res.json());  // throws here, with the exact bad field\n}\n\nconst env = z.object({DATABASE_URL: z.string().url()}).parse(process.env);",
+        "say": "The important line is the parse in the return statement. Without it, an API change produces an undefined somewhere deep in a component, three layers away from the cause, with a stack trace that points at innocent code. With it, you get an error right here naming the exact field and what was wrong with it. That difference in debugging time is enormous, and it costs one function call. Also note z dot infer on line eight: the type comes from the schema, so they are one definition and cannot disagree."
+      },
+      "tradeoff": {
+        "point": "Trade-off: validation costs CPU and bundle size. Validate at boundaries only, never on every internal call.",
+        "say": "The trade-off is cost. Schema parsing is real CPU work and real bundle size, and on a hot path it shows up in profiles. So the rule is validate once at the boundary and trust the types internally. Validating the same object repeatedly as it moves through your own layers is pure waste: you already proved it, and the type is carrying that proof."
+      }
+    }
+  ]
+}

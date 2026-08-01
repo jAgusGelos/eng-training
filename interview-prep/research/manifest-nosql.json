@@ -1,0 +1,64 @@
+{
+  "tema": "nosql",
+  "rango": "04xx",
+  "lecciones": [
+    {
+      "file": "lessons/0401-familias-nosql-y-criterio.html",
+      "titulo": "Las familias y el criterio para elegir",
+      "resumen": "Las cinco familias NoSQL por lo que cada una resigna, y la pregunta invertida que ordena la decisión: qué descarta específicamente a un solo Postgres.",
+      "minutos": 15,
+      "corpus": ["nosql-01", "nosql-04"]
+    },
+    {
+      "file": "lessons/0402-cap-pacelc-consistencia.html",
+      "titulo": "CAP, PACELC y el espectro de consistencia",
+      "resumen": "Por qué 'elegí dos de tres' está mal, qué agrega PACELC, y las garantías de sesión que son las que el usuario nota de verdad.",
+      "minutos": 17,
+      "corpus": ["nosql-02", "nosql-03"]
+    },
+    {
+      "file": "lessons/0403-embeber-referenciar-transacciones.html",
+      "titulo": "Embeber, referenciar y transaccionar",
+      "resumen": "Las tres preguntas que deciden la forma de un documento, con la curva medida de lo que cuesta un array sin techo, y por qué necesitar transacciones seguido es un síntoma del modelo.",
+      "minutos": 18,
+      "corpus": ["nosql-05", "nosql-10"]
+    },
+    {
+      "file": "lessons/0404-indices-y-aggregation-mongo.html",
+      "titulo": "Índices y aggregation pipeline en MongoDB",
+      "resumen": "La regla ESR con el porqué estructural y 1.470x medido de lo que cuesta invertir dos campos, más qué reordenamientos hace el optimizer del pipeline solo y cuándo no puede.",
+      "minutos": 20,
+      "corpus": ["nosql-08", "nosql-09"]
+    },
+    {
+      "file": "lessons/0405-sharding-replicacion-wide-column.html",
+      "titulo": "Sharding, replicación y wide-column",
+      "resumen": "Los tres requisitos de una shard key con distribuciones medidas sobre datos reales, qué escala la replicación y qué no, y el modelado query-first de Cassandra.",
+      "minutos": 18,
+      "corpus": ["nosql-06", "nosql-07", "nosql-15"]
+    },
+    {
+      "file": "lessons/0406-redis-en-serio.html",
+      "titulo": "Redis en serio",
+      "resumen": "Las estructuras más allá del string, la pregunta cache-o-datastore que decide toda la configuración, los tres modos de falla de un cache medidos, y por qué un lock distribuido no garantiza exclusión mutua sin fencing token.",
+      "minutos": 20,
+      "corpus": ["nosql-11", "nosql-12", "nosql-13", "nosql-16"]
+    },
+    {
+      "file": "lessons/0407-especializados-dynamo-grafo-vector-busqueda.html",
+      "titulo": "Los especializados: DynamoDB, grafos, vectores, búsqueda y outbox",
+      "resumen": "Las cinco preguntas que aparecen como repregunta, contestadas por dónde está el límite de cada tecnología, con el outbox y el problema de recall de pgvector reproducidos en PostgreSQL.",
+      "minutos": 20,
+      "corpus": ["nosql-14", "nosql-17", "nosql-18", "nosql-19", "nosql-20"]
+    }
+  ],
+  "referencia": "reference/nosql.html",
+  "componentes_nuevos": [
+    {
+      "file": "assets/nosql-dtree.js",
+      "que_hace": "Árboles de decisión del tema NoSQL, con el atributo data-nosql-tree. Reusa las clases .dtree-* de course.css sin tocarlas. Registra dos árboles: 'elegir-store' (usado en 0401) y 'embeber-referenciar' (usado en 0403).",
+      "por_que_propio": "La lógica de montaje es una copia funcional de assets/decision-tree.js, pero los árboles están hardcodeados dentro de ese archivo y decision-tree.js es un asset compartido que no se toca con ocho sesiones escribiendo en paralelo."
+    }
+  ],
+  "notas_para_el_orquestador": "SIETE lecciones y no seis. El corte sugerido metía cuatro preguntas del corpus (nosql-05, 08, 09, 10) en la lección 0403; cada una es una pregunta de entrevista completa y juntas daban 40+ minutos, lo que rompía el límite no negociable de 12 a 20 minutos por lección. Partí esa en dos (0403 modelado + transacciones, 0404 índices + aggregation) y corrí la numeración, así que 'los especializados' quedó en 0407. Las siete cubren las 20 preguntas del corpus sin dejar ninguna afuera. || SUGERENCIA DE ASSET COMPARTIDO: si otra sesión también necesitó árboles de decisión propios, conviene promover assets/nosql-dtree.js a un componente genérico (por ejemplo assets/dtree-registry.js con un window.registerTree(nombre, arbol)) y que decision-tree.js pase a ser solo el registro de los árboles de React. Yo no lo hice para no tocar assets compartidos. || CORRECCIONES AL CORPUS: seis datos del JSON estaban desactualizados o mal enunciados y están corregidos en las lecciones con la medición al lado. El detalle completo está en learning-records/nosql-0001-medir-antes-de-repetir.md. || Las lecciones enlazan a ../reference/nosql.html y entre sí; la 0401 enlaza hacia atrás a lessons/0006-context-costo.html, que ya existe. Ningún enlace interno queda roto. || No levanté DynamoDB, Neo4j ni Elasticsearch: todo lo que la 0407 dice de esos tres sale de la documentación citada y está declarado explícitamente como tal en el bloque .source de esa lección."
+}

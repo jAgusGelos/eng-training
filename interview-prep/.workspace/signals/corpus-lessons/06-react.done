@@ -1,0 +1,16 @@
+status: ok
+finished_at: 2026-07-31T01:22:47-03:00
+outputs:
+  - lessons/0601-fiber-reconciliacion.html
+  - lessons/0602-setstate-batching-closures.html
+  - lessons/0603-useeffect-cuando-si.html
+  - lessons/0604-memoizacion-listas.html
+  - lessons/0605-hooks-por-dentro.html
+  - lessons/0606-react-moderno.html
+  - reference/react.html
+  - assets/react-lab.css
+  - assets/react-lab.js
+  - research/manifest-react.json
+  - research/resources-react.md
+  - learning-records/react-0001-lo-que-el-corpus-decia-mal.md
+notes: 6 lecciones (0601-0606) + referencia, todo medido en React 19.2.8 y Chrome 151. Cinco datos del corpus estaban mal, el grave en react-05 y react-19 (el React Compiler NO viene con React 19, es plugin de build aparte y soporta React 17/18/19); tambien memoizar de mas NO es mediblemente mas lento (0,47us por hook), useFormStatus se importa de react-dom, Suspense no detecta fetch en effects, y las reglas de hooks estaban incompletas. Para el orquestador: cree assets/react-lab.{css,js} con 5 componentes propios sin tocar ningun asset compartido, y data-rtree se puede fusionar con decision-tree.js si querés unificar. La 0606 enlaza a ../index.html#siguiente. No levante ningun container.
